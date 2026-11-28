@@ -6,6 +6,20 @@
   <div class="actions"><a class="btn sec" href="{{ url_for('cliente_form', cid=c.id) }}">Editar</a>
     {% if current_user.puede('admin') %}<form method="post" action="{{ url_for('cliente_archivar', cid=c.id) }}" data-confirm="¿Archivar este cliente?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Archivar</button></form>{% endif %}</div>
 </div>
+{% if current_user.puede('admin') and otros and c.activo %}
+<details class="card" style="margin-bottom:14px">
+  <summary style="cursor:pointer"><b>¿Este cliente está repetido?</b> <small class="muted">— únelo con el cliente correcto</small></summary>
+  <form method="post" action="{{ url_for('cliente_unir', cid=c.id) }}" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"
+        data-confirm="¿Unir «{{ c.nombre }}» con el cliente elegido? Sus ventas, cartera, cotizaciones y pedidos pasan a ese cliente y este se archiva.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field" style="margin:0;flex:1;min-width:260px"><label>Pasar todo a este cliente</label>
+      <select class="input" name="principal_id" required><option value="">Elige el cliente correcto…</option>
+        {% for o in otros %}<option value="{{ o.id }}">{{ o.nombre }}{% if o.documento %} · CC {{ o.documento }}{% endif %}{% if o.telefono %} · {{ o.telefono }}{% endif %}</option>{% endfor %}</select></div>
+    <button class="btn danger">Unir y archivar este</button>
+  </form>
+  <p class="hint" style="margin-top:6px">Los clientes con el mismo nombre, documento o celular salen de primeros en la lista. Si este tiene documento o celular y el otro no, se copian.</p>
+</details>
+{% endif %}
 <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
   <div class="kpi hl"><div class="lbl">Debe</div><div class="val">{{ saldo|pesos }}</div><div class="sub">{% if c.cupo %}cupo {{ c.cupo|pesos }} · disponible {{ (c.cupo - saldo)|pesos }}{% else %}sin límite de cupo{% endif %}</div></div>
   <div class="kpi"><div class="lbl">Total comprado</div><div class="val">{{ total_comprado|pesos }}</div></div>

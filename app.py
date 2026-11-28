@@ -1734,8 +1734,41 @@ def cliente_detalle(cid):
     vs = c.ventas.order_by(Venta.fecha.desc()).limit(100).all()
     medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
     total_comprado = sum(v.neto for v in c.ventas.filter(Venta.estado != "anulada").all())
+    otros = []
+    if current_user.puede("admin"):
+        clave = normalizar(c.nombre).split()
+        todos = Cliente.query.filter(Cliente.activo.is_(True), Cliente.id != c.id).order_by(Cliente.nombre).all()
+        # primero los que se parecen (mismo nombre, documento o celular)
+        parecido = lambda o: (normalizar(o.nombre) == normalizar(c.nombre) or (c.documento and o.documento == c.documento)
+                              or (c.telefono and o.telefono == c.telefono) or (clave and normalizar(o.nombre).split()[:2] == clave[:2]))
+        otros = sorted(todos, key=lambda o: (not parecido(o), normalizar(o.nombre)))
     return render_template("cliente_detalle.html", c=c, ventas=vs, saldo=saldo_cliente(c), medios=medios,
-                           total_comprado=total_comprado, turno=turno_abierto())
+                           total_comprado=total_comprado, turno=turno_abierto(), otros=otros)
+
+
+@app.route("/clientes/<int:cid>/unir", methods=["POST"])
+@requiere("admin")
+def cliente_unir(cid):
+    dup = get_or_404(Cliente, cid)
+    pid = request.form.get("principal_id")
+    principal = db.session.get(Cliente, int(pid)) if (pid or "").isdigit() else None
+    if principal is None:
+        flash("Elige el cliente con el que se va a unir.", "err")
+        return redirect(url_for("cliente_detalle", cid=cid))
+    try:
+        nombre_dup = dup.nombre
+        movidos = services.unir_clientes(principal, dup)
+        avisar_cambio("Clientes", f"Cliente duplicado unido: {nombre_dup}",
+                      f"Todo pasó a {principal.nombre} (#{principal.id}) · {movidos} registro(s) movidos",
+                      url_for("cliente_detalle", cid=principal.id))
+        db.session.commit()
+        flash(f"Listo: {nombre_dup} se unió a {principal.nombre}. Sus ventas, cartera y demás quedaron en este cliente "
+              f"y el duplicado se archivó.", "ok")
+        return redirect(url_for("cliente_detalle", cid=principal.id))
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+        return redirect(url_for("cliente_detalle", cid=cid))
 
 
 @app.route("/clientes/<int:cid>/archivar", methods=["POST"])

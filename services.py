@@ -1745,3 +1745,32 @@ def anular_salida_mayor_de_gasto(gasto_id):
     from models import MovCajaMayor
     for mm in MovCajaMayor.query.filter_by(origen="gasto", ref_id=gasto_id, anulado=False).all():
         mm.anulado = True
+
+
+def unir_clientes(principal, duplicado):
+    """Pasa todo lo del cliente duplicado (ventas, cartera, cotizaciones, pedidos, visitas, recordatorios…)
+    al principal y archiva el duplicado."""
+    if principal.id == duplicado.id:
+        raise ErrorNegocio("Elige otro cliente: no se puede unir consigo mismo.")
+    if not principal.activo:
+        raise ErrorNegocio("El cliente principal está archivado.")
+    movidos = 0
+    for tabla in db.metadata.sorted_tables:
+        for col in tabla.c:
+            if any(fk.column.table.name == "ts_clientes" and fk.column.name == "id" for fk in col.foreign_keys):
+                r = db.session.execute(tabla.update().where(col == duplicado.id).values({col.name: principal.id}))
+                movidos += r.rowcount or 0
+    for campo in ("documento", "telefono", "direccion", "email", "moto", "notas"):
+        if hasattr(principal, campo) and not getattr(principal, campo) and getattr(duplicado, campo, None):
+            valor = getattr(duplicado, campo)
+            if campo == "documento" and Cliente.query.filter(Cliente.documento == valor, Cliente.id != duplicado.id).first():
+                continue
+            setattr(principal, campo, valor)
+    if getattr(duplicado, "documento", None):
+        duplicado.documento = None   # libera el documento (puede ser único)
+    duplicado.activo = False
+    duplicado.nombre = f"{duplicado.nombre} (unido a #{principal.id})"[:140]
+    db.session.flush()
+    db.session.expire_all()
+    return movidos
+
