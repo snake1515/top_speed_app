@@ -815,6 +815,45 @@ def registrar_abono(venta, usuario, valor, medio, referencia=""):
     return mov
 
 
+def pasar_a_credito(venta, usuario, cliente, motivo):
+    """Corrige una venta que era a crédito pero se registró como pagada (efectivo, Nequi…):
+    el dinero sale de la caja y el total queda en la cartera del cliente."""
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    contado = [p for p in venta.pagos if p.tipo == "contado" and not p.anulado]
+    if not contado:
+        raise ErrorNegocio("Esta venta no tiene pagos de contado para pasar a crédito.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 3:
+        raise ErrorNegocio("Escribe el motivo del cambio.")
+    cliente = cliente or venta.cliente
+    if cliente is None:
+        raise ErrorNegocio("Para dejarla a crédito elige el cliente.")
+    cerradas = [p for p in contado if not (db.session.get(Turno, p.turno_id) or Turno()).abierto]
+    if cerradas and not turno_abierto():
+        raise ErrorNegocio("La venta se cobró en una caja ya cerrada: abre la caja para registrar la corrección.")
+    quitar = sum(p.valor or 0 for p in contado)
+    if cliente.cupo:
+        deuda = saldo_cliente(cliente) - (venta.saldo if venta.cliente_id == cliente.id and venta.estado == "credito" else 0)
+        if deuda + quitar + (venta.saldo or 0) > cliente.cupo + 0.5:
+            raise ErrorNegocio(f"{cliente.nombre} superaría su cupo de {pesos(cliente.cupo)} (debe {pesos(deuda)}).")
+    for p in contado:
+        anular_mov_caja(p.mov_caja_id, usuario.id, f"Venta {venta.folio} pasa a crédito: {motivo}"[:200])
+        p.anulado = True
+        p.referencia = (f"{p.referencia or ''} · PASÓ A CRÉDITO").strip(" ·")[:80]
+    venta.pagado = max((venta.pagado or 0) - quitar, 0)
+    if venta.cliente_id != cliente.id:
+        venta.cliente = cliente
+        venta.cliente_nombre = cliente.nombre[:140]
+        venta.cliente_doc = (cliente.documento or venta.cliente_doc or "")[:30] or None
+        venta.cliente_tel = (cliente.telefono or venta.cliente_tel or "")[:40] or None
+    venta.credito = True
+    venta.estado = "credito" if venta.saldo > 0.5 else "pagada"
+    venta.vence = ahora().date() + timedelta(days=cliente.plazo_dias or 30)
+    venta.nota = (f"{venta.nota or ''} · Pasó a crédito: {motivo}").strip(" ·")[:300]
+    return quitar
+
+
 def reversar_abono(pago, usuario, motivo):
     """Deshace un abono mal registrado: el dinero sale de la caja y el saldo vuelve a la cartera del cliente."""
     venta = pago.venta

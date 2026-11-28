@@ -150,6 +150,24 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     </div>
     {% endif %}
 
+    {% if clientes %}
+    <details class="card">
+      <summary style="cursor:pointer"><b>¿Era a crédito?</b> <small class="muted">— si se registró como pagada por error</small></summary>
+      <form method="post" action="{{ url_for('venta_a_credito', vid=v.id) }}" style="margin-top:10px"
+            data-confirm="¿Pasar {{ v.folio }} a crédito? El dinero sale de la caja y el cliente queda debiendo el total.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field"><label>Cliente que queda debiendo</label>
+          <select class="input" name="cliente_id" required><option value="">Elige el cliente…</option>
+            {% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if v.cliente_id == c.id }}>{{ c.nombre }}{% if c.documento %} · {{ c.documento }}{% endif %}</option>{% endfor %}</select>
+          <div class="hint">Si no está, créalo primero en <a href="{{ url_for('cliente_form') }}" target="_blank">Clientes</a> y recarga esta página.</div></div>
+        <div class="field"><label>Motivo</label><input class="input" name="motivo" required minlength="3" placeholder="Ej. era fiado, se marcó efectivo por error"></div>
+        {% if not turno %}<p class="flash warn">Abre la caja para hacer la corrección.</p>{% endif %}
+        <button class="btn danger sm">Pasar a crédito</button>
+        <p class="hint" style="margin-top:6px">El pago se quita de la caja (si era efectivo, sácalo del cajón) y la venta queda en Cartera para recibir abonos.</p>
+      </form>
+    </details>
+    {% endif %}
+
     {% if v.saldo and not v.anulada %}
     <form class="card" method="post" action="{{ url_for('venta_abono', vid=v.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

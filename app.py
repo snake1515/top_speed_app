@@ -911,7 +911,9 @@ def venta_detalle(vid):
                            fe_lineas=facturacion.lineas_factura(v), FE_URL=config().fe_url or facturacion.URL_DIAN,
                            CONSUMIDOR_FINAL=facturacion.CONSUMIDOR_FINAL,
                            wa=wa_link(v.cliente_tel, texto_recibo(v)),
-                           devs=[(d, json.loads(d.detalle or "[]")) for d in v.devoluciones])
+                           devs=[(d, json.loads(d.detalle or "[]")) for d in v.devoluciones],
+                           clientes=Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).all()
+                           if not v.anulada and any(p.tipo == "contado" and not p.anulado for p in v.pagos) else [])
 
 
 # ============================================ factura electrónica (facturador gratuito DIAN)
@@ -1008,6 +1010,27 @@ def venta_abono(vid):
         db.session.rollback()
         errores_flash(e)
     return redirect(request.form.get("volver") or url_for("venta_detalle", vid=vid))
+
+
+@app.route("/ventas/<int:vid>/a-credito", methods=["POST"])
+@requiere("cajero")
+def venta_a_credito(vid):
+    v = get_or_404(Venta, vid)
+    try:
+        cid = request.form.get("cliente_id")
+        cliente = db.session.get(Cliente, int(cid)) if (cid or "").isdigit() else None
+        motivo = request.form.get("motivo")
+        quitado = services.pasar_a_credito(v, current_user, cliente, motivo)
+        avisar_cambio("Ventas", f"{v.folio} pasó a crédito",
+                      f"{v.cliente_nombre} · se quitaron {pesos(quitado)} de la caja\nMotivo: {motivo}\nSaldo: {pesos(v.saldo)}",
+                      url_for("venta_detalle", vid=v.id))
+        db.session.commit()
+        flash(f"La venta {v.folio} quedó a crédito de {v.cliente_nombre}: debe {pesos(v.saldo)}. "
+              f"Se quitaron {pesos(quitado)} de la caja (saca ese dinero del cajón si era efectivo).", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid))
 
 
 @app.route("/ventas/<int:vid>/abono/<int:pid>/reversar", methods=["POST"])
