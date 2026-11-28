@@ -1010,6 +1010,31 @@ def venta_abono(vid):
     return redirect(request.form.get("volver") or url_for("venta_detalle", vid=vid))
 
 
+@app.route("/ventas/<int:vid>/abono/<int:pid>/reversar", methods=["POST"])
+@requiere("cajero")
+def venta_abono_reversar(vid, pid):
+    v = get_or_404(Venta, vid)
+    from models import PagoVenta
+    p = get_or_404(PagoVenta, pid)
+    if p.venta_id != v.id:
+        abort(404)
+    try:
+        motivo = request.form.get("motivo")
+        services.reversar_abono(p, current_user, motivo)
+        avisar_cambio("Ventas", f"Abono reversado en {v.folio}",
+                      f"{v.cliente_nombre or 'Cliente'} · {pesos(p.valor)} ({p.medio.nombre if p.medio else ''})\nMotivo: {motivo}"
+                      f"\nSaldo pendiente: {pesos(v.saldo)}", url_for("venta_detalle", vid=v.id))
+        db.session.commit()
+        msg = f"Abono de {pesos(p.valor)} reversado. La venta vuelve a deber {pesos(v.saldo)}."
+        if p.medio and p.medio.tipo == "efectivo":
+            msg += f" Devuelve {pesos(p.valor)} en efectivo del cajón."
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(request.form.get("volver") or url_for("venta_detalle", vid=vid))
+
+
 @app.route("/ventas/<int:vid>/anular", methods=["POST"])
 @requiere("cajero")
 def venta_anular(vid):

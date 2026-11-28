@@ -815,6 +815,30 @@ def registrar_abono(venta, usuario, valor, medio, referencia=""):
     return mov
 
 
+def reversar_abono(pago, usuario, motivo):
+    """Deshace un abono mal registrado: el dinero sale de la caja y el saldo vuelve a la cartera del cliente."""
+    venta = pago.venta
+    if pago.tipo != "abono":
+        raise ErrorNegocio("Solo se pueden reversar abonos. Para el pago de contado usa anular venta.")
+    if pago.anulado:
+        raise ErrorNegocio("Ese abono ya estaba reversado.")
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    motivo = (motivo or "").strip()
+    if len(motivo) < 3:
+        raise ErrorNegocio("Escribe el motivo del reverso.")
+    turno_pago = db.session.get(Turno, pago.turno_id) if pago.turno_id else None
+    if not (turno_pago and turno_pago.abierto) and not turno_abierto():
+        raise ErrorNegocio("El abono se recibió en una caja ya cerrada: abre la caja para registrar el reverso.")
+    anular_mov_caja(pago.mov_caja_id, usuario.id, f"Reverso abono {venta.folio}: {motivo}"[:200])
+    pago.anulado = True
+    pago.referencia = (f"{pago.referencia or ''} · REVERSADO: {motivo}").strip(" ·")[:80]
+    venta.pagado = max((venta.pagado or 0) - (pago.valor or 0), 0)
+    if venta.saldo > 0.5 and venta.estado == "pagada":
+        venta.estado = "credito"
+    return pago
+
+
 def anular_venta(venta, usuario, motivo):
     if venta.anulada:
         raise ErrorNegocio("Esta venta ya estaba anulada.")
