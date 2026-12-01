@@ -10,7 +10,7 @@
     <tfoot><tr><td colspan="3">Total</td><td class="num">{{ a.valor|pesos }}</td></tr></tfoot>
   </table></div>
   {% if a.nota %}<p class="note">{{ a.nota }}</p>{% endif %}
-  {% if current_user.puede('admin') and not a.anulado %}
+  {% if current_user.corrige and not a.anulado %}
   <form method="post" action="{{ url_for('ajuste_anular', aid=a.id) }}" data-confirm="¿Anular el ajuste?" style="margin-top:12px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Anular ajuste</button></form>
   {% endif %}
 </div>

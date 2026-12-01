@@ -2,9 +2,9 @@
 <div class="pos-search" style="margin-bottom:8px"><input class="input" id="pk-q" placeholder="Busca el repuesto por código, nombre o escanea el código de barras" autocomplete="off"></div>
 <div id="pk-res" class="res-list" style="margin-bottom:10px"></div>
 <div class="table-wrap"><table class="lines">
-  <thead><tr><th>Repuesto</th><th class="num">Stock</th><th style="width:110px">Cantidad</th><th style="width:150px" id="pk-th-costo">Costo unitario</th><th class="num">Subtotal</th><th></th></tr></thead>
-  <tbody id="pk-lineas"><tr class="pk-vacio"><td colspan="6" class="empty">Agrega repuestos con el buscador.</td></tr></tbody>
-  <tfoot><tr><td colspan="4">Total</td><td class="num" id="pk-total">$ 0</td><td></td></tr></tfoot>
+  <thead><tr><th>Repuesto</th><th class="num">Stock</th><th style="width:110px">Cantidad</th><th style="width:150px" id="pk-th-costo">Costo unitario</th><th class="num">Subtotal</th>{% if pk_credito %}<th title="Marca las líneas que quedan debiendo al proveedor">Crédito</th>{% endif %}<th></th></tr></thead>
+  <tbody id="pk-lineas"><tr class="pk-vacio"><td colspan="{{ 7 if pk_credito else 6 }}" class="empty">Agrega repuestos con el buscador.</td></tr></tbody>
+  <tfoot><tr><td colspan="4">Total</td><td class="num" id="pk-total">$ 0</td>{% if pk_credito %}<td></td>{% endif %}<td></td></tr></tfoot>
 </table></div>
 <script>
 (() => {
@@ -18,17 +18,21 @@
       <td class="num">${NUM(p.stock)}</td>
       <td><input class="input pk-cant" name="cantidad" value="${cantidad != null ? NUM(cantidad) : 1}" inputmode="decimal" style="text-align:right"></td>
       <td><input class="input pk-costo" name="costo" value="${costo != null ? Math.round(costo).toLocaleString('es-CO') : ((p.ultimo || p.costo || '') && Math.round(p.ultimo || p.costo).toLocaleString('es-CO'))}" inputmode="numeric" style="text-align:right"></td>
-      <td class="num pk-sub"></td><td><button type="button" class="btn ghost sm">✕</button></td>`;
+      <td class="num pk-sub"></td>{% if pk_credito %}<td style="text-align:center"><input type="hidden" name="credito_linea" value="0"><input type="checkbox" class="pk-cred" title="Esta línea queda a crédito con el proveedor" style="width:20px;height:20px"></td>{% endif %}<td><button type="button" class="btn ghost sm">✕</button></td>`;
     tr.querySelector('button').onclick = () => { tr.remove(); total(); };
     body.appendChild(tr); total();
     if (cantidad == null) tr.querySelector('.pk-cant').select();
   };
   function total() {
-    let tot = 0;
-    body.querySelectorAll('tr[data-pid]').forEach(tr => { const s = num(tr.querySelector('.pk-cant').value) * num(tr.querySelector('.pk-costo').value); tot += s; tr.querySelector('.pk-sub').textContent = COP(s); });
+    let tot = 0, cred = 0;
+    body.querySelectorAll('tr[data-pid]').forEach(tr => { const s = num(tr.querySelector('.pk-cant').value) * num(tr.querySelector('.pk-costo').value); tot += s; tr.querySelector('.pk-sub').textContent = COP(s);
+      const cb = tr.querySelector('.pk-cred'); if (cb) { cb.previousElementSibling.value = cb.checked ? '1' : '0'; tr.classList.toggle('pk-a-credito', cb.checked); if (cb.checked) cred += s; } });
     document.getElementById('pk-total').textContent = COP(tot);
+    document.dispatchEvent(new CustomEvent('pk:total', { detail: { total: Math.round(tot), credito: Math.round(cred) } }));
   }
+  window.pkTotal = total;
   body.addEventListener('input', total);
+  body.addEventListener('change', total);
   function pintar() {
     res.innerHTML = lista.map((p, i) => `<div class="res" data-i="${i}"><img class="thumb" src="${p.img || '{{ url_for('static', filename='sin-foto.svg') }}'}" alt="">
       <div style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="meta mono">${esc(p.codigo)} ${p.marca ? '· ' + esc(p.marca) : ''}</div></div>

@@ -52,6 +52,7 @@
       <a href="{{ url_for('cotizaciones') }}" class="{{ 'on' if ep.startswith('cotizacion') }}"><span class="ico">✎</span>Cotizaciones</a>
       <a href="{{ url_for('cartera') }}" class="{{ 'on' if ep == 'cartera' }}"><span class="ico">⏳</span>Cartera (crédito)</a>
       <a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><span class="ico">🧾</span>Cuentas por pagar</a>
+      {% if current_user.corrige %}<a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}"><span class="ico">⇥</span>Egresos de caja</a>{% endif %}
       <a href="{{ url_for('tienda') }}" target="_blank"><span class="ico">↗</span>Tienda online</a>
       <div class="nav-sep">Clientes y promos</div>
       <a href="{{ url_for('clientes') }}" class="{{ 'on' if ep.startswith('cliente') }}"><span class="ico">☺</span>Clientes</a>

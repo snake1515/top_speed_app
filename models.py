@@ -111,7 +111,15 @@ class Usuario(UserMixin, db.Model):
         return ROLES.get(self.rol, self.rol)
 
     def puede(self, *roles):
-        return self.rol == "admin" or self.rol in roles
+        if self.rol == "admin" or self.rol in roles:
+            return True
+        # el cajero también maneja compras, proveedores, ajustes y kardex (lo de bodega)
+        return self.rol == "cajero" and "bodega" in roles
+
+    @property
+    def corrige(self):
+        """Puede corregir: editar/anular compras, cambiar medios de pago, ajustes de caja, reabrir caja, unir clientes…"""
+        return self.rol in ("admin", "cajero")
 
     @property
     def es_preventista(self):
@@ -119,7 +127,7 @@ class Usuario(UserMixin, db.Model):
 
     @property
     def ve_costos(self):
-        return self.rol in ("admin", "bodega")
+        return self.rol in ("admin", "bodega", "cajero")
 
 
 class Config(db.Model):
@@ -734,6 +742,7 @@ class CompraItem(db.Model):
     cantidad = db.Column(db.Float, nullable=False)
     costo_unitario = db.Column(db.Float, nullable=False)
     devuelto = db.Column(db.Float, nullable=False, default=0)
+    credito = db.Column(db.Boolean, default=False)   # esta línea se compró a crédito (cuenta por pagar)
 
     @property
     def subtotal(self):
@@ -1006,6 +1015,7 @@ class VentaItem(db.Model):
     iva_pct = db.Column(db.Float, nullable=False, default=0)
     costo_unitario = db.Column(db.Float, nullable=False, default=0)
     devuelto = db.Column(db.Float, nullable=False, default=0)
+    credito = db.Column(db.Boolean, default=False)   # este repuesto quedó fiado (a crédito) en la venta
     # bodega virtual: unidades vendidas que aún no existen físicamente y su costo estimado
     por_surtir = db.Column(db.Float, nullable=False, default=0)
     costo_estimado = db.Column(db.Float, nullable=False, default=0)

@@ -46,7 +46,7 @@
     {% if con_dias %}<p style="margin-top:8px"><b>Repuestos que generan recordatorio:</b></p>
     <ul style="margin:4px 0 0 18px;max-height:180px;overflow:auto">{% for p in con_dias %}<li><a href="{{ url_for('producto_form', pid=p.id) }}">{{ p.nombre }}</a> · {{ p.recordar_dias }} días</li>{% endfor %}</ul>{% endif %}
   </div>
-  {% if current_user.puede('admin') %}
+  {% if current_user.corrige %}
   <form class="card" method="post" action="{{ url_for('recordatorio_mensaje') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <h2>Mensaje que se envía</h2>

@@ -141,12 +141,21 @@ def rango_dt(desde, hasta):
     return datetime.combine(desde, datetime.min.time()), datetime.combine(hasta + timedelta(days=1), datetime.min.time())
 
 
+# correcciones que antes eran solo del administrador y ahora también hace el cajero
+CORRECCIONES_CAJERO = {
+    "caja_mayor_mov", "caja_mayor_anular", "caja_mayor_base", "caja_ajuste", "caja_ajustes", "caja_ajuste_anular",
+    "caja_mayor_pago", "caja_egresos", "turno_reabrir", "turno_reabrir_error", "turno_ajuste", "turno_mov_medio",
+    "turno_recerrar", "cliente_unir", "cliente_archivar", "compra_pago_medio", "compra_editar", "compra_anular",
+    "ajuste_anular", "gasto_anular", "recordatorio_mensaje", "prospecto_borrar",
+}
+
+
 def requiere(*roles):
     def deco(f):
         @wraps(f)
         @login_required
         def envuelta(*a, **kw):
-            if not current_user.puede(*roles):
+            if not current_user.puede(*roles) and not (current_user.corrige and f.__name__ in CORRECCIONES_CAJERO):
                 flash("Tu usuario no tiene permiso para esa sección.", "err")
                 return redirect(url_for("inicio_usuario"))
             return f(*a, **kw)
@@ -939,7 +948,7 @@ def venta_factura_dian(vid):
     numero = re.sub(r"\s+", "", (f.get("fe_numero") or "")).upper()[:40]
     cufe = re.sub(r"\s+", "", (f.get("fe_cufe") or "")).lower()[:120]
     if f.get("accion") == "quitar":
-        if not current_user.puede("admin"):
+        if not current_user.corrige:
             abort(403)
         v.fe_numero = v.fe_cufe = v.fe_fecha = v.fe_por_id = None
         db.session.commit()
@@ -958,7 +967,7 @@ def venta_factura_dian(vid):
     elif cufe and not re.fullmatch(r"[0-9a-f]{40,120}", cufe):
         flash("El CUFE no se ve bien: son letras (a-f) y números, normalmente 96 caracteres. Cópialo completo.", "err")
     else:
-        if v.fe_numero and v.fe_numero != numero and not current_user.puede("admin"):
+        if v.fe_numero and v.fe_numero != numero and not current_user.corrige:
             abort(403)
         v.fe_numero, v.fe_cufe = numero, cufe or None
         v.fe_fecha, v.fe_por_id = ahora(), current_user.id
@@ -1322,7 +1331,7 @@ def caja_mov_detalle(mid):
     from models import DevolucionCompra
     m = get_or_404(MovCaja, mid)
     t = m.turno
-    if not current_user.puede("admin") and t and not t.abierto \
+    if not current_user.corrige and t and not t.abierto \
             and current_user.id not in (t.usuario_id, t.cerrado_por_id):
         abort(404)
     venta = compra = pago = gasto = dev = original = None
@@ -1438,7 +1447,7 @@ def caja_mov_anular(mid):
     """Reversión de un movimiento de caja. El admin y el cajero pueden hacerlo; si no es el
     admin, queda un aviso en la bandeja de mensajes del administrador."""
     m = get_or_404(MovCaja, mid)
-    if not current_user.puede("admin") and m.turno and m.turno.usuario_id != current_user.id and not m.turno.abierto:
+    if not current_user.corrige and m.turno and m.turno.usuario_id != current_user.id and not m.turno.abierto:
         abort(404)
     try:
         services.reversar_mov_caja(m, current_user, request.form.get("motivo"))
@@ -1548,7 +1557,7 @@ def caja_cerrar():
 @requiere("cajero")
 def turnos():
     q = Turno.query.order_by(Turno.id.desc())
-    if not current_user.puede("admin"):
+    if not current_user.corrige:
         q = q.filter(or_(Turno.usuario_id == current_user.id, Turno.cerrado_por_id == current_user.id))
     return render_template("turnos.html", turnos=q.limit(120).all())
 
@@ -1557,7 +1566,7 @@ def turnos():
 @requiere("cajero")
 def turno_detalle(tid):
     t = get_or_404(Turno, tid)
-    if not current_user.puede("admin") and current_user.id not in (t.usuario_id, t.cerrado_por_id):
+    if not current_user.corrige and current_user.id not in (t.usuario_id, t.cerrado_por_id):
         abort(404)
     r = resumen_turno(t)
     return render_template("turno_detalle.html", t=t, r=r, denoms=json.loads(t.denominaciones or "{}"),
@@ -1656,7 +1665,7 @@ MONEDAS = [d for d in DENOMINACIONES if d < 2000]
 def turno_ticket(tid):
     """Cuadre de caja para la impresora de tickets, con el conteo discriminado por denominación."""
     t = get_or_404(Turno, tid)
-    if not current_user.puede("admin") and current_user.id not in (t.usuario_id, t.cerrado_por_id):
+    if not current_user.corrige and current_user.id not in (t.usuario_id, t.cerrado_por_id):
         abort(404)
     r = resumen_turno(t)
     denoms = json.loads(t.denominaciones or "{}")
@@ -1735,7 +1744,7 @@ def cliente_detalle(cid):
     medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
     total_comprado = sum(v.neto for v in c.ventas.filter(Venta.estado != "anulada").all())
     otros = []
-    if current_user.puede("admin"):
+    if current_user.corrige:
         clave = normalizar(c.nombre).split()
         todos = Cliente.query.filter(Cliente.activo.is_(True), Cliente.id != c.id).order_by(Cliente.nombre).all()
         # primero los que se parecen (mismo nombre, documento o celular)
@@ -2437,10 +2446,21 @@ def compra_nueva():
         f = request.form
         prov = db.session.get(Proveedor, int(f.get("proveedor_id") or 0)) if (f.get("proveedor_id") or "").isdigit() else None
         medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if (f.get("medio_id") or "").isdigit() else None
+        items = items_desde_form()
+        creditos = f.getlist("credito_linea")
+        for i, it in enumerate(items):
+            it["credito"] = i < len(creditos) and creditos[i] == "1"
+        if f.getlist("pago_medio"):   # pago mixto (uno o varios medios) + líneas a crédito
+            vals, cajas = f.getlist("pago_valor"), f.getlist("pago_caja")
+            pago = {"pagos": [{"medio": db.session.get(MedioPago, int(mid)) if mid.isdigit() else None,
+                               "valor": n(vals[i] if i < len(vals) else 0),
+                               "desde_caja": i < len(cajas) and cajas[i] == "1"}
+                              for i, mid in enumerate(f.getlist("pago_medio"))]}
+        else:
+            pago = {"modo": f.get("modo"), "medio": medio, "desde_caja": bool(f.get("desde_caja"))}
         try:
-            c = registrar_compra(current_user, prov, items_desde_form(), f.get("factura"), f.get("nota"),
-                                 fecha_form(f.get("fecha")),
-                                 {"modo": f.get("modo"), "medio": medio, "desde_caja": bool(f.get("desde_caja"))},
+            c = registrar_compra(current_user, prov, items, f.get("factura"), f.get("nota"),
+                                 fecha_form(f.get("fecha")), pago,
                                  int(n(f.get("plazo"), 30)), actualizar_precios=bool(f.get("actualizar_precios")))
             cambios = list(c.precios_cambiados)
             db.session.commit()
@@ -2472,7 +2492,7 @@ def compra_nueva():
         if len(lugares) == 1 and next(iter(lugares)):
             prov_sel = next((pv.id for pv in proveedores if pv.nombre.strip().lower() == next(iter(lugares))), None)
     return render_template("compra_form.html", medios=medios, proveedores=proveedores, turno=turno_abierto(),
-                           hoy=ahora().date(), pre=pre, pre_lineas=pre_lineas, prov_sel=prov_sel,
+                           hoy=ahora().date(), pre=pre, pre_lineas=pre_lineas, prov_sel=prov_sel, pk_credito=True,
                            desde_surtir=bool(request.args.get("surtir")))
 
 

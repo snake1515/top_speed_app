@@ -23,7 +23,7 @@
     <div class="sum-row"><span>Efectivo contado</span><b>{{ ultimo.efectivo_contado|pesos }}</b></div>
     <div class="sum-row"><span>Diferencia</span><b class="{{ 'neg' if ultimo.diferencia < 0 else ('pos' if ultimo.diferencia > 0 else '') }}">{{ ultimo.diferencia|pesos }}</b></div>
     <a href="{{ url_for('turno_detalle', tid=ultimo.id) }}">Ver detalle</a>
-    {% if current_user.puede('admin') %} · <a href="{{ url_for('turno_detalle', tid=ultimo.id) }}#reabrir">¿Se cerró por error? Reabrirla</a>{% endif %}
+    {% if current_user.corrige %} · <a href="{{ url_for('turno_detalle', tid=ultimo.id) }}#reabrir">¿Se cerró por error? Reabrirla</a>{% endif %}
   </div>
   {% endif %}
 </div>
@@ -49,7 +49,7 @@
     </div>
     {% if r.salidas_clase %}
     <div class="card">
-      <div class="card-head"><h2>Salidas por tipo</h2>{% if current_user.puede('admin') %}<a href="{{ url_for('caja_egresos') }}">Ver egresos del mes</a>{% endif %}</div>
+      <div class="card-head"><h2>Salidas por tipo</h2>{% if current_user.corrige %}<a href="{{ url_for('caja_egresos') }}">Ver egresos del mes</a>{% endif %}</div>
       <div class="table-wrap"><table><tbody>
         {% for k, v in r.salidas_clase %}<tr><td>{{ k }}</td><td class="num neg">{{ v|pesos }}</td></tr>{% endfor %}
       </tbody></table></div>
@@ -62,7 +62,7 @@
         <tbody>{% for m in r.movs|sort(attribute='fecha', reverse=true) %}
           <tr data-mov="{{ url_for('caja_mov_detalle', mid=m.id) }}" title="Ver detalle"><td>{{ m.fecha.strftime('%I:%M %p') }}</td><td>{% if m.tipo == 'egreso' %}<span class="badge {{ 'warn' if m.origen == 'caja_menor' else ('blue' if m.origen in ('compra', 'proveedor') else '') }}">{{ m.clase }}</span> {% endif %}{{ m.concepto }}{% if m.vale %} · <a href="{{ url_for('caja_vale', mid=m.id) }}">{{ m.folio_vale }}</a>{% endif %}<br><small class="muted">{{ m.usuario.nombre if m.usuario else '' }}{% if m.beneficiario %} · recibió {{ m.beneficiario }}{% endif %}</small></td><td>{{ m.medio.nombre }}</td>
             <td class="num {{ 'pos' if m.tipo == 'ingreso' else 'neg' }}">{{ '+' if m.tipo == 'ingreso' else '−' }}{{ m.valor|pesos }}</td>
-            <td>{% if m.reversible %}<form method="post" action="{{ url_for('caja_mov_anular', mid=m.id) }}" data-motivo="¿Por qué reviertes este movimiento de {{ m.valor|pesos }}?{% if not current_user.puede('admin') %} (Se le avisará al administrador){% endif %}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="motivo"><button class="btn ghost sm" title="Revertir movimiento">↺ Revertir</button></form>{% endif %}</td></tr>
+            <td>{% if m.reversible %}<form method="post" action="{{ url_for('caja_mov_anular', mid=m.id) }}" data-motivo="¿Por qué reviertes este movimiento de {{ m.valor|pesos }}?{% if not current_user.corrige %} (Se le avisará al administrador){% endif %}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="motivo"><button class="btn ghost sm" title="Revertir movimiento">↺ Revertir</button></form>{% endif %}</td></tr>
         {% else %}<tr><td colspan="5" class="empty">Sin movimientos todavía.</td></tr>{% endfor %}</tbody>
       </table></div>
     </div>
@@ -134,10 +134,10 @@
       <button class="btn dark">Registrar</button>
       <p class="hint">Para gastos grandes del negocio (arriendo, servicios) usa <a href="{{ url_for('gastos') }}">Gastos</a>.</p>
     </form>
-    {% if current_user.puede('admin') %}
+    {% if current_user.corrige %}
     <form class="card" method="post" action="{{ url_for('caja_ajuste') }}" style="margin-top:16px;border-left:4px solid var(--red)" data-confirm="¿Registrar este ajuste de caja?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="caja" value="diaria">
-      <h2 style="margin-bottom:4px">Documento de ajuste <span class="badge">Solo administrador</span></h2>
+      <h2 style="margin-bottom:4px">Documento de ajuste</h2>
       <p class="hint" style="margin-top:0">Corrige la caja diaria con una entrada o una salida (sobrante, faltante, error de digitación…). Queda un documento AJC con número para imprimir y firmar. No es un traslado.</p>
       <div class="form-row" style="grid-template-columns:1fr 1fr">
         <label class="check"><input type="radio" name="tipo" value="egreso" checked> Salida (egreso)</label>

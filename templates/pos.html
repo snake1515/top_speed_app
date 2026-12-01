@@ -136,6 +136,12 @@
       <div class="pay-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
         {% for m in medios if not m.wompi %}<button type="button" class="pay-btn" data-arpago="{{ m.id }}" data-arnom="{{ m.nombre }}" data-artipo="{{ m.tipo }}">{{ '💵' if m.tipo == 'efectivo' else '💳' if m.tipo == 'tarjeta' else '📲' }} {{ m.nombre }}</button>
         {% endfor %}<button type="button" class="pay-btn" data-arpago="credito" data-arnom="crédito">🧾 A crédito con el proveedor</button>
+        <button type="button" class="pay-btn" data-arpago="mixto" data-arnom="pago mixto">🔀 Mixto (varios medios / parte a crédito)</button>
+      </div>
+      <div id="ar-mixto" style="display:none;margin-top:8px">
+        <div id="ar-mx-filas"></div>
+        <button type="button" class="btn ghost sm" id="ar-mx-mas">＋ Otro medio</button>
+        <div class="hint" id="ar-mx-info"></div>
       </div>
       <div class="hint" id="ar-pago-hint"></div></div>
     <div class="form-row">
@@ -317,15 +323,36 @@ function pintarArPago() {
   if (arPago === 'caja') { const ef = document.querySelector('[data-artipo="efectivo"]'); if (ef) arPago = ef.dataset.arpago; }
   document.querySelectorAll('[data-arpago]').forEach(b => b.classList.toggle('on', b.dataset.arpago === arPago));
   const b = arPago ? arPagoBtn(arPago) : null;
-  $('ar-pago-hint').textContent = !b ? '' : arPago === 'credito'
+  $('ar-mixto').style.display = arPago === 'mixto' ? '' : 'none';
+  if (arPago === 'mixto' && !$('ar-mx-filas').children.length) { arMxFila(num($('ar-costo').value) * (num($('ar-cant').value) || 1), AR_MEDIOS[0]); arMxInfo(); }
+  $('ar-pago-hint').textContent = !b ? '' : arPago === 'mixto' ? 'Al cobrar la venta se registra la compra con esos medios; lo que falte queda en cuentas por pagar.' : arPago === 'credito'
     ? 'Al cobrar la venta se registra la compra como cuenta por pagar al proveedor (30 días).'
     : b.dataset.artipo === 'efectivo' ? 'Al cobrar la venta se registra la compra y la salida de ese efectivo de la caja.'
     : `Al cobrar la venta se registra la compra pagada por ${b.dataset.arnom} (sale de ${b.dataset.arnom} en el cuadre de caja).`;
 }
 document.querySelectorAll('[data-arpago]').forEach(b => b.addEventListener('click', () => { arPago = b.dataset.arpago; pintarArPago(); }));
+// pago mixto de la compra afuera
+const AR_MEDIOS = {{ medios|rejectattr('wompi')|map(attribute='id')|list|tojson }}, AR_NOMS = {{ medios|rejectattr('wompi')|map(attribute='nombre')|list|tojson }};
+function arMxFila(valor, medio) {
+  const d = document.createElement('div'); d.style.cssText = 'display:grid;grid-template-columns:1fr 130px auto;gap:6px;margin-bottom:6px';
+  d.innerHTML = `<select class="input ar-mx-m">${AR_MEDIOS.map((id, i) => `<option value="${id}" ${id == medio ? 'selected' : ''}>${esc(AR_NOMS[i])}</option>`).join('')}</select>
+    <input class="input ar-mx-v" inputmode="numeric" style="text-align:right" value="${valor ? Math.round(valor).toLocaleString('es-CO') : ''}" placeholder="Valor">
+    <button type="button" class="btn ghost sm">✕</button>`;
+  d.querySelector('button').onclick = () => { d.remove(); arMxInfo(); };
+  d.querySelector('.ar-mx-v').oninput = arMxInfo;
+  $('ar-mx-filas').appendChild(d);
+}
+function arMxPagos() { return [...$('ar-mx-filas').children].map(d => ({ medio_id: Number(d.querySelector('.ar-mx-m').value), valor: num(d.querySelector('.ar-mx-v').value) })).filter(p => p.valor > 0); }
+function arMxInfo() {
+  const total = num($('ar-costo').value) * (num($('ar-cant').value) || 1), suma = arMxPagos().reduce((a, p) => a + p.valor, 0);
+  $('ar-mx-info').innerHTML = !total ? 'Escribe primero el costo.' : suma > total ? `<span class="neg">Los pagos superan la compra (${COP(total)}).</span>`
+    : suma < total ? `Pagado ${COP(suma)} · <b>${COP(total - suma)} quedan a crédito</b> con el proveedor.` : '✓ La compra queda pagada completa.';
+}
+$('ar-mx-mas').addEventListener('click', () => { arMxFila(0, AR_MEDIOS[$('ar-mx-filas').children.length] || AR_MEDIOS[0]); arMxInfo(); });
 function abrirArrastre(p) {
   arReusar = p || null;
   ['ar-nombre', 'ar-moto', 'ar-marca', 'ar-ref', 'ar-donde', 'ar-costo', 'ar-precio'].forEach(id => $(id).value = '');
+  $('ar-mx-filas').innerHTML = '';
   $('ar-cant').value = '1'; $('ar-cat').value = ''; $('ar-tienda').checked = false; $('ar-err').innerHTML = '';
   arPago = null; arPrecioManual = false; pintarArPago();
   $('ar-titulo').textContent = p ? (p.detal > 0 ? 'Venta de arrastre · repuesto de la bodega virtual' : 'Repuesto sin precio · escribe a cuánto se compró y a cuánto se vende') : 'Venta de arrastre';
@@ -349,7 +376,7 @@ function pintarArrastre() {
   $('ar-ganancia').innerHTML = costo && precio ? `<span>Ganancia de esta venta</span><b class="${precio < costo ? 'neg' : ''}">${COP((precio - costo) * q)}</b>` : '';
 }
 $('btn-arrastre').addEventListener('click', () => abrirArrastre(null));
-$('ar-costo').addEventListener('input', pintarArrastre);
+$('ar-costo').addEventListener('input', () => { pintarArrastre(); arMxInfo(); });
 $('ar-cant').addEventListener('input', pintarArrastre);
 $('ar-precio').addEventListener('input', () => { arPrecioManual = !!$('ar-precio').value.trim(); pintarArrastre(); });
 let arEnviando = false;
@@ -360,8 +387,15 @@ $('ar-guardar').addEventListener('click', async () => {
   if (!precio) errs.push('Escribe el precio de venta.');
   if (!arPago) errs.push('Elige cómo se paga la compra afuera: efectivo, Nequi, transferencia… o a crédito.');
   if (arPago === 'credito' && !prov) errs.push('Para comprar a crédito escribe el proveedor.');
+  let pagosMx = null;
+  if (arPago === 'mixto') {
+    pagosMx = arMxPagos(); const suma = pagosMx.reduce((a, p) => a + p.valor, 0), total = costo * q;
+    if (!pagosMx.length) errs.push('Escribe los valores del pago mixto.');
+    else if (suma > total + 1) errs.push('Los pagos superan lo que cuesta la compra.');
+    else if (suma + 1 < total && !prov) errs.push('Lo que falta queda a crédito: escribe el proveedor.');
+  }
   if (errs.length) { $('ar-err').innerHTML = errs.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
-  const compra = { costo, pago: arPago, proveedor: prov };
+  const compra = { costo, pago: arPago, proveedor: prov, pagos: pagosMx };
   if (arReusar) {
     cerrar('m-arr');
     carrito = carrito.filter(it => it.p.id !== arReusar.id);
@@ -496,8 +530,12 @@ function abrirCobro() {
   if (!carrito.length) { $('buscar').focus(); return; }
   const t = totales().total;
   $('c-total').textContent = COP(t);
-  $('c-items').innerHTML = carrito.map(it => `<div class="sum-row"><span><b>${NUM(it.cantidad)} ×</b> ${esc(it.p.nombre)}</span><span>${COP(it.cantidad * it.precio)}</span></div>`).join('')
-    + `<button type="button" class="btn ghost sm" id="c-editar" style="margin-top:4px">✎ Cambiar cantidades</button>`;
+  carrito.forEach(it => { it.fiado = false; });
+  $('c-items').innerHTML = carrito.map((it, i) => `<div class="sum-row c-item"><span><b>${NUM(it.cantidad)} ×</b> ${esc(it.p.nombre)}</span>
+      <span style="display:flex;gap:10px;align-items:center">${COP(it.cantidad * it.precio)}
+        <label class="fiado-chk" title="Este repuesto queda a crédito (cartera del cliente)"><input type="checkbox" data-fiado="${i}"> Crédito</label></span></div>`).join('')
+    + `<button type="button" class="btn ghost sm" id="c-editar" style="margin-top:4px">✎ Cambiar cantidades</button>
+       <div class="hint" style="margin-top:2px">Marca <b>Crédito</b> en los repuestos que el cliente se lleva fiados; lo demás se paga con uno o varios medios.</div>`;
   $('c-editar').onclick = () => { cerrar('m-cobro'); document.querySelector('.cart').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   pagos = []; $('c-err').innerHTML = ''; $('c-credito').checked = false;
   const W = PRECARGA && PRECARGA.wompi;   // pedido de la tienda ya pagado en línea
@@ -547,6 +585,23 @@ function actualizarSoloTotales() {
   $('c-cambio-row').style.opacity = recibido > t ? 1 : .35;
   pintarCredito(Math.max(t - recibido, 0));
 }
+// ---------- crédito por repuesto: lo marcado queda fiado y lo demás se paga (puede ser con varios medios)
+function fiadoNeto() {
+  const t = totales(); if (!t.sub) return 0;
+  const bruto = carrito.reduce((a, it) => a + (it.fiado ? it.cantidad * it.precio : 0), 0);
+  return Math.min(Math.round(bruto * t.total / t.sub), t.total);
+}
+function contadoObjetivo() { return Math.max(totales().total - fiadoNeto(), 0); }
+$('c-items').addEventListener('change', e => {
+  const i = e.target.dataset.fiado; if (i === undefined) return;
+  carrito[i].fiado = e.target.checked;
+  const fiado = fiadoNeto(), contado = contadoObjetivo();
+  $('c-credito').checked = fiado > 0;
+  const libres = pagos.filter(p => !(p.wompi && p.estado === 'APPROVED'));
+  if (libres.length === 1 && pagos.length === 1) { if (contado > 0) pagos[0].valor = contado; else pagos = []; }
+  else if (!pagos.length && contado > 0) { const ef = document.querySelector('.pay-btn[data-tipo=efectivo]'); if (ef) pagos.push({ medio_id: Number(ef.dataset.medio), nombre: ef.dataset.nombre, tipo: 'efectivo', valor: contado }); }
+  pintarPagos();
+});
 // ---------- crédito: botón junto a los medios de pago (lo que falte queda en la cartera del cliente)
 function pintarCredito(falta) {
   const on = $('c-credito').checked;
@@ -556,8 +611,10 @@ function pintarCredito(falta) {
   const info = $('c-credito-info');
   if (!on) { info.style.display = 'none'; return; }
   info.style.display = '';
+  const fiado = fiadoNeto(), contado = contadoObjetivo();
   info.innerHTML = cliente
-    ? `A crédito para <b>${esc(cliente.nombre)}</b>: ${COP(falta)} quedan en su cartera. Si deja un abono, tócale un medio de pago y escribe cuánto dio.`
+    ? (fiado ? `Repuestos fiados por <b>${COP(fiado)}</b> para <b>${esc(cliente.nombre)}</b>. De contado: <b>${COP(contado)}</b> (con uno o varios medios). Queda en cartera: <b>${COP(falta)}</b>.`
+             : `A crédito para <b>${esc(cliente.nombre)}</b>: ${COP(falta)} quedan en su cartera. Si deja un abono, tócale un medio de pago y escribe cuánto dio.`)
     : `<b>Para vender a crédito elige un cliente registrado.</b> <button type="button" class="btn sm" id="c-elegir-cli" style="margin-left:6px">Elegir cliente</button>`;
   const b = $('c-elegir-cli');
   if (b) b.onclick = () => { cerrar('m-cobro'); $('cli-q').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('cli-q').focus(); };
@@ -574,7 +631,7 @@ $('c-credito').addEventListener('change', () => pintarPagos());
 function datosVenta() {
   const t = totales();
   return {
-    items: carrito.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio, arrastre: !!it.arrastre, compra: it.compra || null })),
+    items: carrito.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio, arrastre: !!it.arrastre, compra: it.compra || null, credito: !!it.fiado })),
     descuento: t.desc, lista: $('lista').value, cliente_id: cliente ? cliente.id : null,
     cliente_nombre: cliente ? '' : ($('cli-q').value.trim() || (PRECARGA && PRECARGA.cliente_nombre) || ''), cliente_doc: $('cli-doc').value.trim() || (PRECARGA && PRECARGA.cliente_doc) || '',
     cliente_tel: $('cli-tel').value, moto: $('cli-moto').value.trim(),
@@ -585,6 +642,8 @@ function datosVenta() {
 let enviando = false;
 $('c-confirmar').addEventListener('click', async () => {
   if (enviando) return;
+  const recibidoYa = pagos.reduce((a, p) => a + p.valor, 0), contadoReq = fiadoNeto() ? contadoObjetivo() : 0;
+  if (contadoReq && recibidoYa + 1 < contadoReq) { $('c-err').innerHTML = `<div class="flash err">Lo de contado es ${COP(contadoReq)} y van ${COP(recibidoYa)}: faltan ${COP(contadoReq - recibidoYa)}. Agrega el pago o marca a crédito más repuestos.</div>`; return; }
   const wPend = pagos.find(p => p.wompi && p.valor > 0 && p.estado !== 'APPROVED');
   if (wPend) { $('c-err').innerHTML = '<div class="flash err">Falta que el cliente pague con Wompi: toca «Mostrar QR para pagar» y espera la aprobación.</div>'; return; }
   enviando = true; $('c-confirmar').disabled = true;

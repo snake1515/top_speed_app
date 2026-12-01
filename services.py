@@ -434,6 +434,7 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
         raise ErrorNegocio("La caja está cerrada. Ábrela para poder vender.")
     limpios = []
     pids_arrastre = set()
+    fiados = set()   # (producto, precio) que el cliente se lleva a crédito
     for it in items or []:
         try:
             pid, q, pr = int(it["producto_id"]), float(it["cantidad"]), float(it["precio"])
@@ -445,6 +446,8 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
         if pr < 0:
             errores.append("Ningún precio puede ser negativo.")
         limpios.append((pid, q, round(pr)))
+        if it.get("credito"):
+            fiados.add((pid, round(pr)))
         if it.get("arrastre"):
             pids_arrastre.add(pid)
     if not limpios:
@@ -562,7 +565,7 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
         db.session.add(VentaItem(venta_id=v.id, producto=p, codigo=p.codigo, nombre=p.nombre, cantidad=q,
                                  precio=pr, total=linea_total, neto=neto, iva_pct=iva_pct or 0,
                                  costo_unitario=costo, por_surtir=pend, costo_estimado=costo if pend else 0,
-                                 arrastre=pid in arrastre_virtual))
+                                 arrastre=pid in arrastre_virtual, credito=credito and (pid, pr) in fiados))
     v.costo = round(costo_total, 2)
     v.iva = round(iva_total)
     # registra el dinero: el efectivo entra neto del cambio
@@ -746,6 +749,29 @@ def compras_de_arrastre(venta, usuario, items):
         pago = str(cpr.get("pago") or "")
         if pago == "caja":
             pago = str(efectivo().id)
+        mixtos = []
+        if pago == "mixto":
+            # pago mixto de la compra afuera: varios medios y lo que falte queda a crédito con el proveedor
+            for pm in cpr.get("pagos") or []:
+                try:
+                    m, val = db.session.get(MedioPago, int(pm.get("medio_id"))), round(float(pm.get("valor") or 0))
+                except (TypeError, ValueError):
+                    m, val = None, 0
+                if m and m.activo and val > 0:
+                    mixtos.append({"medio": m, "valor": val, "desde_caja": True})
+            total_linea = costo * it.cantidad
+            suma = sum(x["valor"] for x in mixtos)
+            if not mixtos:
+                errores.append(f"«{it.nombre}»: escribe los valores del pago mixto.")
+            elif suma > total_linea + 1:
+                errores.append(f"«{it.nombre}»: los pagos ({pesos(suma)}) superan lo que cuesta la compra ({pesos(total_linea)}).")
+            elif suma + 1 < total_linea and not (cpr.get("proveedor") or "").strip():
+                errores.append(f"«{it.nombre}»: lo que falta del pago queda a crédito; escribe a qué proveedor.")
+            prov = (cpr.get("proveedor") or "").strip()[:140]
+            grupos[("mixto", it.producto_id)] = {"prov": prov, "pago": "mixto", "mixtos": mixtos, "lineas": [(it, costo)]}
+            if costo <= 0:
+                errores.append(f"«{it.nombre}»: escribe cuánto cuesta comprarlo afuera.")
+            continue
         if pago != "credito":
             m = db.session.get(MedioPago, int(pago)) if pago.isdigit() else None
             pago = str(m.id) if m and m.activo else None
@@ -768,8 +794,12 @@ def compras_de_arrastre(venta, usuario, items):
                 proveedor = Proveedor(nombre=g["prov"], notas="Creado en una venta de arrastre")
                 db.session.add(proveedor)
                 db.session.flush()
-        pago = ({"modo": "credito"} if g["pago"] == "credito"
-                else {"modo": "contado", "medio": db.session.get(MedioPago, int(g["pago"])), "desde_caja": True})
+        if g["pago"] == "mixto":
+            pago = {"pagos": g["mixtos"], "resto_credito": True}
+        elif g["pago"] == "credito":
+            pago = {"modo": "credito"}
+        else:
+            pago = {"modo": "contado", "medio": db.session.get(MedioPago, int(g["pago"])), "desde_caja": True}
         c = registrar_compra(usuario, proveedor,
                              [{"producto_id": it.producto_id, "cantidad": it.cantidad, "costo": costo} for it, costo in g["lineas"]],
                              nota=f"Venta de arrastre {venta.folio}" + (f" · {venta.cliente_nombre}" if venta.cliente_nombre else ""),
@@ -985,7 +1015,9 @@ def devolver(venta, usuario, cantidades, medio, motivo):
 # ================================================================== compras
 def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None, pago=None, plazo_dias=0,
                      actualizar_precios=False):
-    """items: [{producto_id, cantidad, costo}] · pago: {modo: contado|credito, medio, desde_caja, valor}
+    """items: [{producto_id, cantidad, costo, credito?}] · pago: {modo: contado|credito, medio, desde_caja}
+    o pago mixto: {pagos: [{medio, valor, desde_caja}]}: las líneas marcadas a crédito quedan por pagar
+    y lo de contado se paga con esos medios (deben sumar exactamente lo de contado).
     actualizar_precios: sube el precio detal con la regla de ganancia de cada repuesto (nunca lo baja).
     Deja en c.precios_cambiados la lista [(producto, antes, después)]."""
     errores = []
@@ -1000,12 +1032,12 @@ def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None,
             errores.append("Las cantidades deben ser mayores a 0.")
         if c < 0:
             errores.append("Los costos no pueden ser negativos.")
-        limpios.append((pid, q, c))
+        limpios.append((pid, q, c, bool(it.get("credito"))))
     if not limpios:
         errores.append("Agrega al menos un repuesto a la compra.")
     if errores:
         raise ErrorNegocio(sorted(set(errores)))
-    prods = bloquear([pid for pid, _, _ in limpios])
+    prods = bloquear([l[0] for l in limpios])
     c = Compra(numero=siguiente("sig_compra"), fecha=fecha or ahora(), proveedor=proveedor,
                factura=(factura or "").strip()[:60] or None, nota=(nota or "").strip()[:300] or None,
                usuario_id=usuario.id)
@@ -1014,13 +1046,15 @@ def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None,
     doc = f"Compra C-{c.numero:05d}" + (f" · Fact. {c.factura}" if c.factura else "")
     total = 0.0
     cambiados = []
-    for pid, q, cu in limpios:
+    a_credito = 0.0
+    for pid, q, cu, cred in limpios:
         p = prods.get(pid)
         if p is None:
             raise ErrorNegocio("Uno de los productos no existe.")
         entrada(p, q, cu, "compra", doc[:60], "compra", c.id, usuario.id, fecha=c.fecha, actualizar_ultimo=True)
-        c.items.append(CompraItem(producto=p, cantidad=q, costo_unitario=cu))
+        c.items.append(CompraItem(producto=p, cantidad=q, costo_unitario=cu, credito=cred))
         total += q * cu
+        a_credito += q * cu if cred else 0
         surtir_pendientes(p, usuario.id)
         if actualizar_precios:
             from models import config as _cfg
@@ -1031,8 +1065,25 @@ def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None,
     c.precios_cambiados = cambiados
     c.total = round(total)
     pago = pago or {}
-    if pago.get("modo") == "credito":
+    if "pagos" in pago:
+        contado = max(c.total - round(a_credito), 0)
+        lista = [p for p in pago["pagos"] if round(p.get("valor") or 0) > 0]
+        suma = sum(round(p["valor"]) for p in lista)
+        if pago.get("resto_credito") and suma <= contado + 1:
+            pass   # lo que no cubran los pagos queda por pagar al proveedor
+        elif abs(suma - contado) > 1:
+            raise ErrorNegocio(f"Lo de contado es {pesos(contado)} y los pagos suman {pesos(suma)}. "
+                               "Ajusta los valores o marca a crédito las líneas que quedan debiendo.")
+        for p in lista:
+            if p.get("medio") is None:
+                raise ErrorNegocio("Elige el medio de cada pago.")
+            pagar_compra(c, usuario, round(p["valor"]), p["medio"], bool(p.get("desde_caja")))
+        if c.total - (c.pagado or 0) > 0.5:
+            c.vence = (c.fecha.date() + timedelta(days=int(plazo_dias or 30)))
+    elif pago.get("modo") == "credito":
         c.vence = (c.fecha.date() + timedelta(days=int(plazo_dias or 30)))
+        for it in c.items:
+            it.credito = True
     elif c.total > 0:
         pagar_compra(c, usuario, c.total, pago.get("medio") or efectivo(), bool(pago.get("desde_caja")))
     return c

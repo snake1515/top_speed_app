@@ -4,9 +4,9 @@
 <div class="page-head">
   <div><h1>{{ c.nombre }}</h1><p>{{ c.documento or '' }} · {{ c.telefono or '' }} · precio {{ c.lista_nombre|lower }}{% if c.notas %} · {{ c.notas }}{% endif %}</p></div>
   <div class="actions"><a class="btn sec" href="{{ url_for('cliente_form', cid=c.id) }}">Editar</a>
-    {% if current_user.puede('admin') %}<form method="post" action="{{ url_for('cliente_archivar', cid=c.id) }}" data-confirm="¿Archivar este cliente?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Archivar</button></form>{% endif %}</div>
+    {% if current_user.corrige %}<form method="post" action="{{ url_for('cliente_archivar', cid=c.id) }}" data-confirm="¿Archivar este cliente?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger">Archivar</button></form>{% endif %}</div>
 </div>
-{% if current_user.puede('admin') and otros and c.activo %}
+{% if current_user.corrige and otros and c.activo %}
 <details class="card" style="margin-bottom:14px">
   <summary style="cursor:pointer"><b>¿Este cliente está repetido?</b> <small class="muted">— únelo con el cliente correcto</small></summary>
   <form method="post" action="{{ url_for('cliente_unir', cid=c.id) }}" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"

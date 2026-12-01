@@ -22,7 +22,7 @@
   <button class="btn">Guardar</button>
   <a class="btn sec" href="{{ url_for('prospectos') }}">Cancelar</a>
 </form>
-{% if p.id and current_user.puede('admin') %}
+{% if p.id and current_user.corrige %}
 <form method="post" action="{{ url_for('prospecto_borrar', pid=p.id) }}" style="margin-top:10px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger sm">Borrar prospecto</button></form>
 {% endif %}
 {% endblock %}

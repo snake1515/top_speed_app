@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Editar compra C-%05d'|format(c.numero) if c else 'Nueva compra' }}{% endblock %}
 {% block content %}
-{% if c %}<div class="page-head"><div><h1>Editar compra C-{{ '%05d'|format(c.numero) }}</h1><p>Solo administrador. Se ajusta el stock y el costo promedio por la diferencia; los pagos hechos se conservan.</p></div><a class="btn sec" href="{{ url_for('compra_detalle', cid=c.id) }}">← Volver a la compra</a></div>
+{% if c %}<div class="page-head"><div><h1>Editar compra C-{{ '%05d'|format(c.numero) }}</h1><p>Administrador y cajero. Se ajusta el stock y el costo promedio por la diferencia; los pagos hechos se conservan.</p></div><a class="btn sec" href="{{ url_for('compra_detalle', cid=c.id) }}">← Volver a la compra</a></div>
 {% else %}<div class="page-head"><div><h1>Registrar compra a proveedor</h1><p>Suma al inventario y recalcula el costo promedio ponderado de cada repuesto.</p></div><a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div>{% endif %}
 <form method="post" id="f-compra">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -23,14 +23,15 @@
         <div class="hint" style="margin-bottom:8px">Si el nuevo total es mayor a lo pagado, la diferencia queda por pagar al proveedor; si es menor, queda a favor.</div>
         {% else %}
         <fieldset><legend>Pago</legend>
-          <label class="check"><input type="radio" name="modo" value="contado" checked onchange="modo()"> De contado</label>
-          <label class="check" style="margin-top:6px"><input type="radio" name="modo" value="credito" onchange="modo()"> A crédito con el proveedor</label>
-          <div id="m-contado" style="margin-top:10px">
-            <div class="field"><label>Medio</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
-            <label class="check"><input type="checkbox" name="desde_caja" value="1" {{ 'disabled' if not turno }}> Sale de la caja abierta</label>
-            <div class="hint">{% if turno %}Márcalo si pagas con plata del cajón o de las cuentas que cuadras en caja.{% else %}La caja está cerrada: el pago queda registrado sin afectar la caja.{% endif %}</div>
-          </div>
-          <div id="m-credito" style="display:none;margin-top:10px"><div class="field"><label>Plazo (días)</label><input class="input" name="plazo" value="30" inputmode="numeric"></div></div>
+          <div class="sum-row"><span>Total factura</span><b id="cp-total">$ 0</b></div>
+          <div class="sum-row" id="cp-fila-cred" style="display:none"><span>A crédito <small class="muted">(líneas marcadas)</small></span><b id="cp-cred">$ 0</b></div>
+          <div class="sum-row"><span>De contado</span><b id="cp-contado">$ 0</b></div>
+          <div id="cp-pagos" style="margin-top:8px"></div>
+          <button type="button" class="btn ghost sm" id="cp-mas">＋ Otro medio (pago mixto)</button>
+          <button type="button" class="btn ghost sm" id="cp-todo-cred">Todo a crédito</button>
+          <div id="cp-dif" class="hint" style="margin-top:6px"></div>
+          <div id="m-credito" style="display:none;margin-top:10px"><div class="field"><label>Plazo para pagar lo de crédito (días)</label><input class="input" name="plazo" value="30" inputmode="numeric"></div></div>
+          <div class="hint">{% if turno %}«Sale de caja»: márcalo si pagas con plata del cajón o de las cuentas que cuadras en caja.{% else %}La caja está cerrada: los pagos quedan registrados sin afectar la caja.{% endif %} Para dejar parte a crédito, marca la casilla <b>Crédito</b> en esas líneas.</div>
         </fieldset>
         {% endif %}
         <div class="field"><input class="input" name="nota" placeholder="Nota (opcional)" value="{{ c.nota or '' if c else '' }}"></div>
@@ -43,6 +44,49 @@
 {% endblock %}
 {% block scripts %}
 <script>
+{% if not c %}
+(() => {
+  const MEDIOS = {{ medios|map(attribute='id')|list|tojson }}, NOMBRES = {{ medios|map(attribute='nombre')|list|tojson }}, CAJA = {{ 'true' if turno else 'false' }};
+  const cont = document.getElementById('cp-pagos'); let contado = 0, auto = true;
+  const opts = sel => MEDIOS.map((id, i) => `<option value="${id}" ${id == sel ? 'selected' : ''}>${esc(NOMBRES[i])}</option>`).join('');
+  function fila(valor, medio) {
+    const d = document.createElement('div'); d.className = 'cp-fila'; d.style.cssText = 'display:grid;grid-template-columns:1fr 120px auto auto;gap:6px;align-items:center;margin-bottom:6px';
+    d.innerHTML = `<select class="input" name="pago_medio">${opts(medio || MEDIOS[0])}</select>
+      <input class="input cp-val" name="pago_valor" inputmode="numeric" style="text-align:right" value="${valor ? Math.round(valor).toLocaleString('es-CO') : ''}">
+      <label class="check" style="font-size:.8rem;white-space:nowrap" title="Sale de la caja abierta"><input type="hidden" name="pago_caja" value="0"><input type="checkbox" class="cp-caja" ${CAJA ? '' : 'disabled'}> caja</label>
+      <button type="button" class="btn ghost sm" title="Quitar">✕</button>`;
+    d.querySelector('button').onclick = () => { d.remove(); auto = cont.children.length <= 1; dif(); };
+    d.querySelector('.cp-caja').onchange = e => { e.target.previousElementSibling.value = e.target.checked ? '1' : '0'; };
+    d.querySelector('.cp-val').oninput = () => { auto = false; dif(); };
+    cont.appendChild(d); return d;
+  }
+  function dif() {
+    const filas = [...cont.querySelectorAll('.cp-val')];
+    const suma = filas.reduce((a, i) => a + num(i.value), 0), el = document.getElementById('cp-dif');
+    el.innerHTML = !filas.length ? (contado ? '<span class="neg">Agrega un medio para lo de contado.</span>' : '')
+      : Math.abs(suma - contado) <= 1 ? '✓ Los pagos cuadran con lo de contado.'
+      : `<span class="neg">${suma < contado ? 'Faltan ' + COP(contado - suma) : 'Sobran ' + COP(suma - contado)} para cuadrar con lo de contado.</span>`;
+  }
+  document.addEventListener('pk:total', e => {
+    const { total, credito } = e.detail; contado = Math.max(total - credito, 0);
+    document.getElementById('cp-total').textContent = COP(total);
+    document.getElementById('cp-cred').textContent = COP(credito);
+    document.getElementById('cp-fila-cred').style.display = credito ? '' : 'none';
+    document.getElementById('cp-contado').textContent = COP(contado);
+    document.getElementById('m-credito').style.display = credito ? '' : 'none';
+    if (!contado) cont.innerHTML = '';
+    else if (!cont.children.length) fila(contado);
+    else if (auto && cont.children.length === 1) cont.querySelector('.cp-val').value = contado.toLocaleString('es-CO');
+    dif();
+  });
+  document.getElementById('cp-mas').onclick = () => {
+    const suma = [...cont.querySelectorAll('.cp-val')].reduce((a, i) => a + num(i.value), 0);
+    auto = false; fila(Math.max(contado - suma, 0), MEDIOS[cont.children.length] || MEDIOS[0]).querySelector('.cp-val').select(); dif();
+  };
+  document.getElementById('cp-todo-cred').onclick = () => { document.querySelectorAll('.pk-cred').forEach(cb => cb.checked = true); window.pkTotal && pkTotal(); };
+  if (window.pkTotal) pkTotal(); else document.addEventListener('DOMContentLoaded', () => window.pkTotal && pkTotal());
+})();
+{% endif %}
   function modo() { if (!document.querySelector('[name=modo]')) return; const c = document.querySelector('[name=modo]:checked').value === 'credito';
     document.getElementById('m-contado').style.display = c ? 'none' : ''; document.getElementById('m-credito').style.display = c ? '' : 'none'; }
   document.getElementById('f-compra').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });

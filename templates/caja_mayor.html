@@ -26,14 +26,14 @@
               {{ m.concepto }}<br><small class="muted">{% if m.numero %}<b>{{ m.folio }}</b> · {% endif %}{{ m.usuario.nombre if m.usuario else '' }}{% if m.beneficiario %} · recibió {{ m.beneficiario }}{% endif %}{% if m.anulado %} · anulado{% endif %}</small></td>
             <td>{{ m.medio.nombre }}</td>
             <td class="num {{ 'pos' if m.tipo == 'entrada' else 'neg' }}">{{ '+' if m.tipo == 'entrada' else '−' }}{{ m.valor|pesos }}</td>
-            <td style="white-space:nowrap">{% if m.numero %}<a class="btn ghost sm" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank" title="Reimprimir comprobante">🖨 {{ m.folio }}</a>{% endif %}{% if m.origen == 'ajuste' %}{% set aj_id = m.concepto %}<a class="btn ghost sm" href="{{ url_for('caja_ajustes', caja='mayor') }}">Ver ajuste</a>{% elif not m.anulado and current_user.puede('admin') %}<form method="post" action="{{ url_for('caja_mayor_anular', mid=m.id) }}" onsubmit="return confirm('¿Anular este movimiento de {{ m.valor|pesos }}?{% if m.mov_caja_id %} También se revierte en la caja diaria.{% endif %}')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Anular">↺ Anular</button></form>{% endif %}</td>
+            <td style="white-space:nowrap">{% if m.numero %}<a class="btn ghost sm" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank" title="Reimprimir comprobante">🖨 {{ m.folio }}</a>{% endif %}{% if m.origen == 'ajuste' %}{% set aj_id = m.concepto %}<a class="btn ghost sm" href="{{ url_for('caja_ajustes', caja='mayor') }}">Ver ajuste</a>{% elif not m.anulado and current_user.corrige %}<form method="post" action="{{ url_for('caja_mayor_anular', mid=m.id) }}" onsubmit="return confirm('¿Anular este movimiento de {{ m.valor|pesos }}?{% if m.mov_caja_id %} También se revierte en la caja diaria.{% endif %}')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Anular">↺ Anular</button></form>{% endif %}</td>
           </tr>
         {% else %}<tr><td colspan="5" class="empty">Todavía no hay movimientos. Pasa plata desde la caja diaria con «Pasar a caja mayor».</td></tr>{% endfor %}</tbody>
       </table></div>
     </div>
   </div>
   <div>
-    {% if current_user.puede('admin') %}
+    {% if current_user.corrige %}
     <form class="card" method="post" action="{{ url_for('caja_mayor_pago') }}" id="f-pago" data-confirm="¿Registrar este pago desde la caja mayor?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h2 style="margin-bottom:6px">Pagar desde la caja mayor</h2>
@@ -79,7 +79,7 @@
 
     <form class="card" method="post" action="{{ url_for('caja_ajuste') }}" style="border-left:4px solid var(--red)" data-confirm="¿Registrar este ajuste de la caja mayor?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="caja" value="mayor">
-      <h2 style="margin-bottom:4px">Documento de ajuste <span class="badge">Solo administrador</span></h2>
+      <h2 style="margin-bottom:4px">Documento de ajuste</h2>
       <p class="hint" style="margin-top:0">Corrige la caja mayor con una entrada o una salida (sobrante, faltante, error de digitación…). Queda un documento AJC con número para imprimir y firmar. No es un traslado.</p>
       <div class="form-row" style="grid-template-columns:1fr 1fr">
         <label class="check"><input type="radio" name="tipo" value="egreso" checked> Salida (egreso)</label>
