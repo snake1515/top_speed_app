@@ -1087,6 +1087,29 @@ def venta_anular(vid):
     return redirect(url_for("venta_detalle", vid=vid))
 
 
+@app.route("/ventas/<int:vid>/devolucion/<int:did>/dinero", methods=["POST"])
+@requiere("cajero")
+def venta_devolucion_dinero(vid, did):
+    from models import Devolucion
+    d = get_or_404(Devolucion, did)
+    if d.venta_id != vid:
+        abort(404)
+    medio = db.session.get(MedioPago, int(request.form.get("medio_id") or 0))
+    try:
+        if medio is None:
+            raise ErrorNegocio("Elige en qué medio se le entregó el dinero.")
+        val = services.devolucion_a_dinero(d, current_user, medio, n(request.form.get("valor")) or None)
+        db.session.commit()
+        flash(f"Corregido: salieron {pesos(val)} en {medio.nombre} y la deuda del cliente volvió a subir. "
+              f"Saldo ahora: {pesos(d.venta.saldo)}.", "ok")
+        if medio.tipo == "efectivo":
+            session["abrir_cajon"] = True
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid))
+
+
 @app.route("/ventas/<int:vid>/devolucion", methods=["POST"])
 @requiere("cajero")
 def venta_devolucion(vid):
@@ -1100,7 +1123,8 @@ def venta_devolucion(vid):
     try:
         if medio is None:
             raise ErrorNegocio("Elige cómo se devuelve el dinero.")
-        d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"))
+        d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"),
+                     modo="dinero" if request.form.get("modo") == "dinero" else "saldo")
         db.session.commit()
         msg = f"Devolución registrada por {pesos(d.valor)}."
         if d.reembolso:

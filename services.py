@@ -995,8 +995,10 @@ def anular_venta(venta, usuario, motivo):
     ))
 
 
-def devolver(venta, usuario, cantidades, medio, motivo):
-    """Devolución parcial: cantidades = {venta_item_id: cantidad}."""
+def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo"):
+    """Devolución parcial: cantidades = {venta_item_id: cantidad}.
+    modo="saldo": primero se descuenta de lo que debe y el resto se devuelve en dinero.
+    modo="dinero": se le devuelve todo en dinero (hasta lo que pagó) y lo que debía sigue igual."""
     if venta.anulada:
         raise ErrorNegocio("La venta está anulada.")
     if not (motivo or "").strip():
@@ -1034,7 +1036,7 @@ def devolver(venta, usuario, cantidades, medio, motivo):
     venta.iva_devuelto = (venta.iva_devuelto or 0) + round(iva)
     venta.costo_devuelto = (venta.costo_devuelto or 0) + costo
     # primero se descuenta de lo que debe; lo demás se le devuelve en dinero
-    reembolso = max(valor - saldo_antes, 0)
+    reembolso = valor if modo == "dinero" else max(valor - saldo_antes, 0)
     if reembolso > (venta.pagado or 0):
         reembolso = venta.pagado or 0
     dev = Devolucion(venta_id=venta.id, valor=valor, iva=round(iva), costo=costo, reembolso=reembolso,
@@ -1048,6 +1050,31 @@ def devolver(venta, usuario, cantidades, medio, motivo):
     if venta.saldo <= 0 and venta.estado == "credito":
         venta.estado = "pagada"
     return dev
+
+
+def devolucion_a_dinero(dev, usuario, medio, valor=None):
+    """Corrige una devolución que se descontó de la deuda pero en realidad se le entregó el
+    dinero al cliente: sale de la caja por ese medio y la deuda vuelve a subir."""
+    venta = dev.venta
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    pendiente = round((dev.valor or 0) - (dev.reembolso or 0))
+    if pendiente <= 0:
+        raise ErrorNegocio("Esta devolución ya se pagó toda en dinero.")
+    if dev.reembolso and dev.medio_id and medio.id != dev.medio_id:
+        raise ErrorNegocio(f"Esta devolución ya tiene reembolso en {dev.medio.nombre}: usa ese mismo medio.")
+    valor = round(valor or pendiente)
+    if valor <= 0 or valor > pendiente:
+        raise ErrorNegocio(f"El valor debe estar entre 1 y {pesos(pendiente)}.")
+    if valor > (venta.pagado or 0):
+        raise ErrorNegocio(f"El cliente solo ha pagado {pesos(venta.pagado or 0)}: no se le puede devolver más.")
+    mov_caja("egreso", valor, medio, f"Devolución {venta.folio} (en dinero)", "devolucion", venta.id, usuario.id)
+    venta.pagado = (venta.pagado or 0) - valor
+    dev.reembolso = (dev.reembolso or 0) + valor
+    dev.medio = medio
+    if venta.saldo > 0 and venta.estado == "pagada" and venta.credito:
+        venta.estado = "credito"
+    return valor
 
 
 # ================================================================== compras

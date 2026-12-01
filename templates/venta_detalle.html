@@ -67,7 +67,22 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       <h2 style="margin-bottom:8px">Devoluciones</h2>
       {% for d, det in devs %}
       <p><b>{{ d.fecha|fh }}</b> · {{ d.valor|pesos }}{% if d.reembolso %} · reembolso {{ d.reembolso|pesos }} en {{ d.medio.nombre }}{% endif %} · <i>{{ d.motivo }}</i><br>
-      <small>{% for l in det %}{{ l.cantidad|cant }} × {{ l.nombre }}{{ ', ' if not loop.last }}{% endfor %}</small></p>
+      <small>{% for l in det %}{{ l.cantidad|cant }} × {{ l.nombre }}{{ ', ' if not loop.last }}{% endfor %}</small>
+      {% if not v.anulada and d.valor - d.reembolso > 0.5 and v.pagado > 0 %}
+      <br><small class="muted">{{ (d.valor - d.reembolso)|pesos }} se descontaron de lo que debe.</small>
+      <details style="margin-top:4px"><summary class="muted" style="cursor:pointer">¿Se le entregó el dinero? Corregir</summary>
+        <form method="post" action="{{ url_for('venta_devolucion_dinero', vid=v.id, did=d.id) }}" style="margin-top:6px"
+              data-confirm="¿Registrar que se le entregó el dinero? Sale de la caja y la deuda del cliente vuelve a subir.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <select class="input" name="medio_id" style="width:auto">{% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if d.medio_id == m.id }}>{{ m.nombre }}</option>{% endfor %}</select>
+            <input class="input" name="valor" value="{{ (d.valor - d.reembolso)|round|int }}" style="width:110px;text-align:right" inputmode="numeric">
+            <button class="btn sec" {{ 'disabled' if not turno }}>Corregir</button>
+          </div>
+          {% if not turno %}<p class="hint">Abre la caja para corregir.</p>{% endif %}
+        </form>
+      </details>
+      {% endif %}</p>
       {% endfor %}
     </div>
     {% endif %}
@@ -190,7 +205,12 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
           <input class="input" name="dev_{{ it.id }}" placeholder="0" style="width:70px;text-align:right" inputmode="decimal"></div>
         {% endfor %}
         <div class="field" style="margin-top:8px"><label>Devolver el dinero en</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
-          <div class="hint">Si la venta tiene saldo a crédito, primero se descuenta de lo que debe.</div></div>
+          {% if v.saldo > 0 and v.pagado > 0 %}
+          <div style="margin-top:8px">
+            <label style="display:block"><input type="radio" name="modo" value="saldo" checked> Descontar de lo que debe ({{ v.saldo|pesos }}) — no sale dinero de la caja</label>
+            <label style="display:block"><input type="radio" name="modo" value="dinero"> Entregarle el dinero — lo que debe sigue igual</label>
+          </div>
+          {% else %}<div class="hint">Si la venta tiene saldo a crédito, primero se descuenta de lo que debe.</div>{% endif %}</div>
         <div class="field"><input class="input" name="motivo" placeholder="Motivo (ej. no le sirvió a la moto)" required></div>
         <button class="btn sec" {{ 'disabled' if not turno }}>Registrar devolución</button>
         {% if not turno %}<p class="hint">Abre la caja para registrar devoluciones.</p>{% endif %}
