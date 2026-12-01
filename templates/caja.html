@@ -71,7 +71,8 @@
     <form class="card" method="post" action="{{ url_for('caja_traslado') }}" id="traslado">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="card-head"><h2>Pasar a caja mayor</h2><a href="{{ url_for('caja_mayor') }}">Ver caja mayor</a></div>
-      <p class="hint" style="margin-top:0">En efectivo se deja una base de <b>{{ cfg.caja_base_meta|pesos }}</b> en la caja; lo demás, y lo de Nequi y transferencias, pasa a la caja mayor. Puedes cambiar los valores.</p>
+      {% if cfg.caja_mayor_auto is not false %}<div class="flash ok" style="margin:0 0 8px">⚡ Automático: al <b>cerrar la caja</b>, lo que pase de la base de <b>{{ cfg.caja_base_meta|pesos }}</b> (y lo de Nequi, transferencias y tarjeta) pasa solo a la caja mayor. Aquí puedes pasar plata antes, si lo necesitas.</div>
+      {% else %}<p class="hint" style="margin-top:0">En efectivo se deja una base de <b>{{ cfg.caja_base_meta|pesos }}</b> en la caja; lo demás, y lo de Nequi y transferencias, pasa a la caja mayor. Puedes cambiar los valores.</p>{% endif %}
       <div class="table-wrap"><table>
         <thead><tr><th>Medio</th><th class="num">En la caja</th><th class="num">Pasar</th></tr></thead>
         <tbody>{% for x in traslado %}
@@ -153,10 +154,10 @@
     </form>
     {% endif %}
 
-    <form class="card" method="post" action="{{ url_for('caja_cerrar') }}" id="f-cierre" data-confirm="¿Cerrar la caja? Después no se puede reabrir.">
+    <form class="card" method="post" action="{{ url_for('caja_cerrar') }}" id="f-cierre" data-confirm="¿Cerrar la caja?{% if cfg.caja_mayor_auto is not false %} Lo que pase de la base de {{ cfg.caja_base_meta|pesos }} y lo de los otros medios pasará a la caja mayor.{% endif %}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h2 style="margin-bottom:6px">Cerrar caja (arqueo)</h2>
-      <p class="muted" style="margin-top:0">Cuenta los billetes y monedas que hay en el cajón.</p>
+      <p class="muted" style="margin-top:0">Cuenta los billetes y monedas que hay en el cajón.{% if cfg.caja_mayor_auto is not false %} Al cerrar, en el cajón queda la base de <b>{{ cfg.caja_base_meta|pesos }}</b> y el resto pasa solo a la caja mayor.{% endif %}</p>
       <table class="lines">
         {% for d in denominaciones %}
         <tr><td style="width:45%">{{ d|pesos }}</td><td><input class="input den" name="d_{{ d }}" data-v="{{ d }}" inputmode="numeric" placeholder="0" style="text-align:right"></td><td class="num" style="width:110px" id="s_{{ d }}"></td></tr>

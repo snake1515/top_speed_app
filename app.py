@@ -1319,8 +1319,10 @@ def caja_mayor_anular(mid):
 def caja_mayor_base():
     cfg = config()
     cfg.caja_base_meta = max(round(n(request.form.get("base"))), 0)
+    cfg.caja_mayor_auto = bool(request.form.get("auto"))
     db.session.commit()
-    flash(f"Base que se deja en la caja diaria: {pesos(cfg.caja_base_meta)}.", "ok")
+    flash(f"Base que se deja en la caja diaria: {pesos(cfg.caja_base_meta)}. "
+          + ("Al cerrar la caja, lo demás pasa solo a la caja mayor." if cfg.caja_mayor_auto else "El traslado a la caja mayor es manual."), "ok")
     return redirect(request.form.get("volver") or url_for("caja_mayor"))
 
 
@@ -1544,7 +1546,12 @@ def caja_cerrar():
     try:
         cerrar_turno(t, current_user, contado, denoms, request.form.get("nota"))
         db.session.commit()
-        flash(f"Caja #{t.numero} cerrada.", "ok")
+        from models import MovCajaMayor
+        auto = MovCajaMayor.query.filter(MovCajaMayor.turno_id == t.id, MovCajaMayor.anulado.is_(False),
+                                         MovCajaMayor.concepto.like("Traslado automático%")).all()
+        flash(f"Caja #{t.numero} cerrada." + (f" Pasaron {pesos(sum(x.valor for x in auto))} a la caja mayor: "
+              + ", ".join(f"{x.medio.nombre} {pesos(x.valor)}" for x in auto)
+              + f". En el cajón queda la base de {pesos(min(t.efectivo_contado or 0, config().caja_base_meta or 0))}." if auto else ""), "ok")
         session["imprimir"] = url_for("turno_ticket", tid=t.id)   # sale el cuadre impreso (y se abre el cajón)
         return redirect(url_for("turno_detalle", tid=t.id))
     except ErrorNegocio as e:

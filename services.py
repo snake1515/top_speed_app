@@ -312,12 +312,44 @@ def cerrar_turno(t, usuario, contado, denominaciones, nota=""):
     t.resumen = json.dumps([{"medio": d["medio"].nombre, "tipo": d["medio"].tipo, "ingresos": d["ingresos"],
                              "egresos": d["egresos"], "neto": d["neto"]} for d in r["medios"]])
     t.nota_cierre = (nota or "").strip()[:300] or None
+    if abs(t.diferencia) > 0 and not t.nota_cierre:
+        raise ErrorNegocio("Hay diferencia en el efectivo: escribe una observación explicando el sobrante o faltante.")
+    traslado_automatico(t, usuario)
     t.cierre = ahora()
     t.cerrado_por_id = usuario.id
     t.estado = "cerrado"
-    if abs(t.diferencia) > 0 and not t.nota_cierre:
-        raise ErrorNegocio("Hay diferencia en el efectivo: escribe una observación explicando el sobrante o faltante.")
     return t
+
+
+def traslado_automatico(t, usuario):
+    """Al cerrar: el efectivo contado que pase de la base y todo lo de los otros medios pasa solo a la caja mayor."""
+    from models import MovCajaMayor
+    cfg = config()
+    if cfg.caja_mayor_auto is False:
+        return []
+    base = cfg.caja_base_meta or 0
+    ef = efectivo()
+    valores = {ef.id: max(round((t.efectivo_contado or 0) - base), 0)}
+    for d in resumen_turno(t)["medios"]:
+        if d["medio"].id != ef.id and round(d["neto"]) > 0:
+            valores[d["medio"].id] = round(d["neto"])
+    hechos = []
+    for mid, valor in valores.items():
+        if valor <= 0:
+            continue
+        medio = db.session.get(MedioPago, mid)
+        mc = mov_caja("egreso", valor, medio, "Traslado automático a caja mayor (cierre)", "caja_mayor", None, usuario.id, turno=t)
+        mm = MovCajaMayor(tipo="entrada", valor=valor, medio=medio, origen="traslado", mov_caja_id=mc.id, turno_id=t.id,
+                          concepto=f"Traslado automático al cerrar la caja #{t.numero}", usuario_id=usuario.id)
+        db.session.add(mm)
+        db.session.flush()
+        mc.ref_id = mm.id
+        hechos.append(mm)
+    if hechos:
+        r = resumen_turno(t)   # el cuadre guardado ya muestra lo que salió a la caja mayor
+        t.resumen = json.dumps([{"medio": d["medio"].nombre, "tipo": d["medio"].tipo, "ingresos": d["ingresos"],
+                                 "egresos": d["egresos"], "neto": d["neto"]} for d in r["medios"]])
+    return hechos
 
 
 # ----------------------------------------------- reapertura de caja para ajustes (solo administrador)
@@ -364,6 +396,12 @@ def reabrir_turno_error(t, usuario, motivo):
     t.efectivo_esperado = t.efectivo_contado = t.diferencia = None
     t.denominaciones = t.resumen = None
     t.nota_cierre = None
+    db.session.flush()
+    # el traslado automático del cierre se devuelve a la caja diaria
+    from models import MovCajaMayor
+    for mm in MovCajaMayor.query.filter(MovCajaMayor.turno_id == t.id, MovCajaMayor.anulado.is_(False),
+                                        MovCajaMayor.concepto.like("Traslado automático%")).all():
+        anular_caja_mayor(usuario, mm)
 
 
 def _exigir_ajuste(t):

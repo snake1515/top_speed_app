@@ -97,14 +97,16 @@
     <form class="card" method="post" action="{{ url_for('caja_mayor_base') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h2 style="margin-bottom:6px">Base de la caja diaria</h2>
-      <p class="hint" style="margin-top:0">Efectivo que se deja en la caja; lo que pase de aquí se sugiere pasar a la caja mayor.</p>
+      <p class="hint" style="margin-top:0">Efectivo que se deja en la caja diaria.</p>
       <div style="display:flex;gap:8px"><input class="input" name="base" data-pesos inputmode="numeric" value="{{ '{:,.0f}'.format(cfg.caja_base_meta or 0).replace(',', '.') }}"><button class="btn sec">Guardar</button></div>
+      <label class="check" style="margin-top:10px"><input type="checkbox" name="auto" {{ 'checked' if cfg.caja_mayor_auto is not false }}> Traslado automático al cerrar la caja</label>
+      <p class="hint">Al cerrar, el efectivo contado que pase de la base y todo lo de Nequi, transferencias y tarjeta pasa solo a la caja mayor.</p>
     </form>
     {% else %}
     <div class="card">
       <h2 style="margin-bottom:6px">Base de la caja diaria</h2>
       <p style="font-size:1.4rem;font-weight:700;margin:4px 0">{{ cfg.caja_base_meta|pesos }}</p>
-      <p class="hint">En la caja diaria se deja esta base en efectivo; lo demás se pasa a la caja mayor desde <a href="{{ url_for('caja') }}#traslado">Caja y cuadre</a>. Las salidas de la caja mayor las registra el administrador.</p>
+      <p class="hint">En la caja diaria se deja esta base en efectivo; {% if cfg.caja_mayor_auto is not false %}al cerrar la caja, lo demás pasa solo a la caja mayor.{% else %}lo demás se pasa a la caja mayor desde <a href="{{ url_for('caja') }}#traslado">Caja y cuadre</a>.{% endif %} Las salidas de la caja mayor las registra el administrador.</p>
     </div>
     {% endif %}
   </div>
