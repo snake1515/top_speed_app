@@ -1084,8 +1084,13 @@ def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None,
         c.vence = (c.fecha.date() + timedelta(days=int(plazo_dias or 30)))
         for it in c.items:
             it.credito = True
-    elif c.total > 0:
-        pagar_compra(c, usuario, c.total, pago.get("medio") or efectivo(), bool(pago.get("desde_caja")))
+    else:
+        # contado: se paga solo lo que no esté marcado a crédito; lo marcado queda por pagar al proveedor
+        contado = max(c.total - round(a_credito), 0)
+        if contado > 0:
+            pagar_compra(c, usuario, contado, pago.get("medio") or efectivo(), bool(pago.get("desde_caja")))
+        if c.total - (c.pagado or 0) > 0.5:
+            c.vence = (c.fecha.date() + timedelta(days=int(plazo_dias or 30)))
     return c
 
 
@@ -1248,7 +1253,7 @@ def cambiar_pago_compra(pg, usuario, medio=None):
     if medio is None:
         c.pagado = max((c.pagado or 0) - (pg.valor or 0), 0)
         if not c.vence:
-            c.vence = ahora().date() + timedelta(days=30)
+            c.vence = (c.fecha.date() if c.fecha else ahora().date()) + timedelta(days=30)   # 30 días desde la fecha de la compra
         c.pagos.remove(pg)
         db.session.delete(pg)
         return f"Pago de {pesos(pg.valor)} ({antes}) quitado: la compra C-{c.numero:05d} queda a crédito."

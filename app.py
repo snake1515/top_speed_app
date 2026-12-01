@@ -2450,7 +2450,9 @@ def compra_nueva():
         creditos = f.getlist("credito_linea")
         for i, it in enumerate(items):
             it["credito"] = i < len(creditos) and creditos[i] == "1"
-        if f.getlist("pago_medio"):   # pago mixto (uno o varios medios) + líneas a crédito
+        # Con pagos o con líneas a crédito va por el camino mixto: si todo es crédito, el formulario no manda
+        # ningún pago y antes caía en «contado» y pagaba la compra completa en efectivo.
+        if f.getlist("pago_medio") or any(it["credito"] for it in items):
             vals, cajas = f.getlist("pago_valor"), f.getlist("pago_caja")
             pago = {"pagos": [{"medio": db.session.get(MedioPago, int(mid)) if mid.isdigit() else None,
                                "valor": n(vals[i] if i < len(vals) else 0),
