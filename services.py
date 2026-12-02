@@ -1989,3 +1989,41 @@ def marcar_contraentrega(venta, datos, usuario=None):
         if not c.direccion or datos.get("guardar_direccion", True):
             c.direccion = direccion
     return venta
+
+
+def descuento_venta(venta, usuario, valor, motivo):
+    """Descuento después de vender, solo en ventas a crédito (y contraentrega) que aún deben:
+    baja el total y el saldo, y se reparte entre los repuestos para que reportes y devoluciones cuadren."""
+    valor = round(valor or 0)
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    if venta.estado != "credito" or venta.saldo <= 0.5:
+        raise ErrorNegocio("El descuento después de vender solo se aplica a ventas a crédito o contraentrega con saldo pendiente.")
+    if venta.fe_numero:
+        raise ErrorNegocio("La venta ya está facturada en la DIAN: el descuento debe hacerse con nota crédito.")
+    if valor <= 0:
+        raise ErrorNegocio("Escribe el valor del descuento.")
+    if valor > venta.saldo + 0.5:
+        raise ErrorNegocio(f"El descuento no puede ser mayor que lo que debe ({pesos(venta.saldo)}).")
+    if len((motivo or "").strip()) < 3:
+        raise ErrorNegocio("Escribe el motivo del descuento (ej. se le respetó el precio de $295.000).")
+    lineas = [(it, max((it.neto or 0) - (it.neto_unitario * (it.devuelto or 0)), 0)) for it in venta.items]
+    base = sum(x for _, x in lineas)
+    if base <= 0:
+        raise ErrorNegocio("La venta no tiene repuestos pendientes para aplicar el descuento.")
+    repartido = 0
+    vivas = [(it, x) for it, x in lineas if x > 0]
+    for i, (it, x) in enumerate(vivas):
+        parte = valor - repartido if i == len(vivas) - 1 else round(valor * x / base)
+        repartido += parte
+        it.neto = (it.neto or 0) - parte
+        venta.iva = round((venta.iva or 0) - (parte - parte / (1 + (it.iva_pct or 0) / 100)))
+    venta.descuento = (venta.descuento or 0) + valor
+    venta.total = (venta.total or 0) - valor
+    venta.desc_extra = (venta.desc_extra or 0) + valor
+    nota = f"{ahora():%d/%m/%Y} {usuario.nombre}: -{pesos(valor)} · {motivo.strip()}"
+    venta.desc_extra_motivo = ((venta.desc_extra_motivo + " | ") if venta.desc_extra_motivo else "") + nota
+    venta.desc_extra_motivo = venta.desc_extra_motivo[-300:]
+    if venta.saldo <= 0.5:
+        venta.estado = "pagada"
+    return valor

@@ -36,6 +36,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       </table></div>
       <div style="max-width:360px;margin-left:auto;margin-top:10px">
         {% if v.descuento %}<div class="sum-row"><span>Subtotal</span><b>{{ v.bruto|pesos }}</b></div><div class="sum-row"><span>Descuento</span><b>-{{ v.descuento|pesos }}</b></div>{% endif %}
+        {% if v.desc_extra %}<div class="hint" style="text-align:right">Incluye descuento posterior de {{ v.desc_extra|pesos }}: {{ v.desc_extra_motivo }}</div>{% endif %}
         <div class="sum-row big"><span>Total</span><span>{{ v.total|pesos }}</span></div>
         {% if v.iva %}<div class="sum-row"><span>IVA incluido</span><b>{{ v.iva|pesos }}</b></div>{% endif %}
         {% if v.devuelto %}<div class="sum-row"><span>Devoluciones</span><b class="neg">-{{ v.devuelto|pesos }}</b></div>{% endif %}
@@ -195,6 +196,20 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       <div class="field"><input class="input" name="referencia" placeholder="Nº transferencia (opcional)"></div>
       <button class="btn ok" {{ 'disabled' if not turno }}>Registrar abono</button>
     </form>
+    {% endif %}
+
+    {% if not v.anulada and v.estado == 'credito' and v.saldo > 0 and not v.fe_numero %}
+    <details class="card" id="descuento">
+      <summary>Aplicar descuento</summary>
+      <form method="post" action="{{ url_for('venta_descuento', vid=v.id) }}" style="margin-top:10px"
+            data-confirm="¿Aplicar el descuento? Baja el total de la venta y lo que debe el cliente.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field"><label>Valor del descuento</label><input class="input" name="valor" data-pesos inputmode="numeric" required placeholder="Ej. 5.000"></div>
+        <div class="field"><input class="input" name="motivo" required placeholder="Motivo (ej. precio acordado $295.000)"></div>
+        <div class="hint">Solo para ventas a crédito o contraentrega. Debe {{ v.saldo|pesos }}.</div>
+        <button class="btn sec sm" style="margin-top:6px">Aplicar descuento</button>
+      </form>
+    </details>
     {% endif %}
 
     {% if not v.anulada %}

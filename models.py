@@ -954,6 +954,8 @@ class Venta(db.Model):
     arrastre = db.Column(db.Boolean, nullable=False, default=False)
     moto = db.Column(db.String(80))   # modelo de la moto del cliente en esta venta
     # envío contraentrega: la transportadora le cobra al cliente y luego paga (se registra como abono)
+    desc_extra = db.Column(db.Float, default=0)        # descuento dado después de la venta (ventas a crédito)
+    desc_extra_motivo = db.Column(db.String(300))
     contraentrega = db.Column(db.Boolean, default=False)
     guia_numero = db.Column(db.Integer)
     guia_transportadora = db.Column(db.String(60))

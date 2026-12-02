@@ -1001,6 +1001,26 @@ def venta_guia(vid):
                            cliente=v.cliente)
 
 
+@app.route("/ventas/<int:vid>/descuento", methods=["POST"])
+@requiere("cajero")
+def venta_descuento(vid):
+    v = get_or_404(Venta, vid)
+    try:
+        val = services.descuento_venta(v, current_user, n(request.form.get("valor")), request.form.get("motivo"))
+        db.session.commit()
+        flash(f"Descuento de {pesos(val)} aplicado. Nuevo total {pesos(v.total)} · debe {pesos(v.saldo)}.", "ok")
+        try:
+            avisar_cambio("Ventas", f"Descuento de {pesos(val)} en la venta {v.folio} ({v.cliente_nombre or 'cliente'})",
+                          f"Nuevo total: {pesos(v.total)}\nMotivo: {request.form.get('motivo', '').strip()}", url_for("venta_detalle", vid=v.id))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid))
+
+
 @app.route("/ventas/<int:vid>/envio", methods=["POST"])
 @requiere("cajero")
 def venta_envio(vid):
