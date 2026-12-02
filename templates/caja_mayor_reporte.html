@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Reporte de caja mayor</h1><p>Saldos por medio, traslados recibidos y pagos del {{ desde|f }} al {{ hasta|f }}</p></div>
   <div class="actions"><a class="btn sec" href="{{ url_for('caja_mayor') }}">← Caja mayor</a>
+  <a class="btn dark" href="{{ url_for('caja_mayor_reporte_pdf', desde=desde, hasta=hasta, medio=medio_id, tipo=tipo) }}" target="_blank">⇩ PDF</a>
   <a class="btn dark" href="{{ url_for('caja_mayor_reporte_excel', desde=desde, hasta=hasta, medio=medio_id, tipo=tipo) }}">⇩ Excel</a></div></div>
 <form class="filters card">
   <div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div>

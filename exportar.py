@@ -792,3 +792,122 @@ def aportes_pdf(r, cfg, logo_path, sencillo=False):
     doc.build(story, onFirstPage=pie, onLaterPages=pie)
     buf.seek(0)
     return buf
+
+
+def caja_mayor_pdf(desde, hasta, filtros, filas, tot, por_concepto, lista, cfg, logo_path, usuario=""):
+    """PDF carta horizontal del reporte de caja mayor: saldos por medio, conceptos y movimientos."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from PIL import Image as PILImage
+
+    def p(v):
+        v = round(v or 0)
+        return ("-$ " if v < 0 else "$ ") + f"{abs(v):,.0f}".replace(",", ".")
+    NEGRO, AMA, ROJO, GRIS = colors.HexColor("#0B0A07"), colors.HexColor("#FFC400"), colors.HexColor("#E8243C"), colors.HexColor("#6E6A60")
+    VERDE = colors.HexColor("#178A4C")
+    st = {
+        "t": ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=16, leading=19, textColor=NEGRO),
+        "s": ParagraphStyle("s", fontName="Helvetica", fontSize=9, leading=12, textColor=GRIS),
+        "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11.5, leading=14, textColor=NEGRO, spaceBefore=10, spaceAfter=5),
+        "c": ParagraphStyle("c", fontName="Helvetica", fontSize=8, leading=10),
+        "k": ParagraphStyle("k", fontName="Helvetica", fontSize=8, leading=10, textColor=GRIS),
+        "kv": ParagraphStyle("kv", fontName="Helvetica-Bold", fontSize=15, leading=18, textColor=NEGRO),
+    }
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(letter), leftMargin=1.4 * cm, rightMargin=1.4 * cm, topMargin=1.2 * cm,
+                            bottomMargin=1.4 * cm, title="Reporte de caja mayor", author=cfg.nombre or "Moto Speed")
+    story = []
+    try:
+        im = PILImage.open(logo_path).convert("RGBA")
+        fondo = PILImage.new("RGBA", im.size, (255, 255, 255, 255)); fondo.alpha_composite(im)
+        lb = BytesIO(); fondo.convert("RGB").save(lb, "PNG"); lb.seek(0)
+        logo = RLImage(lb, width=4.6 * cm, height=4.6 * cm * im.height / im.width)
+    except Exception:
+        logo = Paragraph(cfg.nombre or "Moto Speed", st["t"])
+    datos = "<br/>".join(x for x in [f"<b>{(cfg.nombre or 'Moto Speed').upper()}</b>", f"NIT {cfg.nit}" if cfg.nit else "",
+                                     cfg.direccion or "", " · ".join(z for z in [cfg.ciudad or "", f"Tel. {cfg.telefono}" if cfg.telefono else ""] if z)] if x)
+    enc = Table([[logo, Paragraph(datos, ParagraphStyle("d", fontName="Helvetica", fontSize=9, leading=12, alignment=2))]], colWidths=[7 * cm, None])
+    enc.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    franja = Table([[""]], colWidths=[doc.width], rowHeights=[4])
+    franja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), AMA), ("LINEBELOW", (0, 0), (-1, -1), 2, ROJO)]))
+    story += [enc, Spacer(1, 5), franja, Spacer(1, 8),
+              Paragraph("REPORTE DE CAJA MAYOR", st["t"]),
+              Paragraph(f"Del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y}" + (f" · {filtros}" if filtros else "")
+                        + f" · generado el {ahora():%d/%m/%Y %I:%M %p}" + (f" por {usuario}" if usuario else ""), st["s"]), Spacer(1, 8)]
+
+    kp = [[Paragraph("Saldo inicial", st["k"]), Paragraph("Traslados recibidos", st["k"]), Paragraph("Otras entradas", st["k"]),
+           Paragraph("Pagos y salidas", st["k"]), Paragraph(f"Saldo al {hasta:%d/%m/%Y}", st["k"])],
+          [Paragraph(p(tot["inicial"]), st["kv"]), Paragraph(f"<font color='#178A4C'>{p(tot['traslados'])}</font>", st["kv"]),
+           Paragraph(p(tot["otras"]), st["kv"]), Paragraph(f"<font color='#E8243C'>{p(tot['salidas'])}</font>", st["kv"]),
+           Paragraph(p(tot["final"]), st["kv"])]]
+    k = Table(kp, colWidths=[doc.width / 5] * 5)
+    k.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .5, colors.HexColor("#DDD8CC")), ("INNERGRID", (0, 0), (-1, -1), .5, colors.HexColor("#DDD8CC")),
+                           ("BACKGROUND", (4, 0), (4, 1), colors.HexColor("#FFF3C4")), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    story.append(k)
+
+    def tabla(filas_t, anchos, num_desde, total=False):
+        t = Table(filas_t, colWidths=anchos, repeatRows=1)
+        est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5), ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
+               ("BACKGROUND", (0, 0), (-1, 0), NEGRO), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+               ("ALIGN", (num_desde, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+               ("ROWBACKGROUNDS", (0, 1), (-1, -2 if total else -1), [colors.white, colors.HexColor("#F6F4EE")]),
+               ("LINEBELOW", (0, 0), (-1, -1), .25, colors.HexColor("#DDD8CC")),
+               ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5)]
+        if total:
+            est += [("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 9), ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#FFF3C4")),
+                    ("LINEABOVE", (0, -1), (-1, -1), 1.2, NEGRO)]
+        t.setStyle(TableStyle(est))
+        return t
+
+    story.append(Paragraph("Saldos por medio de pago", st["h"]))
+    ft = [["Medio", "Saldo inicial", "Traslados", "Otras entradas", "Pagos y salidas", "Saldo final"]]
+    for f in filas:
+        ft.append([f["medio"].nombre, p(f["inicial"]), p(f["traslados"]), p(f["otras"]), p(f["salidas"]), p(f["final"])])
+    if len(ft) == 1:
+        ft.append(["Sin movimientos", "", "", "", "", ""])
+    ft.append(["TOTAL", p(tot["inicial"]), p(tot["traslados"]), p(tot["otras"]), p(tot["salidas"]), p(tot["final"])])
+    t = tabla(ft, [6 * cm] + [(doc.width - 6 * cm) / 5] * 5, 1, total=True)
+    t.setStyle(TableStyle([("FONT", (-1, 1), (-1, -1), "Helvetica-Bold", 8.5)]))
+    story.append(t)
+
+    if por_concepto:
+        story.append(Paragraph("Resumen por concepto", st["h"]))
+        fc = [["Tipo", "Concepto", "Movimientos", "Valor"]]
+        for (tp, kk), (num, val) in por_concepto:
+            fc.append(["Entrada" if tp == "entrada" else "Salida", kk, str(num), ("+ " if tp == "entrada" else "- ") + p(val)])
+        t = tabla(fc, [3 * cm, 10 * cm, 3 * cm, 4 * cm], 2); t.hAlign = "LEFT"
+        for i, ((tp, _), _) in enumerate(por_concepto, 1):
+            t.setStyle(TableStyle([("TEXTCOLOR", (3, i), (3, i), VERDE if tp == "entrada" else ROJO)]))
+        story.append(t)
+
+    story.append(Paragraph(f"Movimientos ({len(lista)})", st["h"]))
+    fm = [["Fecha", "Comprob.", "Tipo", "Concepto / beneficiario", "Medio", "Entrada", "Salida", "Saldo medio"]]
+    for x in lista:
+        m = x["m"]
+        det = " · ".join(z for z in [m.categoria or "", f"→ {m.beneficiario}" if m.beneficiario else ""] if z)
+        fm.append([m.fecha.strftime("%d/%m/%Y %I:%M %p"), m.folio, Paragraph(x["etiqueta"], st["c"]),
+                   Paragraph(f"{m.concepto}" + (f"<br/><font color='#6E6A60' size='7'>{det}</font>" if det else ""), st["c"]),
+                   m.medio.nombre, p(m.valor) if m.tipo == "entrada" else "", p(m.valor) if m.tipo == "salida" else "", p(x["saldo"])])
+    if len(fm) == 1:
+        fm.append(["", "", "", "Sin movimientos en el periodo", "", "", "", ""])
+    anchos = [3.3 * cm, 1.8 * cm, 3.6 * cm, None, 2.6 * cm, 2.4 * cm, 2.4 * cm, 2.6 * cm]
+    anchos[3] = doc.width - sum(a for a in anchos if a)
+    t = tabla(fm, anchos, 5)
+    t.setStyle(TableStyle([("TEXTCOLOR", (5, 1), (5, -1), VERDE), ("TEXTCOLOR", (6, 1), (6, -1), ROJO), ("FONT", (0, 1), (0, -1), "Helvetica", 7.5)]))
+    story.append(t)
+    story.append(Paragraph("Los movimientos anulados no se incluyen. «Saldo medio» es lo que quedaba en ese medio después de cada movimiento.", st["s"]))
+    story.append(Spacer(1, 26))
+    fir = Table([["_" * 38, "", "_" * 38], ["Elaboró", "", "Revisó"]], colWidths=[8 * cm, None, 8 * cm])
+    fir.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("FONT", (0, 1), (-1, 1), "Helvetica", 9), ("TEXTCOLOR", (0, 1), (-1, 1), GRIS)]))
+    story.append(fir)
+
+    def pie(canv, d):
+        canv.saveState(); canv.setFont("Helvetica", 7.5); canv.setFillColor(GRIS)
+        canv.drawRightString(d.pagesize[0] - 1.4 * cm, 0.8 * cm, f"{cfg.nombre or 'Moto Speed'} · Reporte de caja mayor · página {d.page}")
+        canv.restoreState()
+    doc.build(story, onFirstPage=pie, onLaterPages=pie)
+    buf.seek(0)
+    return buf

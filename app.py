@@ -1445,6 +1445,23 @@ def caja_mayor_reporte():
                            medios=MedioPago.query.order_by(MedioPago.orden).all())
 
 
+@app.route("/caja-mayor/reporte/pdf")
+@requiere("cajero")
+def caja_mayor_reporte_pdf():
+    desde, hasta, medio_id, tipo, filas, lista, por_concepto = _reporte_mayor()
+    tot = {k: sum(f[k] for f in filas) for k in ("inicial", "traslados", "otras", "salidas", "final")}
+    filtros = []
+    if medio_id.isdigit():
+        m = db.session.get(MedioPago, int(medio_id))
+        if m: filtros.append(f"Medio: {m.nombre}")
+    if tipo:
+        filtros.append({"traslados": "Solo traslados", "salidas": "Solo pagos y salidas", "entradas": "Otras entradas"}.get(tipo, ""))
+    buf = exportar.caja_mayor_pdf(desde, hasta, " · ".join(filtros), filas, tot, por_concepto, lista, config(),
+                                  os.path.join(app.root_path, "static", "logo.webp"), current_user.nombre)
+    return send_file(buf, mimetype="application/pdf", download_name=f"Caja_mayor_{desde:%Y%m%d}_{hasta:%Y%m%d}.pdf",
+                     as_attachment=request.args.get("descargar") == "1")
+
+
 @app.route("/caja-mayor/reporte/excel")
 @requiere("cajero")
 def caja_mayor_reporte_excel():
