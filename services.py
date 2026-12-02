@@ -995,7 +995,23 @@ def anular_venta(venta, usuario, motivo):
     ))
 
 
-def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo"):
+def sacar_reembolso(venta, valor, medio, usuario, desde="caja"):
+    """Saca el dinero que se le devuelve al cliente: de la caja del día o de la caja mayor."""
+    if desde == "mayor":
+        from models import MovCajaMayor
+        saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
+        if valor > saldo + 0.5:
+            raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para devolver {pesos(valor)}.")
+        db.session.add(MovCajaMayor(tipo="salida", valor=round(valor), medio=medio, usuario_id=usuario.id, origen="dev_venta",
+                                    ref_id=venta.id, numero=siguiente("sig_egreso_mayor"),
+                                    beneficiario=(venta.cliente_nombre or "")[:140] or None,
+                                    concepto=f"Devolución {venta.folio} (reembolso al cliente)"[:200]))
+        db.session.flush()
+    else:
+        mov_caja("egreso", valor, medio, f"Devolución {venta.folio}", "devolucion", venta.id, usuario.id)
+
+
+def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caja"):
     """Devolución parcial: cantidades = {venta_item_id: cantidad}.
     modo="saldo": primero se descuenta de lo que debe y el resto se devuelve en dinero.
     modo="dinero": se le devuelve todo en dinero (hasta lo que pagó) y lo que debía sigue igual.
@@ -1056,14 +1072,15 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo"):
     db.session.add(dev)
     db.session.flush()
     if reembolso:
-        mov_caja("egreso", reembolso, medio, f"Devolución {venta.folio}", "devolucion", venta.id, usuario.id)
+        sacar_reembolso(venta, reembolso, medio, usuario, desde)
+        dev.desde_mayor = desde == "mayor"
         venta.pagado = (venta.pagado or 0) - reembolso
     if venta.saldo <= 0 and venta.estado == "credito":
         venta.estado = "pagada"
     return dev
 
 
-def devolucion_a_dinero(dev, usuario, medio, valor=None):
+def devolucion_a_dinero(dev, usuario, medio, valor=None, desde="caja"):
     """Corrige una devolución que se descontó de la deuda pero en realidad se le entregó el
     dinero al cliente: sale de la caja por ese medio y la deuda vuelve a subir."""
     venta = dev.venta
@@ -1079,7 +1096,9 @@ def devolucion_a_dinero(dev, usuario, medio, valor=None):
         raise ErrorNegocio(f"El valor debe estar entre 1 y {pesos(pendiente)}.")
     if valor > (venta.pagado or 0):
         raise ErrorNegocio(f"El cliente solo ha pagado {pesos(venta.pagado or 0)}: no se le puede devolver más.")
-    mov_caja("egreso", valor, medio, f"Devolución {venta.folio} (en dinero)", "devolucion", venta.id, usuario.id)
+    sacar_reembolso(venta, valor, medio, usuario, desde)
+    if desde == "mayor":
+        dev.desde_mayor = True
     venta.pagado = (venta.pagado or 0) - valor
     dev.reembolso = (dev.reembolso or 0) + valor
     dev.medio = medio
@@ -1742,6 +1761,8 @@ def anular_caja_mayor(usuario, mm):
             raise ErrorNegocio(f"No se puede anular: en la caja mayor ya solo hay {pesos(saldo)} en {mm.medio.nombre}.")
     if mm.origen == "ajuste":
         raise ErrorNegocio("Ese movimiento es un documento de ajuste: anúlalo desde el ajuste.")
+    if mm.origen == "dev_venta":
+        raise ErrorNegocio("Ese movimiento es el reembolso de una devolución de venta: no se puede anular aquí.")
     if mm.mov_caja_id:
         anular_mov_caja(mm.mov_caja_id, usuario.id, f"Reverso caja mayor: {mm.concepto}"[:200])
     if mm.origen == "pago_compra" and mm.ref_id:

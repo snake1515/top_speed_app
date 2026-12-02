@@ -1057,6 +1057,7 @@ class Devolucion(db.Model):
     reembolso = db.Column(db.Float, nullable=False, default=0)
     medio_id = db.Column(db.Integer, db.ForeignKey("ts_medios_pago.id"))
     medio = db.relationship("MedioPago")
+    desde_mayor = db.Column(db.Boolean, default=False)   # el reembolso salió de la caja mayor (no de la caja del día)
     motivo = db.Column(db.String(255))
     detalle = db.Column(db.Text)  # JSON de líneas devueltas
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))

@@ -66,7 +66,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     <div class="card">
       <h2 style="margin-bottom:8px">Devoluciones</h2>
       {% for d, det in devs %}
-      <p><b>{{ d.fecha|fh }}</b> · {{ d.valor|pesos }}{% if d.reembolso %} · reembolso {{ d.reembolso|pesos }} en {{ d.medio.nombre }}{% endif %} · <i>{{ d.motivo }}</i><br>
+      <p><b>{{ d.fecha|fh }}</b> · {{ d.valor|pesos }}{% if d.reembolso %} · reembolso {{ d.reembolso|pesos }} en {{ d.medio.nombre }}{% if d.desde_mayor %} (caja mayor){% endif %}{% endif %} · <i>{{ d.motivo }}</i><br>
       <small>{% for l in det %}{{ l.cantidad|cant }} × {{ l.nombre }}{{ ', ' if not loop.last }}{% endfor %}</small>
       {% if not v.anulada and d.valor - d.reembolso > 0.5 and v.pagado > 0 %}
       <br><small class="muted">{{ (d.valor - d.reembolso)|pesos }} se descontaron de lo que debe.</small>
@@ -76,10 +76,11 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="row" style="gap:6px;flex-wrap:wrap">
             <select class="input" name="medio_id" style="width:auto">{% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if d.medio_id == m.id }}>{{ m.nombre }}</option>{% endfor %}</select>
+            <select class="input" name="desde" style="width:auto"><option value="caja">De la caja del día</option><option value="mayor">De la caja mayor</option></select>
             <input class="input" name="valor" value="{{ (d.valor - d.reembolso)|round|int }}" style="width:110px;text-align:right" inputmode="numeric">
-            <button class="btn sec" {{ 'disabled' if not turno }}>Corregir</button>
+            <button class="btn sec">Corregir</button>
           </div>
-          {% if not turno %}<p class="hint">Abre la caja para corregir.</p>{% endif %}
+          {% if not turno %}<p class="hint">No hay caja abierta: elige «De la caja mayor».</p>{% endif %}
         </form>
       </details>
       {% endif %}</p>
@@ -205,6 +206,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
           <input class="input" name="dev_{{ it.id }}" placeholder="0" style="width:70px;text-align:right" inputmode="decimal"></div>
         {% endfor %}
         <div class="field" style="margin-top:8px"><label>Devolver el dinero en</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
+          <div class="field" style="margin-top:6px"><label>Sale de</label><select class="input" name="desde"><option value="caja">Caja del día</option><option value="mayor">Caja mayor</option></select></div>
           {% if v.saldo > 0 and v.pagado > 0 %}
           {% set marcados = v.items|selectattr('credito')|list %}
           <div style="margin-top:8px">
@@ -216,8 +218,8 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
           </div>
           {% else %}<div class="hint">Si la venta tiene saldo a crédito, primero se descuenta de lo que debe.</div>{% endif %}</div>
         <div class="field"><input class="input" name="motivo" placeholder="Motivo (ej. no le sirvió a la moto)" required></div>
-        <button class="btn sec" {{ 'disabled' if not turno }}>Registrar devolución</button>
-        {% if not turno %}<p class="hint">Abre la caja para registrar devoluciones.</p>{% endif %}
+        <button class="btn sec">Registrar devolución</button>
+        {% if not turno %}<p class="hint">No hay caja abierta: si se devuelve dinero, elige que salga de la caja mayor.</p>{% endif %}
       </form>
     </details>
     {% endif %}

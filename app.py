@@ -1098,11 +1098,13 @@ def venta_devolucion_dinero(vid, did):
     try:
         if medio is None:
             raise ErrorNegocio("Elige en qué medio se le entregó el dinero.")
-        val = services.devolucion_a_dinero(d, current_user, medio, n(request.form.get("valor")) or None)
+        mayor = request.form.get("desde") == "mayor"
+        val = services.devolucion_a_dinero(d, current_user, medio, n(request.form.get("valor")) or None,
+                                           desde="mayor" if mayor else "caja")
         db.session.commit()
-        flash(f"Corregido: salieron {pesos(val)} en {medio.nombre} y la deuda del cliente volvió a subir. "
-              f"Saldo ahora: {pesos(d.venta.saldo)}.", "ok")
-        if medio.tipo == "efectivo":
+        flash(f"Corregido: salieron {pesos(val)} en {medio.nombre} de la {'caja mayor' if mayor else 'caja del día'} "
+              f"y la deuda del cliente volvió a subir. Saldo ahora: {pesos(d.venta.saldo)}.", "ok")
+        if medio.tipo == "efectivo" and not mayor:
             session["abrir_cajon"] = True
     except ErrorNegocio as e:
         db.session.rollback()
@@ -1132,12 +1134,13 @@ def venta_devolucion(vid):
                                    "el dinero o se descuenta de lo que debe.")
             else:
                 modo = "saldo"
-        d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"), modo=modo)
+        d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"), modo=modo,
+                     desde="mayor" if request.form.get("desde") == "mayor" else "caja")
         db.session.commit()
         msg = f"Devolución registrada por {pesos(d.valor)}."
         if d.reembolso:
-            msg += f" Se le devuelven {pesos(d.reembolso)} en {medio.nombre}."
-            if medio.tipo == "efectivo":
+            msg += f" Se le devuelven {pesos(d.reembolso)} en {medio.nombre}" + (" desde la caja mayor." if d.desde_mayor else ".")
+            if medio.tipo == "efectivo" and not d.desde_mayor:
                 session["abrir_cajon"] = True   # se abre el cajón para sacar el reembolso
         flash(msg, "ok")
     except ErrorNegocio as e:
