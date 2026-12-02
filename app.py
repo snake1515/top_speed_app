@@ -2839,7 +2839,14 @@ def compra_nueva():
 def compra_detalle(cid):
     c = get_or_404(Compra, cid)
     from models import MOTIVOS_DEV_COMPRA
-    return render_template("compra_detalle.html", c=c, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
+    # nota con apuntes automáticos («Venta de arrastre V-00043 · VARIOS»): la venta va en su propia franja
+    venta_arr, otras = None, []
+    m = re.match(r"Venta de arrastre V-(\d+)(?: · (.*))?$", (c.nota or "").strip())
+    if m:
+        venta_arr = Venta.query.filter_by(numero=int(m.group(1))).first()
+    if venta_arr is None and c.nota:
+        otras.append(c.nota)
+    return render_template("compra_detalle.html", c=c, venta_arr=venta_arr, notas_otras=otras, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
                            turno=turno_abierto(), motivos_dev=MOTIVOS_DEV_COMPRA)
 
 

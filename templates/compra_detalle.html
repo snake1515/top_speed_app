@@ -11,7 +11,14 @@
     <tbody>{% for it in c.items %}<tr><td><a href="{{ url_for('producto_detalle', pid=it.producto_id) }}">{{ it.producto.nombre }}</a><br><small class="mono">{{ it.producto.codigo_interno or '' }} {{ it.producto.codigo }}</small></td>
       <td class="num">{{ it.cantidad|cant }}{% if it.credito %}<br><span class="badge warn">crédito</span>{% endif %}{% if it.devuelto %}<br><small class="neg">devuelto {{ it.devuelto|cant }}</small>{% endif %}</td><td class="num">{{ it.costo_unitario|pesos }}</td><td class="num">{{ it.subtotal|pesos }}</td><td class="num">{{ it.producto.costo_promedio|pesos }}</td></tr>{% endfor %}</tbody>
     <tfoot><tr><td colspan="3">Total</td><td class="num">{{ c.total|pesos }}</td><td></td></tr></tfoot>
-  </table></div>{% if c.nota %}<p class="note">{{ c.nota }}</p>{% endif %}
+  </table></div>{% if venta_arr %}
+  <p class="note" style="border-left-color:#2563eb;background:#eef4ff">🧾 <b>Compra para una venta de arrastre:</b>
+    <a href="{{ url_for('venta_detalle', vid=venta_arr.id) }}">{{ venta_arr.folio }}</a> a {{ venta_arr.cliente_nombre or 'cliente' }} por {{ venta_arr.total|pesos }} —
+    {% if venta_arr.anulada %}venta anulada{% elif venta_arr.saldo > 0.5 %}el cliente <b>debe {{ venta_arr.saldo|pesos }}</b> (a crédito){% else %}el cliente ya <b>pagó</b>{% endif %}</p>
+  {% endif %}
+  <p class="note" style="border-left-color:#178a4c;background:#eefaf2">💵 <b>Pago de esta compra al proveedor:</b>
+    {% if c.anulada %}compra anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% for pg in c.pagos %} · {{ pg.medio.nombre if pg.medio else '' }} {{ pg.valor|pesos }}{{ ' (de la caja)' if pg.desde_caja }}{% endfor %}{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, abonado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% if c.vence %} (vence {{ c.vence|f }}){% endif %}{% endif %}</p>
+  {% for x in notas_otras %}<p class="note" style="border-left-color:#888;background:#f6f4ee">📝 {{ x }}</p>{% endfor %}
   {% if c.devoluciones %}
   <h3 style="margin:16px 0 6px">Devoluciones al proveedor</h3>
   {% for d in c.devoluciones %}
