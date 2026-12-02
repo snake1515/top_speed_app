@@ -1012,10 +1012,17 @@ def venta_envio(vid):
             db.session.commit()
             flash("Se quitó el envío contraentrega de la venta (el número de guía queda reservado).", "ok")
             return redirect(url_for("venta_detalle", vid=vid))
-        if f.get("telefono") and not v.cliente_tel:
+        # datos del destinatario: se corrigen en la venta y se guardan en el cliente si allá faltaban
+        if (f.get("nombre") or "").strip():
+            v.cliente_nombre = f.get("nombre").strip()[:140]
+        if (f.get("telefono") or "").strip():
             v.cliente_tel = f.get("telefono").strip()[:40]
-        if f.get("documento") and not v.cliente_doc:
-            v.cliente_doc = f.get("documento").strip()[:30]
+            if v.cliente and not v.cliente.telefono:
+                v.cliente.telefono = v.cliente_tel
+        if "documento" in f:
+            v.cliente_doc = (f.get("documento") or "").strip()[:30] or None
+            if v.cliente and v.cliente_doc and not v.cliente.documento:
+                v.cliente.documento = v.cliente_doc
         services.marcar_contraentrega(v, {"ciudad": f.get("ciudad"), "direccion": f.get("direccion"), "nota": f.get("nota"),
                                           "mas_envio": bool(f.get("mas_envio")), "transportadora": f.get("transportadora"),
                                           "guia_externa": f.get("guia_externa")}, current_user)

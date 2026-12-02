@@ -210,8 +210,11 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       {% endif %}
       <form method="post" action="{{ url_for('venta_envio', vid=v.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if not cli_tel %}<div class="field"><label>Teléfono del cliente</label><input class="input" name="telefono" required></div>{% endif %}
-        {% if not (v.cliente_doc or (v.cliente.documento if v.cliente else '')) %}<div class="field"><label>CC / NIT del cliente</label><input class="input" name="documento"></div>{% endif %}
+        <div class="field"><label>Nombre del destinatario</label><input class="input" name="nombre" required value="{{ v.cliente_nombre or (v.cliente.nombre if v.cliente else '') }}"></div>
+        <div class="form-row">
+          <div class="field"><label>Teléfono</label><input class="input" name="telefono" required value="{{ cli_tel }}"></div>
+          <div class="field"><label>CC / NIT</label><input class="input" name="documento" value="{{ v.cliente_doc or (v.cliente.documento if v.cliente and v.cliente.documento else '') }}"></div>
+        </div>
         <div class="form-row">
           <div class="field"><label>Ciudad destino</label><input class="input" name="ciudad" required value="{{ v.envio_ciudad or (v.cliente.ciudad if v.cliente and v.cliente.ciudad else '') }}" placeholder="Ej. Lebrija, Santander"></div>
           <div class="field"><label>Transportadora</label><input class="input" name="transportadora" value="{{ v.guia_transportadora or cfg.guia_transportadora or '' }}"></div>
