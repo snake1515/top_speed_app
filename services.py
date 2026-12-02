@@ -1950,3 +1950,42 @@ def unir_clientes(principal, duplicado):
     db.session.expire_all()
     return movidos
 
+
+
+def marcar_contraentrega(venta, datos, usuario=None):
+    """Envío contraentrega: la venta queda a crédito (la transportadora cobra) y se arma la guía con los datos del cliente."""
+    datos = datos or {}
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    ciudad = (datos.get("ciudad") or "").strip()[:80]
+    direccion = (datos.get("direccion") or "").strip()[:200]
+    errores = []
+    if not (venta.cliente_nombre or "").strip():
+        errores.append("Para la guía de envío falta el nombre del cliente.")
+    if not (venta.cliente_tel or (venta.cliente.telefono if venta.cliente else "")):
+        errores.append("Para la guía de envío falta el teléfono del cliente.")
+    if not ciudad:
+        errores.append("Escribe la ciudad de destino del envío.")
+    if not direccion:
+        errores.append("Escribe la dirección de entrega (o la oficina de la transportadora).")
+    if errores:
+        raise ErrorNegocio(errores)
+    cfg = config()
+    venta.contraentrega = True
+    if not venta.guia_numero:
+        venta.guia_numero = siguiente("sig_guia")
+        venta.envio_fecha = ahora()
+    venta.envio_ciudad, venta.envio_direccion = ciudad, direccion
+    venta.envio_nota = (datos.get("nota") or "").strip()[:200] or None
+    venta.envio_mas_envio = bool(datos.get("mas_envio", True))
+    venta.guia_transportadora = ((datos.get("transportadora") or "").strip() or cfg.guia_transportadora or "INTERRAPIDISIMO")[:60].upper()
+    if "guia_externa" in datos:
+        venta.guia_externa = (datos.get("guia_externa") or "").strip()[:60] or None
+    if not venta.cliente_tel and venta.cliente and venta.cliente.telefono:
+        venta.cliente_tel = venta.cliente.telefono
+    c = venta.cliente
+    if c is not None:   # se guarda en el cliente para la próxima guía
+        c.ciudad = ciudad
+        if not c.direccion or datos.get("guardar_direccion", True):
+            c.direccion = direccion
+    return venta

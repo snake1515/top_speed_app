@@ -7,7 +7,7 @@ document.getElementById('gps').addEventListener('click', e => { const b = e.targ
 </script>{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Configuración</h1></div></div>
-<div class="tabs"><a href="#negocio">Negocio</a><a href="#medios">Medios de pago</a><a href="#ventas">Ventas y precios</a><a href="#tienda">Tienda online</a><a href="#socios">Enlace socios</a><a href="#categorias">Categorías</a><a href="#nomina">Nómina</a></div>
+<div class="tabs"><a href="#negocio">Negocio</a><a href="#medios">Medios de pago</a><a href="#ventas">Ventas y precios</a><a href="#guia">Guía de envío</a><a href="#tienda">Tienda online</a><a href="#socios">Enlace socios</a><a href="#categorias">Categorías</a><a href="#nomina">Nómina</a></div>
 <div class="grid g2">
   <form class="card" method="post" enctype="multipart/form-data" id="negocio">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="seccion" value="negocio">
@@ -31,6 +31,7 @@ document.getElementById('gps').addEventListener('click', e => { const b = e.targ
   <div class="card" id="medios">
     <h2 style="margin-bottom:4px">Medios de pago</h2>
     <p class="muted" style="margin-top:0">Cada medio se cuadra por separado al cerrar la caja. El «Detalle» (número de Nequi, cuenta) se muestra en la tienda online.</p>
+    <p class="hint" style="margin-top:0">💡 <b>Crédito</b> y <b>Contraentrega</b> no están aquí porque no son medios de pago: no entra plata en ese momento. Se eligen al cobrar (botones «Crédito» y «📦 Contraentrega») y el saldo queda en Cartera hasta que llegue el abono.</p>
     {% for m in medios %}
     <form method="post" class="form-row" style="grid-template-columns:1.1fr .9fr 1.3fr 50px auto auto;align-items:center;gap:6px;margin-bottom:6px">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="seccion" value="medio"><input type="hidden" name="id" value="{{ m.id }}">
@@ -91,6 +92,29 @@ document.getElementById('gps').addEventListener('click', e => { const b = e.targ
       <div class="field"><label>Taller %</label><input class="input" name="margen_taller" value="{{ cfg.margen_taller|cant }}"></div>
     </div>
     <p class="hint">Solo sugieren el precio en la ficha del repuesto; tú decides el precio final.</p>
+    <button class="btn">Guardar</button>
+  </form>
+
+
+  <form class="card" method="post" id="guia">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="seccion" value="guia">
+    <h2 style="margin-bottom:4px">Guía de envío contraentrega</h2>
+    <p class="muted" style="margin-top:0">Datos que salen en la guía de cada venta contraentrega (tirilla o media hoja).</p>
+    <div class="form-row c4">
+      <div class="field"><label>Transportadora</label><input class="input" name="guia_transportadora" value="{{ cfg.guia_transportadora or '' }}"></div>
+      <div class="field"><label>Servicio</label><input class="input" name="guia_servicio" value="{{ cfg.guia_servicio or '' }}" placeholder="PAGO EN CASA"></div>
+      <div class="field"><label>Código de cliente</label><input class="input" name="guia_codigo" value="{{ cfg.guia_codigo or '' }}"></div>
+    </div>
+    <div class="form-row c4">
+      <div class="field"><label>Prefijo de la guía</label><input class="input" name="guia_prefijo" value="{{ cfg.guia_prefijo or '' }}"></div>
+      <div class="field"><label>Siguiente número</label><input class="input" name="sig_guia" value="{{ cfg.sig_guia or 1 }}" inputmode="numeric"></div>
+    </div>
+    <h3 style="margin:10px 0 6px">Remitente</h3>
+    <div class="form-row"><div class="field"><label>Nombre</label><input class="input" name="guia_rem_nombre" value="{{ cfg.guia_rem_nombre or '' }}"></div>
+      <div class="field"><label>CC / NIT</label><input class="input" name="guia_rem_doc" value="{{ cfg.guia_rem_doc or '' }}"></div></div>
+    <div class="form-row"><div class="field"><label>Teléfono</label><input class="input" name="guia_rem_tel" value="{{ cfg.guia_rem_tel or '' }}"></div>
+      <div class="field"><label>Ciudad</label><input class="input" name="guia_rem_ciudad" value="{{ cfg.guia_rem_ciudad or '' }}"></div></div>
+    <div class="field"><label>Dirección</label><input class="input" name="guia_rem_dir" value="{{ cfg.guia_rem_dir or '' }}"></div>
     <button class="btn">Guardar</button>
   </form>
 

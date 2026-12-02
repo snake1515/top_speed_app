@@ -17,6 +17,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       {% if v.origen in ('tienda', 'preventa') and v.pedido_id %}· <a href="{{ url_for('pedido_detalle', pid=v.pedido_id) }}">{{ 'pedido de preventa' if v.origen == 'preventa' else 'pedido web' }}</a>{% endif %}</p></div>
   <div class="actions">
     <a class="btn dark" href="{{ url_for('venta_ticket', vid=v.id) }}" onclick="if (!event.ctrlKey) { event.preventDefault(); imprimirEnIframe(this.href); }">🖨 Imprimir ticket</a>
+    {% if v.contraentrega %}<a class="btn dark" href="{{ url_for('venta_guia', vid=v.id) }}" target="_blank">📦 Guía {{ v.guia_folio }}</a>{% endif %}
     {% if v.anulada %}<a class="btn dark" href="{{ url_for('venta_anulacion_ticket', vid=v.id) }}" onclick="if (!event.ctrlKey) { event.preventDefault(); imprimirEnIframe(this.href); }">🖨 Comprobante de anulación {{ v.folio_anulacion }}</a>{% endif %}
     <a class="btn sec" href="{{ wa }}" target="_blank">Enviar por WhatsApp</a>
   </div>
@@ -194,6 +195,37 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       <div class="field"><input class="input" name="referencia" placeholder="Nº transferencia (opcional)"></div>
       <button class="btn ok" {{ 'disabled' if not turno }}>Registrar abono</button>
     </form>
+    {% endif %}
+
+    {% if not v.anulada %}
+    {% set cli_tel = v.cliente_tel or (v.cliente.telefono if v.cliente else '') %}
+    <details class="card" id="envio" {{ 'open' if v.contraentrega }}>
+      <summary>📦 Envío contraentrega{% if v.contraentrega %} · guía {{ v.guia_folio }}{% else %} (generar guía){% endif %}</summary>
+      {% if v.contraentrega %}
+      <p style="margin:10px 0 6px">La transportadora le cobra <b>{{ v.saldo|pesos }}</b>{{ ' + envío' if v.envio_mas_envio }} a {{ v.cliente_nombre }} en <b>{{ v.envio_ciudad }}</b>. Cuando pague, regístralo como abono.</p>
+      <div class="actions" style="margin-bottom:8px">
+        <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id) }}" target="_blank">🧾 Guía en tirilla</a>
+        <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id, formato='hoja') }}" target="_blank">📄 Guía en hoja carta</a>
+      </div>
+      {% endif %}
+      <form method="post" action="{{ url_for('venta_envio', vid=v.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if not cli_tel %}<div class="field"><label>Teléfono del cliente</label><input class="input" name="telefono" required></div>{% endif %}
+        {% if not (v.cliente_doc or (v.cliente.documento if v.cliente else '')) %}<div class="field"><label>CC / NIT del cliente</label><input class="input" name="documento"></div>{% endif %}
+        <div class="form-row">
+          <div class="field"><label>Ciudad destino</label><input class="input" name="ciudad" required value="{{ v.envio_ciudad or (v.cliente.ciudad if v.cliente and v.cliente.ciudad else '') }}" placeholder="Ej. Lebrija, Santander"></div>
+          <div class="field"><label>Transportadora</label><input class="input" name="transportadora" value="{{ v.guia_transportadora or cfg.guia_transportadora or '' }}"></div>
+        </div>
+        <div class="field"><label>Dirección de entrega</label><input class="input" name="direccion" required value="{{ v.envio_direccion or (v.cliente.direccion if v.cliente and v.cliente.direccion else '') }}" placeholder="Dirección u «Oficina»"></div>
+        <div class="form-row">
+          <div class="field"><label>Nota</label><input class="input" name="nota" value="{{ v.envio_nota or '' }}"></div>
+          <div class="field"><label>Nº guía de la transportadora</label><input class="input" name="guia_externa" value="{{ v.guia_externa or '' }}" placeholder="Opcional"></div>
+        </div>
+        <label class="check"><input type="checkbox" name="mas_envio" value="1" {{ 'checked' if v.envio_mas_envio is not false }}> El cliente paga también el envío («más envío»)</label>
+        <div class="actions" style="margin-top:8px"><button class="btn sm">{{ 'Guardar cambios' if v.contraentrega else 'Generar guía' }}</button>
+          {% if v.contraentrega %}<button class="btn sm ghost" name="quitar" value="1" formnovalidate>Quitar contraentrega</button>{% endif %}</div>
+      </form>
+    </details>
     {% endif %}
 
     {% if not v.anulada and v.items|sum(attribute='cantidad') > v.items|sum(attribute='devuelto') %}

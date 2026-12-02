@@ -165,6 +165,17 @@ class Config(db.Model):
     # reporte para socios: enlace secreto de solo consulta, sin usuario ni clave
     socios_token = db.Column(db.String(40))
     caja_base_meta = db.Column(db.Float, nullable=False, default=400000)   # efectivo que se deja en la caja diaria
+    # guía de envío contraentrega (transportadora)
+    sig_guia = db.Column(db.Integer, default=1)
+    guia_prefijo = db.Column(db.String(12))
+    guia_codigo = db.Column(db.String(40))          # código de cliente en la transportadora (ej. GMS-9900052)
+    guia_transportadora = db.Column(db.String(60))
+    guia_servicio = db.Column(db.String(60))
+    guia_rem_nombre = db.Column(db.String(120))
+    guia_rem_doc = db.Column(db.String(30))
+    guia_rem_tel = db.Column(db.String(40))
+    guia_rem_ciudad = db.Column(db.String(80))
+    guia_rem_dir = db.Column(db.String(200))
     bancos_directo = db.Column(db.Boolean, default=True)    # lo que entra por bancos (BOLD, Nequi…) en ventas y abonos pasa de una vez a la caja mayor
     caja_mayor_auto = db.Column(db.Boolean, default=True)   # al cerrar la caja, lo que pase de la base va solo a la caja mayor
     socios_activo = db.Column(db.Boolean, nullable=False, default=False)
@@ -423,6 +434,7 @@ class Cliente(db.Model):
     plazo_dias = db.Column(db.Integer, nullable=False, default=30)
     notas = db.Column(db.String(300))
     moto = db.Column(db.String(80))   # modelo de moto (CB125F, Gixxer, AX100…)
+    ciudad = db.Column(db.String(80))
     activo = db.Column(db.Boolean, nullable=False, default=True)
     creado = db.Column(db.DateTime, default=ahora)
 
@@ -908,6 +920,13 @@ class AjusteItem(db.Model):
 
 class Venta(db.Model):
     __tablename__ = "ts_ventas"
+
+    @property
+    def guia_folio(self):
+        if not self.guia_numero:
+            return ""
+        return f"{config().guia_prefijo or 'NE-MS'}{self.guia_numero:05d}"
+
     id = db.Column(db.Integer, primary_key=True)
     numero = db.Column(db.Integer, nullable=False, index=True)
     token = db.Column(db.String(40), unique=True)  # para el recibo público por WhatsApp
@@ -934,6 +953,16 @@ class Venta(db.Model):
     # venta de arrastre: incluye repuestos que no se tenían; se compran afuera para entregarlos
     arrastre = db.Column(db.Boolean, nullable=False, default=False)
     moto = db.Column(db.String(80))   # modelo de la moto del cliente en esta venta
+    # envío contraentrega: la transportadora le cobra al cliente y luego paga (se registra como abono)
+    contraentrega = db.Column(db.Boolean, default=False)
+    guia_numero = db.Column(db.Integer)
+    guia_transportadora = db.Column(db.String(60))
+    guia_externa = db.Column(db.String(60))     # número de guía que da la transportadora
+    envio_ciudad = db.Column(db.String(80))
+    envio_direccion = db.Column(db.String(200))
+    envio_nota = db.Column(db.String(200))
+    envio_mas_envio = db.Column(db.Boolean, default=True)   # el cliente paga también el envío
+    envio_fecha = db.Column(db.DateTime)
     pedido_id = db.Column(db.Integer)
     estado = db.Column(db.String(10), nullable=False, default="pagada")  # pagada / credito / anulada
     nota = db.Column(db.String(300))
@@ -1564,6 +1593,11 @@ def semilla():
             c = db.session.get(Compra, mm.ref_id)
             if c and c.proveedor:
                 mm.beneficiario = c.proveedor.nombre[:140]
+    if cfg.guia_transportadora is None:   # datos de la guía de envío (plantilla GUIA MOTO SPEED)
+        cfg.guia_prefijo, cfg.guia_codigo = "NE-MS", "GMS-9900052"
+        cfg.guia_transportadora, cfg.guia_servicio = "INTERRAPIDISIMO", "PAGO EN CASA"
+        cfg.guia_rem_nombre, cfg.guia_rem_doc, cfg.guia_rem_tel = "CARLOS PARADA", "1127343108", "3507704150"
+        cfg.guia_rem_ciudad, cfg.guia_rem_dir = "CUCUTA / NORTE DE SANTANDER", "CALLE 9 # 13-02 LOCAL 2 SAN MIGUEL"
     if not MedioPago.query.first():
         for i, (nom, tipo) in enumerate([("Efectivo", "efectivo"), ("Nequi", "transferencia"),
                                          ("Daviplata", "transferencia"), ("Bancolombia", "transferencia"),

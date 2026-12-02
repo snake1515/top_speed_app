@@ -759,7 +759,8 @@ def api_productos():
 
 def cliente_json(c):
     return {"id": c.id, "nombre": c.nombre, "documento": c.documento or "", "telefono": c.telefono or "",
-            "lista": c.lista, "cupo": c.cupo, "saldo": saldo_cliente(c), "moto": c.moto or ""}
+            "lista": c.lista, "cupo": c.cupo, "saldo": saldo_cliente(c), "moto": c.moto or "",
+            "direccion": c.direccion or "", "ciudad": c.ciudad or ""}
 
 
 @app.route("/api/clientes")
@@ -808,6 +809,8 @@ def pos_venta():
                             pedido=pedido, cotizacion=cot if cot and cot.estado == "abierta" else None,
                             moto=d.get("moto", ""))
         compras = services.compras_de_arrastre(v, current_user, d.get("items"))
+        if d.get("envio"):
+            services.marcar_contraentrega(v, d.get("envio"), current_user)
         db.session.commit()
     except ErrorNegocio as e:
         db.session.rollback()
@@ -837,6 +840,7 @@ def pos_venta():
             db.session.rollback()
     return jsonify(ok=True, id=v.id, folio=v.folio, total=v.total, cambio=v.cambio, saldo=v.saldo,
                    ticket=url_for("venta_ticket", vid=v.id), detalle=url_for("venta_detalle", vid=v.id),
+                   guia=url_for("venta_guia", vid=v.id) if v.contraentrega else "",
                    whatsapp=wa_link(v.cliente_tel, texto_recibo(v)) if v.cliente_tel else "")
 
 
@@ -983,6 +987,44 @@ def venta_factura_dian(vid):
 def venta_ticket(vid):
     v = get_or_404(Venta, vid)
     return render_template("ticket.html", v=v, publico=False, auto=request.args.get("imprimir") == "1")
+
+
+@app.route("/ventas/<int:vid>/guia")
+@requiere("cajero")
+def venta_guia(vid):
+    v = get_or_404(Venta, vid)
+    if not v.contraentrega:
+        flash("Primero llena los datos del envío contraentrega.", "err")
+        return redirect(url_for("venta_detalle", vid=vid) + "#envio")
+    formato = "hoja" if request.args.get("formato") == "hoja" else "tirilla"
+    return render_template("guia.html", v=v, formato=formato, auto=request.args.get("imprimir") == "1",
+                           cliente=v.cliente)
+
+
+@app.route("/ventas/<int:vid>/envio", methods=["POST"])
+@requiere("cajero")
+def venta_envio(vid):
+    v = get_or_404(Venta, vid)
+    f = request.form
+    try:
+        if f.get("quitar"):
+            v.contraentrega = False
+            db.session.commit()
+            flash("Se quitó el envío contraentrega de la venta (el número de guía queda reservado).", "ok")
+            return redirect(url_for("venta_detalle", vid=vid))
+        if f.get("telefono") and not v.cliente_tel:
+            v.cliente_tel = f.get("telefono").strip()[:40]
+        if f.get("documento") and not v.cliente_doc:
+            v.cliente_doc = f.get("documento").strip()[:30]
+        services.marcar_contraentrega(v, {"ciudad": f.get("ciudad"), "direccion": f.get("direccion"), "nota": f.get("nota"),
+                                          "mas_envio": bool(f.get("mas_envio")), "transportadora": f.get("transportadora"),
+                                          "guia_externa": f.get("guia_externa")}, current_user)
+        db.session.commit()
+        flash(f"Guía {v.guia_folio} lista para imprimir.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid) + "#envio")
 
 
 @app.route("/ventas/<int:vid>/anulacion")
@@ -3669,6 +3711,13 @@ def configuracion():
             if f.get("quitar_logo"):
                 cfg.logo = None
                 cfg.logo_v = (cfg.logo_v or 0) + 1
+        elif sec == "guia":
+            for campo, largo in (("guia_prefijo", 12), ("guia_codigo", 40), ("guia_transportadora", 60), ("guia_servicio", 60),
+                                 ("guia_rem_nombre", 120), ("guia_rem_doc", 30), ("guia_rem_tel", 40), ("guia_rem_ciudad", 80),
+                                 ("guia_rem_dir", 200)):
+                setattr(cfg, campo, (f.get(campo) or "").strip()[:largo].upper() or "")
+            if (f.get("sig_guia") or "").isdigit():
+                cfg.sig_guia = max(int(f.get("sig_guia")), 1)
         elif sec == "ventas":
             cfg.cobra_iva = bool(f.get("cobra_iva"))
             cfg.iva_defecto = pct(f.get("iva_defecto"), 19)

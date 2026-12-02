@@ -69,7 +69,15 @@
     <div class="cart-total" id="c-total" style="text-align:left"></div>
     <div id="c-items" class="c-items"></div>
     <p class="muted" style="margin:2px 0 12px">Toca un medio para agregarlo. Puedes combinar efectivo y transferencia.</p>
-    <div class="pay-grid">{% for m in medios if not m.wompi or wompi_activo %}<button type="button" class="pay-btn{{ ' wompi' if m.wompi }}" data-medio="{{ m.id }}" data-tipo="{{ m.tipo }}" data-nombre="{{ m.nombre }}" data-wompi="{{ '1' if m.wompi }}">{{ ('📱 ' ~ m.nombre ~ ' QR') if m.wompi else m.nombre }}</button>{% endfor %}<button type="button" class="pay-btn credito" id="c-btn-credito" title="Deja el saldo en cartera del cliente">Crédito</button></div>
+    <div class="pay-grid">{% for m in medios if not m.wompi or wompi_activo %}<button type="button" class="pay-btn{{ ' wompi' if m.wompi }}" data-medio="{{ m.id }}" data-tipo="{{ m.tipo }}" data-nombre="{{ m.nombre }}" data-wompi="{{ '1' if m.wompi }}">{{ ('📱 ' ~ m.nombre ~ ' QR') if m.wompi else m.nombre }}</button>{% endfor %}<button type="button" class="pay-btn credito" id="c-btn-credito" title="Deja el saldo en cartera del cliente">Crédito</button><button type="button" class="pay-btn credito" id="c-btn-envio" title="La transportadora le cobra al cliente: queda en cartera y se imprime la guía">📦 Contraentrega</button></div>
+    <div id="c-envio" class="card" style="display:none;margin:8px 0 0;padding:10px;border:2px dashed var(--amarillo,#ffc400)">
+      <b>📦 Envío contraentrega</b> <small class="muted">— se imprime la guía con los datos del cliente</small>
+      <div class="form-row" style="margin-top:6px"><div class="field"><label>Ciudad destino</label><input class="input" id="e-ciudad" placeholder="Ej. Lebrija, Santander"></div>
+        <div class="field"><label>Transportadora</label><input class="input" id="e-transp" value="{{ cfg.guia_transportadora or '' }}"></div></div>
+      <div class="field"><label>Dirección de entrega</label><input class="input" id="e-dir" placeholder="Dirección u «Oficina»"></div>
+      <div class="field"><input class="input" id="e-nota" placeholder="Nota para la guía (opcional)"></div>
+      <label class="check"><input type="checkbox" id="e-mas" checked> El cliente paga también el envío («más envío»)</label>
+    </div>
     <div id="c-credito-info" class="note" style="display:none;margin-top:8px"></div>
     <div id="pagos"></div>
     <div id="rapido" class="quick-cash"></div>
@@ -108,6 +116,7 @@
     <p id="ok-saldo" class="muted"></p>
     <div class="actions" style="justify-content:center;margin-top:14px">
       <a class="btn dark" id="ok-ticket">🖨 Imprimir ticket</a>
+      <a class="btn dark" id="ok-guia" target="_blank" style="display:none">📦 Imprimir guía</a>
       <a class="btn sec" id="ok-wa" target="_blank">WhatsApp</a>
       <a class="btn sec" id="ok-detalle">Ver venta</a>
       <button type="button" class="btn sec" onclick="abrirCajon()">🔓 Cajón</button>
@@ -537,7 +546,7 @@ function abrirCobro() {
     + `<button type="button" class="btn ghost sm" id="c-editar" style="margin-top:4px">✎ Cambiar cantidades</button>
        <div class="hint" style="margin-top:2px">Marca <b>Crédito</b> en los repuestos que el cliente se lleva fiados; lo demás se paga con uno o varios medios.</div>`;
   $('c-editar').onclick = () => { cerrar('m-cobro'); document.querySelector('.cart').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  pagos = []; $('c-err').innerHTML = ''; $('c-credito').checked = false;
+  pagos = []; $('c-err').innerHTML = ''; $('c-credito').checked = false; envioOn(false);
   const W = PRECARGA && PRECARGA.wompi;   // pedido de la tienda ya pagado en línea
   if (W) pagos.push({ medio_id: W.medio_id, nombre: W.nombre + ' (pagado en línea)', tipo: 'tarjeta', wompi: true, valor: W.valor, cobro: W.cobro, estado: 'APPROVED', tx: W.tx });
   const ef = document.querySelector('.pay-btn[data-tipo=efectivo]');
@@ -623,11 +632,23 @@ $('c-btn-credito').addEventListener('click', () => {
   const t = totales().total;
   const on = !$('c-credito').checked;
   $('c-credito').checked = on;
+  if (!on) envioOn(false);
   // el efectivo que se pone solo por el total se quita: a crédito no se recibe nada salvo que haya abono
   if (on && pagos.length === 1 && pagos[0].valor >= t) pagos = [];
   pintarPagos();
 });
-$('c-credito').addEventListener('change', () => pintarPagos());
+$('c-credito').addEventListener('change', () => { if (!$('c-credito').checked) envioOn(false); pintarPagos(); });
+// ---------- contraentrega: queda a crédito (la transportadora cobra) y se arma la guía de envío
+let envio = false;
+function envioOn(on) {
+  envio = on; $('c-envio').style.display = on ? '' : 'none'; $('c-btn-envio').classList.toggle('on', on);
+  if (on && cliente) { if (!$('e-ciudad').value) $('e-ciudad').value = cliente.ciudad || ''; if (!$('e-dir').value) $('e-dir').value = cliente.direccion || ''; }
+}
+$('c-btn-envio').addEventListener('click', () => {
+  const on = !envio; envioOn(on);
+  if (on && !$('c-credito').checked) { $('c-credito').checked = true; const t = totales().total; if (pagos.length === 1 && pagos[0].valor >= t) pagos = []; }
+  pintarPagos(); if (on) $('e-ciudad').focus();
+});
 function datosVenta() {
   const t = totales();
   return {
@@ -650,6 +671,10 @@ $('c-confirmar').addEventListener('click', async () => {
   const d = datosVenta();
   d.pagos = pagos.map(p => ({ medio_id: p.medio_id, valor: p.valor, referencia: p.referencia || '', wompi_cobro: p.cobro || null }));
   d.credito = $('c-credito').checked; d.nota = $('c-nota').value;
+  if (envio) {
+    if (!cliente) { $('c-err').innerHTML = '<div class="flash err">Para contraentrega elige un cliente registrado (con teléfono).</div>'; enviando = false; $('c-confirmar').disabled = false; return; }
+    d.envio = { ciudad: $('e-ciudad').value, direccion: $('e-dir').value, nota: $('e-nota').value, transportadora: $('e-transp').value, mas_envio: $('e-mas').checked };
+  }
   const j = await postJSON('{{ url_for('pos_venta') }}', d);
   enviando = false; $('c-confirmar').disabled = false;
   if (!j.ok) { $('c-err').innerHTML = j.errores.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
@@ -658,6 +683,7 @@ $('c-confirmar').addEventListener('click', async () => {
   $('ok-cambio').innerHTML = j.cambio > 0 ? 'Cambio: ' + COP(j.cambio) : 'Total ' + COP(j.total);
   $('ok-saldo').textContent = j.saldo > 0 ? 'Quedó a crédito: ' + COP(j.saldo) : '';
   $('ok-ticket').href = j.ticket;
+  $('ok-guia').style.display = j.guia ? '' : 'none'; $('ok-guia').href = j.guia || '#';
   if (autoPrint()) imprimirEnIframe(j.ticket);
   $('ok-detalle').href = j.detalle;
   $('ok-wa').style.display = j.whatsapp ? '' : 'none'; $('ok-wa').href = j.whatsapp || '#';
@@ -680,6 +706,7 @@ $('btn-cotizar').addEventListener('click', async () => {
 function limpiar(silencioso) {
   carrito = []; cliente = null; usarCliente(null); $('cli-q').value = ''; $('cli-tel').value = ''; $('cli-doc').value = ''; $('cli-moto').value = '';
   $('descuento').value = ''; $('lista').value = 'detal'; $('c-nota').value = '';
+  ['e-ciudad', 'e-dir', 'e-nota'].forEach(k => { $(k).value = ''; }); envioOn(false);
   try { localStorage.removeItem(CLAVE); } catch (e) {}
   pintarCarrito();
 }
