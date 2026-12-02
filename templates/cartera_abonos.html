@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Abonos de cartera{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Abonos de cartera</h1><p>Lo que pagaron los clientes a sus créditos del {{ desde|f }} al {{ hasta|f }}</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('cartera') }}">← Cartera</a>
+  <a class="btn dark" href="{{ url_for('cartera_abonos_excel', desde=desde, hasta=hasta, medio=medio_id, q=texto) }}">⇩ Excel</a></div></div>
+<form class="filters card">
+  <div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div>
+  <div class="field"><label>Hasta</label><input class="input" type="date" name="hasta" value="{{ hasta }}"></div>
+  <div class="field"><label>Medio</label><select class="input" name="medio"><option value="">Todos</option>
+    {% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if medio_id == m.id|string }}>{{ m.nombre }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Cliente</label><input class="input" name="q" value="{{ texto }}" placeholder="Nombre o documento"></div>
+  <button class="btn dark">Ver</button>
+</form>
+<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+  <div class="kpi hl"><div class="lbl">Total abonado</div><div class="val">{{ total|pesos }}</div></div>
+  <div class="kpi"><div class="lbl">Abonos</div><div class="val">{{ filas|length }}</div></div>
+  <div class="kpi"><div class="lbl">Clientes</div><div class="val">{{ clientes }}</div></div>
+</div>
+{% if por_medio %}
+<div class="card"><h2 style="margin-bottom:8px">Por medio de pago</h2>
+  {% for nombre, d in por_medio %}<div class="sum-row"><span>{{ nombre }} <small class="muted">· {{ d[0] }} abono{{ 's' if d[0] != 1 }}</small></span><b>{{ d[1]|pesos }}</b></div>{% endfor %}
+</div>
+{% endif %}
+<div class="card">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha</th><th>Venta</th><th>Cliente</th><th>Medio</th><th>Recibió</th><th class="num">Abono</th><th class="num">Saldo actual</th></tr></thead>
+    <tbody>{% for f in filas %}<tr>
+      <td>{{ f.p.fecha|fh }}</td>
+      <td><a href="{{ url_for('venta_detalle', vid=f.v.id) }}">{{ f.v.folio }}</a></td>
+      <td>{% if f.v.cliente_id %}<a href="{{ url_for('cliente_detalle', cid=f.v.cliente_id) }}">{{ f.v.cliente_nombre }}</a>{% else %}{{ f.v.cliente_nombre or '—' }}{% endif %}</td>
+      <td>{{ f.p.medio.nombre }}{% if f.p.referencia %}<br><small class="muted">{{ f.p.referencia }}</small>{% endif %}</td>
+      <td>{{ f.usuario }}</td>
+      <td class="num"><b>{{ f.p.valor|pesos }}</b></td>
+      <td class="num">{{ f.v.saldo|pesos if f.v.saldo else 'Pagada' }}</td>
+    </tr>{% else %}<tr><td colspan="7" class="empty">No hay abonos en ese periodo.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

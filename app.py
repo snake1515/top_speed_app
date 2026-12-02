@@ -1162,6 +1162,77 @@ def cartera():
                            vencido=sum(d["vencido"] for d in filas), hoy=hoy)
 
 
+def _abonos_periodo():
+    from models import PagoVenta
+    desde, hasta = periodo()
+    ini, fin = rango_dt(desde, hasta)
+    q = (PagoVenta.query.join(Venta, PagoVenta.venta_id == Venta.id)
+         .filter(PagoVenta.tipo == "abono", PagoVenta.anulado.is_(False), PagoVenta.fecha >= ini, PagoVenta.fecha < fin))
+    medio_id = request.args.get("medio") or ""
+    if medio_id.isdigit():
+        q = q.filter(PagoVenta.medio_id == int(medio_id))
+    texto = (request.args.get("q") or "").strip()
+    if texto:
+        q = q.filter(or_(Venta.cliente_nombre.ilike(f"%{texto}%"), Venta.cliente_doc.ilike(f"%{texto}%")))
+    pagos = q.order_by(PagoVenta.fecha).all()
+    usuarios = {u.id: u.nombre for u in Usuario.query.all()}
+    filas = [{"p": p, "v": db.session.get(Venta, p.venta_id), "usuario": usuarios.get(p.usuario_id, "—")} for p in pagos]
+    por_medio = defaultdict(lambda: [0, 0.0])
+    for f in filas:
+        por_medio[f["p"].medio.nombre][0] += 1
+        por_medio[f["p"].medio.nombre][1] += f["p"].valor
+    return desde, hasta, medio_id, texto, filas, sorted(por_medio.items(), key=lambda kv: -kv[1][1])
+
+
+@app.route("/cartera/abonos")
+@requiere("cajero")
+def cartera_abonos():
+    desde, hasta, medio_id, texto, filas, por_medio = _abonos_periodo()
+    return render_template("cartera_abonos.html", desde=desde, hasta=hasta, medio_id=medio_id, texto=texto, filas=filas,
+                           por_medio=por_medio, total=sum(f["p"].valor for f in filas),
+                           clientes=len({(f["v"].cliente_id or f["v"].cliente_nombre) for f in filas}),
+                           medios=MedioPago.query.order_by(MedioPago.orden).all())
+
+
+@app.route("/cartera/abonos/excel")
+@requiere("cajero")
+def cartera_abonos_excel():
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    desde, hasta, _, _, filas, por_medio = _abonos_periodo()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Abonos"
+    ws.append([f"{config().nombre} · Abonos de cartera del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y}"])
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append([])
+    enc = ["Fecha", "Venta", "Cliente", "Documento", "Medio", "Referencia", "Recibió", "Valor abono", "Saldo actual"]
+    ws.append(enc)
+    for c in ws[3]:
+        c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="0B0A07")
+    for f in filas:
+        p, v = f["p"], f["v"]
+        ws.append([p.fecha, v.folio, v.cliente_nombre or "", v.cliente_doc or "", p.medio.nombre, p.referencia or "",
+                   f["usuario"], p.valor, v.saldo])
+    fin = ws.max_row
+    ws.append(["Total", "", "", "", "", "", "", f"=SUM(H4:H{fin})" if fin >= 4 else 0, ""])
+    ws.cell(ws.max_row, 1).font = Font(bold=True); ws.cell(ws.max_row, 8).font = Font(bold=True)
+    ws.append([])
+    ws.append(["Por medio de pago"]); ws.cell(ws.max_row, 1).font = Font(bold=True)
+    for nombre, (num, val) in por_medio:
+        ws.append([nombre, f"{num} abonos", "", "", "", "", "", val])
+    for r in ws.iter_rows(min_row=4):
+        r[0].number_format = "dd/mm/yyyy hh:mm"
+        for c in (r[7], r[8]):
+            c.number_format = '"$" #,##0'
+    for col, w in zip("ABCDEFGHI", (17, 10, 28, 14, 14, 16, 16, 14, 14)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A4"
+    buf = BytesIO(); wb.save(buf); buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name=f"abonos_{desde:%Y%m%d}_{hasta:%Y%m%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.route("/cuentas-por-pagar")
 @requiere("cajero", "bodega")
 def cuentas_por_pagar():
