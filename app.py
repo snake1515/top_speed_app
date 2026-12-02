@@ -920,7 +920,19 @@ def ventas():
 def venta_detalle(vid):
     v = get_or_404(Venta, vid)
     medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
-    return render_template("venta_detalle.html", v=v, medios=medios, turno=turno_abierto(),
+    # la nota junta apuntes automáticos («Compra C-00023 · Pasó a crédito: …»): se muestran por separado
+    notas = {"compras": [], "credito": [], "otras": []}
+    for parte in [p.strip() for p in (v.nota or "").split(" · ") if p.strip()]:
+        if parte.startswith("Pasó a crédito:"):
+            notas["credito"].append(parte.split(":", 1)[1].strip())
+        elif re.fullmatch(r"Compra (C-\d+)(, C-\d+)*", parte):
+            for num in re.findall(r"C-(\d+)", parte):
+                c = Compra.query.filter_by(numero=int(num)).first()
+                if c is not None:
+                    notas["compras"].append(c)
+        else:
+            notas["otras"].append(parte)
+    return render_template("venta_detalle.html", v=v, medios=medios, turno=turno_abierto(), notas=notas,
                            fe_lineas=facturacion.lineas_factura(v), FE_URL=config().fe_url or facturacion.URL_DIAN,
                            CONSUMIDOR_FINAL=facturacion.CONSUMIDOR_FINAL,
                            wa=wa_link(v.cliente_tel, texto_recibo(v)),

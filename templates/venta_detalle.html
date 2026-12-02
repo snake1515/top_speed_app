@@ -45,7 +45,15 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         {% if v.saldo %}<div class="sum-row"><span>Saldo</span><b class="neg">{{ v.saldo|pesos }}</b></div>{% endif %}
         {% if current_user.ve_costos and not v.anulada %}<div class="sum-row"><span>Utilidad</span><b class="pos">{{ v.ganancia|pesos }}</b></div>{% endif %}
       </div>
-      {% if v.nota %}<p class="note">{{ v.nota }}</p>{% endif %}
+      {% for c in notas.compras %}
+      <p class="note" style="border-left-color:#2563eb;background:#eef4ff">🛒 <b>Compra al proveedor</b> para esta venta:
+        <a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a> a {{ c.proveedor.nombre if c.proveedor else 'proveedor' }} por {{ c.total|pesos }} —
+        {% if c.anulada %}anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, pagado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% endif %}</p>
+      {% endfor %}
+      {% for m in notas.credito %}
+      <p class="note">💳 <b>Esta venta pasó a crédito</b> (se había registrado como pagada) — motivo: {{ m }}</p>
+      {% endfor %}
+      {% if notas.otras %}<p class="note" style="border-left-color:#888;background:#f6f4ee">📝 {{ notas.otras|join(' · ') }}</p>{% endif %}
     </div>
 
     <div class="card">
