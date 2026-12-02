@@ -17,10 +17,18 @@
       {% if d.wa %}<a class="btn sm sec" href="{{ d.wa }}" target="_blank">Recordar por WhatsApp</a>{% endif %}</div>
   </div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Venta</th><th>Fecha</th><th>Vence</th><th class="num">Total</th><th class="num">Pagado</th><th class="num">Saldo</th></tr></thead>
+    <thead><tr><th>Venta</th><th>Fecha</th><th>Vence</th><th class="num">Total</th><th class="num">Pagado</th><th class="num">Saldo</th><th></th></tr></thead>
     <tbody>{% for v in d.ventas %}<tr><td><a href="{{ url_for('venta_detalle', vid=v.id) }}">{{ v.folio }}</a></td><td>{{ v.fecha|f }}</td>
       <td>{% if v.vence %}<span class="{{ 'neg' if v.vence < hoy }}">{{ v.vence|f }}</span>{% endif %}</td>
-      <td class="num">{{ v.neto|pesos }}</td><td class="num">{{ v.pagado|pesos }}</td><td class="num"><b>{{ v.saldo|pesos }}</b></td></tr>{% endfor %}</tbody>
+      <td class="num">{{ v.neto|pesos }}{% if v.desc_extra %}<br><small class="muted">desc. {{ v.desc_extra|pesos }}</small>{% endif %}</td><td class="num">{{ v.pagado|pesos }}</td><td class="num"><b>{{ v.saldo|pesos }}</b>{% if v.contraentrega %}<br><span class="badge warn">📦 {{ v.guia_folio }}</span>{% endif %}</td>
+      <td style="white-space:nowrap">{% if not v.fe_numero %}<details><summary class="btn ghost sm" style="list-style:none;cursor:pointer">％ Descuento</summary>
+        <form method="post" action="{{ url_for('venta_descuento', vid=v.id) }}" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;min-width:190px"
+              data-confirm="¿Aplicar el descuento a {{ v.folio }}? Baja el total y lo que debe el cliente.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="cartera">
+          <input class="input" name="valor" data-pesos inputmode="numeric" required placeholder="Valor (máx. {{ v.saldo|pesos }})">
+          <input class="input" name="motivo" required placeholder="Motivo">
+          <button class="btn sm sec">Aplicar</button>
+        </form></details>{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>
 </div>
 {% else %}

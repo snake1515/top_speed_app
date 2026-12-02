@@ -1018,6 +1018,8 @@ def venta_descuento(vid):
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
+    if request.form.get("volver") == "cartera":
+        return redirect(url_for("cartera"))
     return redirect(url_for("venta_detalle", vid=vid))
 
 
