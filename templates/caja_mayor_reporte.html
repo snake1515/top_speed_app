@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Reporte caja mayor{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Reporte de caja mayor</h1><p>Saldos por medio, traslados recibidos y pagos del {{ desde|f }} al {{ hasta|f }}</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('caja_mayor') }}">← Caja mayor</a>
+  <a class="btn dark" href="{{ url_for('caja_mayor_reporte_excel', desde=desde, hasta=hasta, medio=medio_id, tipo=tipo) }}">⇩ Excel</a></div></div>
+<form class="filters card">
+  <div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div>
+  <div class="field"><label>Hasta</label><input class="input" type="date" name="hasta" value="{{ hasta }}"></div>
+  <div class="field"><label>Medio</label><select class="input" name="medio"><option value="">Todos</option>
+    {% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if medio_id == m.id|string }}>{{ m.nombre }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Movimientos</label><select class="input" name="tipo">
+    <option value="">Todos</option><option value="traslados" {{ 'selected' if tipo == 'traslados' }}>Solo traslados</option>
+    <option value="salidas" {{ 'selected' if tipo == 'salidas' }}>Solo pagos y salidas</option>
+    <option value="entradas" {{ 'selected' if tipo == 'entradas' }}>Otras entradas</option></select></div>
+  <button class="btn dark">Ver</button>
+</form>
+<div class="kpis">
+  <div class="kpi hl"><div class="lbl">Saldo al {{ hasta|f }}</div><div class="val">{{ tot.final|pesos }}</div><div class="sub">inicial {{ tot.inicial|pesos }}</div></div>
+  <div class="kpi"><div class="lbl">Traslados recibidos</div><div class="val pos">{{ tot.traslados|pesos }}</div>{% if tot.otras %}<div class="sub">+ otras entradas {{ tot.otras|pesos }}</div>{% endif %}</div>
+  <div class="kpi"><div class="lbl">Pagos y salidas</div><div class="val neg">{{ tot.salidas|pesos }}</div></div>
+</div>
+<div class="card">
+  <h2 style="margin-bottom:8px">Saldos por medio</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Medio</th><th class="num">Saldo inicial</th><th class="num">Traslados</th><th class="num">Otras entradas</th><th class="num">Pagos y salidas</th><th class="num">Saldo final</th></tr></thead>
+    <tbody>{% for f in filas %}<tr><td><b>{{ f.medio.nombre }}</b></td><td class="num">{{ f.inicial|pesos }}</td><td class="num">{{ f.traslados|pesos }}</td>
+      <td class="num">{{ f.otras|pesos }}</td><td class="num">{{ f.salidas|pesos }}</td><td class="num"><b>{{ f.final|pesos }}</b></td></tr>
+    {% else %}<tr><td colspan="6" class="empty">Sin movimientos.</td></tr>{% endfor %}
+    {% if filas|length > 1 %}<tr><td><b>Total</b></td><td class="num"><b>{{ tot.inicial|pesos }}</b></td><td class="num"><b>{{ tot.traslados|pesos }}</b></td><td class="num"><b>{{ tot.otras|pesos }}</b></td><td class="num"><b>{{ tot.salidas|pesos }}</b></td><td class="num"><b>{{ tot.final|pesos }}</b></td></tr>{% endif %}</tbody>
+  </table></div>
+</div>
+{% if por_concepto %}
+<div class="card"><h2 style="margin-bottom:8px">Por concepto</h2>
+  {% for (t, k), d in por_concepto %}<div class="sum-row"><span>{{ '⬇' if t == 'entrada' else '⬆' }} {{ k }} <small class="muted">· {{ d[0] }}</small></span><b class="{{ 'pos' if t == 'entrada' else 'neg' }}">{{ '+' if t == 'entrada' else '−' }} {{ d[1]|pesos }}</b></div>{% endfor %}
+</div>
+{% endif %}
+<div class="card">
+  <h2 style="margin-bottom:8px">Movimientos</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Medio</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Saldo del medio</th></tr></thead>
+    <tbody>{% for x in lista %}{% set m = x.m %}<tr>
+      <td>{{ m.fecha|fh }}{% if m.folio %}<br><a class="muted" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank">{{ m.folio }}</a>{% endif %}</td>
+      <td><span class="badge {{ 'blue' if m.origen == 'traslado' else ('warn' if m.tipo == 'salida' else '') }}">{{ x.etiqueta }}</span></td>
+      <td>{{ m.concepto }}{% if m.categoria %}<br><small class="muted">{{ m.categoria }}</small>{% endif %}{% if m.beneficiario %}<br><small class="muted">→ {{ m.beneficiario }}</small>{% endif %}</td>
+      <td>{{ m.medio.nombre }}</td>
+      <td class="num pos">{{ m.valor|pesos if m.tipo == 'entrada' else '' }}</td>
+      <td class="num neg">{{ m.valor|pesos if m.tipo == 'salida' else '' }}</td>
+      <td class="num">{{ x.saldo|pesos }}</td>
+    </tr>{% else %}<tr><td colspan="7" class="empty">No hay movimientos en ese periodo.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="hint">El saldo del medio es lo que quedaba en ese medio después de cada movimiento. Los movimientos anulados no se cuentan.</p>
+</div>
+{% endblock %}

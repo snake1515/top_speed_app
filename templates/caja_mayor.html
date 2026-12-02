@@ -3,7 +3,8 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Caja mayor</h1><p>Donde se guarda lo que sobra de la caja diaria: efectivo por encima de la base, Nequi, transferencias…</p></div>
-  <div class="actions"><a class="btn sec" href="{{ url_for('caja') }}#traslado">⇪ Pasar desde la caja diaria</a></div>
+  <div class="actions"><a class="btn dark" href="{{ url_for('caja_mayor_reporte') }}">▤ Reporte de saldos y movimientos</a>
+    <a class="btn sec" href="{{ url_for('caja') }}#traslado">⇪ Pasar desde la caja diaria</a></div>
 </div>
 
 <div class="kpis">

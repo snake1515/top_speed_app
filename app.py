@@ -1384,6 +1384,115 @@ def caja_mayor():
                            cats_gasto=CATEGORIAS_GASTO, motivos_ajuste=MOTIVOS_AJUSTE_CAJA, hoy=ahora().date())
 
 
+ORIGEN_MAYOR = {("entrada", "traslado"): "Traslado desde la caja diaria", ("entrada", "manual"): "Entrada manual",
+                ("entrada", "ajuste"): "Ajuste (entrada)", ("salida", "pago_compra"): "Pago a proveedor",
+                ("salida", "gasto"): "Gasto", ("salida", "manual"): "Salida / pago", ("salida", "devolucion"): "Devuelto a la caja diaria",
+                ("salida", "dev_venta"): "Devolución a cliente", ("salida", "ajuste"): "Ajuste (salida)"}
+
+
+def _reporte_mayor():
+    from models import MovCajaMayor
+    desde, hasta = periodo()
+    ini, fin = rango_dt(desde, hasta)
+    medio_id = request.args.get("medio") or ""
+    tipo = request.args.get("tipo") or ""
+    base = MovCajaMayor.query.filter(MovCajaMayor.anulado.is_(False))
+    if medio_id.isdigit():
+        base = base.filter(MovCajaMayor.medio_id == int(medio_id))
+    previos = base.filter(MovCajaMayor.fecha < ini).all()
+    del_periodo = base.filter(MovCajaMayor.fecha >= ini, MovCajaMayor.fecha < fin).order_by(MovCajaMayor.fecha, MovCajaMayor.id).all()
+    medios = {}
+    def fila(m):
+        return medios.setdefault(m.medio_id, {"medio": m.medio, "inicial": 0.0, "traslados": 0.0, "otras": 0.0,
+                                              "salidas": 0.0, "final": 0.0})
+    for m in previos:
+        fila(m)["inicial"] += m.valor if m.tipo == "entrada" else -m.valor
+    for m in del_periodo:
+        d = fila(m)
+        if m.tipo == "entrada":
+            d["traslados" if m.origen == "traslado" else "otras"] += m.valor
+        else:
+            d["salidas"] += m.valor
+    for d in medios.values():
+        d["final"] = d["inicial"] + d["traslados"] + d["otras"] - d["salidas"]
+    por_concepto = defaultdict(lambda: [0, 0.0])
+    for m in del_periodo:
+        k = ORIGEN_MAYOR.get((m.tipo, m.origen), m.origen)
+        if m.tipo == "salida" and m.origen == "manual" and m.categoria:
+            k = m.categoria
+        por_concepto[(m.tipo, k)][0] += 1
+        por_concepto[(m.tipo, k)][1] += m.valor
+    # lista con saldo corrido (por medio)
+    corrido = {mid: d["inicial"] for mid, d in medios.items()}
+    lista = []
+    for m in del_periodo:
+        corrido[m.medio_id] += m.valor if m.tipo == "entrada" else -m.valor
+        tipo_m = "traslados" if m.tipo == "entrada" and m.origen == "traslado" else ("salidas" if m.tipo == "salida" else "entradas")
+        if tipo and tipo != tipo_m:
+            continue
+        lista.append({"m": m, "saldo": corrido[m.medio_id], "etiqueta": ORIGEN_MAYOR.get((m.tipo, m.origen), m.origen)})
+    filas = sorted(medios.values(), key=lambda d: (not d["medio"].es_efectivo, d["medio"].orden))
+    return desde, hasta, medio_id, tipo, filas, lista, sorted(por_concepto.items(), key=lambda kv: (kv[0][0], -kv[1][1]))
+
+
+@app.route("/caja-mayor/reporte")
+@requiere("cajero")
+def caja_mayor_reporte():
+    desde, hasta, medio_id, tipo, filas, lista, por_concepto = _reporte_mayor()
+    tot = {k: sum(f[k] for f in filas) for k in ("inicial", "traslados", "otras", "salidas", "final")}
+    return render_template("caja_mayor_reporte.html", desde=desde, hasta=hasta, medio_id=medio_id, tipo=tipo, filas=filas,
+                           lista=lista, por_concepto=por_concepto, tot=tot,
+                           medios=MedioPago.query.order_by(MedioPago.orden).all())
+
+
+@app.route("/caja-mayor/reporte/excel")
+@requiere("cajero")
+def caja_mayor_reporte_excel():
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    desde, hasta, _, _, filas, lista, por_concepto = _reporte_mayor()
+    wb = Workbook()
+    neg = Font(bold=True, color="FFFFFF"); fondo = PatternFill("solid", fgColor="0B0A07"); din = '"$" #,##0'
+    def encabezado(ws, cols):
+        ws.append(cols)
+        for c in ws[ws.max_row]:
+            c.font = neg; c.fill = fondo
+    ws = wb.active; ws.title = "Saldos"
+    ws.append([f"{config().nombre} · Caja mayor del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y}"]); ws["A1"].font = Font(bold=True, size=14)
+    ws.append([])
+    encabezado(ws, ["Medio", "Saldo inicial", "Traslados recibidos", "Otras entradas", "Pagos y salidas", "Saldo final"])
+    for f in filas:
+        ws.append([f["medio"].nombre, f["inicial"], f["traslados"], f["otras"], f["salidas"], f["final"]])
+    n_fin = ws.max_row
+    if n_fin >= 4:
+        ws.append(["Total"] + [f"=SUM({col}4:{col}{n_fin})" for col in "BCDEF"])
+        for c in ws[ws.max_row]: c.font = Font(bold=True)
+    ws.append([]); ws.append(["Resumen por concepto"]); ws.cell(ws.max_row, 1).font = Font(bold=True)
+    encabezado(ws, ["Tipo", "Concepto", "Movimientos", "Valor"])
+    for (t, k), (num, val) in por_concepto:
+        ws.append(["Entrada" if t == "entrada" else "Salida", k, num, val])
+    for r in ws.iter_rows(min_row=4):
+        for c in r[1:6]:
+            if isinstance(c.value, (int, float)) or (isinstance(c.value, str) and c.value.startswith("=")):
+                c.number_format = din
+    for col, w in zip("ABCDEF", (26, 16, 18, 16, 16, 16)): ws.column_dimensions[col].width = w
+    w2 = wb.create_sheet("Movimientos")
+    encabezado(w2, ["Fecha", "Comprobante", "Tipo", "Concepto", "Detalle", "Beneficiario", "Medio", "Entrada", "Salida", "Saldo del medio", "Usuario"])
+    for x in lista:
+        m = x["m"]
+        w2.append([m.fecha, m.folio, x["etiqueta"], m.concepto, m.categoria or "", m.beneficiario or "", m.medio.nombre,
+                   m.valor if m.tipo == "entrada" else None, m.valor if m.tipo == "salida" else None, x["saldo"],
+                   m.usuario.nombre if m.usuario else ""])
+    for r in w2.iter_rows(min_row=2):
+        r[0].number_format = "dd/mm/yyyy hh:mm"
+        for c in r[7:10]: c.number_format = din
+    for col, w in zip("ABCDEFGHIJK", (17, 12, 24, 40, 20, 22, 14, 13, 13, 15, 16)): w2.column_dimensions[col].width = w
+    w2.freeze_panes = "A2"
+    buf = BytesIO(); wb.save(buf); buf.seek(0)
+    return send_file(buf, as_attachment=True, download_name=f"caja_mayor_{desde:%Y%m%d}_{hasta:%Y%m%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @app.route("/caja-mayor/mov", methods=["POST"])
 @requiere("admin")
 def caja_mayor_mov():
