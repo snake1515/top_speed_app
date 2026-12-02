@@ -20,7 +20,14 @@
   <div class="kpi hl"><div class="lbl">Saldo al {{ hasta|f }}</div><div class="val">{{ tot.final|pesos }}</div><div class="sub">inicial {{ tot.inicial|pesos }}</div></div>
   <div class="kpi"><div class="lbl">Traslados recibidos</div><div class="val pos">{{ tot.traslados|pesos }}</div>{% if tot.otras %}<div class="sub">+ otras entradas {{ tot.otras|pesos }}</div>{% endif %}</div>
   <div class="kpi"><div class="lbl">Pagos y salidas</div><div class="val neg">{{ tot.salidas|pesos }}</div></div>
+  <div class="kpi"><div class="lbl">💵 Efectivo · 🏦 Bancos</div><div class="val" style="font-size:1.1rem">{{ efect.final|pesos }} · {{ bancos.final|pesos }}</div></div>
 </div>
+{% if por_pasar %}
+<div class="card" style="border-left:5px solid #ffc400">
+  <b>Todavía en la caja del día ({{ por_pasar|sum(attribute='sugerido')|pesos }})</b> — no está en este reporte; pasa sola a la caja mayor al cerrar la caja:
+  {% for x in por_pasar %}{{ x.medio.nombre }} {{ x.sugerido|pesos }}{{ ' · ' if not loop.last }}{% endfor %}
+</div>
+{% endif %}
 <div class="card">
   <h2 style="margin-bottom:8px">Saldos por medio</h2>
   <div class="table-wrap"><table>
@@ -28,7 +35,10 @@
     <tbody>{% for f in filas %}<tr><td><b>{{ f.medio.nombre }}</b></td><td class="num">{{ f.inicial|pesos }}</td><td class="num">{{ f.traslados|pesos }}</td>
       <td class="num">{{ f.otras|pesos }}</td><td class="num">{{ f.salidas|pesos }}</td><td class="num"><b>{{ f.final|pesos }}</b></td></tr>
     {% else %}<tr><td colspan="6" class="empty">Sin movimientos.</td></tr>{% endfor %}
-    {% if filas|length > 1 %}<tr><td><b>Total</b></td><td class="num"><b>{{ tot.inicial|pesos }}</b></td><td class="num"><b>{{ tot.traslados|pesos }}</b></td><td class="num"><b>{{ tot.otras|pesos }}</b></td><td class="num"><b>{{ tot.salidas|pesos }}</b></td><td class="num"><b>{{ tot.final|pesos }}</b></td></tr>{% endif %}</tbody>
+    {% if filas|length > 1 %}
+    <tr style="background:#f6f4ee"><td>💵 Subtotal efectivo</td><td class="num">{{ efect.inicial|pesos }}</td><td class="num">{{ efect.traslados|pesos }}</td><td class="num">{{ efect.otras|pesos }}</td><td class="num">{{ efect.salidas|pesos }}</td><td class="num"><b>{{ efect.final|pesos }}</b></td></tr>
+    <tr style="background:#f6f4ee"><td>🏦 Subtotal bancos</td><td class="num">{{ bancos.inicial|pesos }}</td><td class="num">{{ bancos.traslados|pesos }}</td><td class="num">{{ bancos.otras|pesos }}</td><td class="num">{{ bancos.salidas|pesos }}</td><td class="num"><b>{{ bancos.final|pesos }}</b></td></tr>
+    <tr><td><b>Total</b></td><td class="num"><b>{{ tot.inicial|pesos }}</b></td><td class="num"><b>{{ tot.traslados|pesos }}</b></td><td class="num"><b>{{ tot.otras|pesos }}</b></td><td class="num"><b>{{ tot.salidas|pesos }}</b></td><td class="num"><b>{{ tot.final|pesos }}</b></td></tr>{% endif %}</tbody>
   </table></div>
 </div>
 {% if por_concepto %}

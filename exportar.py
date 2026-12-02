@@ -842,7 +842,7 @@ def caja_mayor_pdf(desde, hasta, filtros, filas, tot, por_concepto, lista, cfg, 
            Paragraph("Pagos y salidas", st["k"]), Paragraph(f"Saldo al {hasta:%d/%m/%Y}", st["k"])],
           [Paragraph(p(tot["inicial"]), st["kv"]), Paragraph(f"<font color='#178A4C'>{p(tot['traslados'])}</font>", st["kv"]),
            Paragraph(p(tot["otras"]), st["kv"]), Paragraph(f"<font color='#E8243C'>{p(tot['salidas'])}</font>", st["kv"]),
-           Paragraph(p(tot["final"]), st["kv"])]]
+           Paragraph(p(tot["final"]) + (f"<br/><font size='7.5' color='#6E6A60'>efectivo {p(tot.get('efectivo'))} · bancos {p(tot.get('bancos'))}</font>" if "bancos" in tot else ""), st["kv"])]]
     k = Table(kp, colWidths=[doc.width / 5] * 5)
     k.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .5, colors.HexColor("#DDD8CC")), ("INNERGRID", (0, 0), (-1, -1), .5, colors.HexColor("#DDD8CC")),
                            ("BACKGROUND", (4, 0), (4, 1), colors.HexColor("#FFF3C4")), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
@@ -868,6 +868,10 @@ def caja_mayor_pdf(desde, hasta, filtros, filas, tot, por_concepto, lista, cfg, 
         ft.append([f["medio"].nombre, p(f["inicial"]), p(f["traslados"]), p(f["otras"]), p(f["salidas"]), p(f["final"])])
     if len(ft) == 1:
         ft.append(["Sin movimientos", "", "", "", "", ""])
+    if len(filas) > 1:
+        for etq, cond in (("Subtotal efectivo", True), ("Subtotal bancos", False)):
+            sub = [f for f in filas if f["medio"].es_efectivo == cond]
+            ft.append([etq] + [p(sum(f[k] for f in sub)) for k in ("inicial", "traslados", "otras", "salidas", "final")])
     ft.append(["TOTAL", p(tot["inicial"]), p(tot["traslados"]), p(tot["otras"]), p(tot["salidas"]), p(tot["final"])])
     t = tabla(ft, [6 * cm] + [(doc.width - 6 * cm) / 5] * 5, 1, total=True)
     t.setStyle(TableStyle([("FONT", (-1, 1), (-1, -1), "Helvetica-Bold", 8.5)]))

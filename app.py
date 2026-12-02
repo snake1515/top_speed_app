@@ -1379,7 +1379,11 @@ def caja_mayor():
     from models import MOTIVOS_AJUSTE_CAJA, CATEGORIAS_GASTO
     compras_pend = [c for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
                     .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
+    t_ab = turno_abierto()
+    por_pasar = [x for x in services.sugerido_traslado(t_ab, config().caja_base_meta or 0) if x["sugerido"] > 0] if t_ab else []
     return render_template("caja_mayor.html", filas=filas, total=sum(x["saldo"] for x in filas), movs=movs,
+                           total_efectivo=sum(x["saldo"] for x in filas if x["medio"].es_efectivo),
+                           total_bancos=sum(x["saldo"] for x in filas if not x["medio"].es_efectivo), por_pasar=por_pasar,
                            medios=medios, categorias=CATEGORIAS_CAJA_MAYOR, t=turno_abierto(), compras_pend=compras_pend,
                            cats_gasto=CATEGORIAS_GASTO, motivos_ajuste=MOTIVOS_AJUSTE_CAJA, hoy=ahora().date())
 
@@ -1440,7 +1444,11 @@ def _reporte_mayor():
 def caja_mayor_reporte():
     desde, hasta, medio_id, tipo, filas, lista, por_concepto = _reporte_mayor()
     tot = {k: sum(f[k] for f in filas) for k in ("inicial", "traslados", "otras", "salidas", "final")}
-    return render_template("caja_mayor_reporte.html", desde=desde, hasta=hasta, medio_id=medio_id, tipo=tipo, filas=filas,
+    bancos = {k: sum(f[k] for f in filas if not f["medio"].es_efectivo) for k in tot}
+    efect = {k: sum(f[k] for f in filas if f["medio"].es_efectivo) for k in tot}
+    t_ab = turno_abierto()
+    por_pasar = [x for x in services.sugerido_traslado(t_ab, config().caja_base_meta or 0) if x["sugerido"] > 0] if t_ab else []
+    return render_template("caja_mayor_reporte.html", bancos=bancos, efect=efect, por_pasar=por_pasar, desde=desde, hasta=hasta, medio_id=medio_id, tipo=tipo, filas=filas,
                            lista=lista, por_concepto=por_concepto, tot=tot,
                            medios=MedioPago.query.order_by(MedioPago.orden).all())
 
@@ -1456,6 +1464,8 @@ def caja_mayor_reporte_pdf():
         if m: filtros.append(f"Medio: {m.nombre}")
     if tipo:
         filtros.append({"traslados": "Solo traslados", "salidas": "Solo pagos y salidas", "entradas": "Otras entradas"}.get(tipo, ""))
+    tot["bancos"] = sum(f["final"] for f in filas if not f["medio"].es_efectivo)
+    tot["efectivo"] = sum(f["final"] for f in filas if f["medio"].es_efectivo)
     buf = exportar.caja_mayor_pdf(desde, hasta, " · ".join(filtros), filas, tot, por_concepto, lista, config(),
                                   os.path.join(app.root_path, "static", "logo.webp"), current_user.nombre)
     return send_file(buf, mimetype="application/pdf", download_name=f"Caja_mayor_{desde:%Y%m%d}_{hasta:%Y%m%d}.pdf",

@@ -8,12 +8,18 @@
 </div>
 
 <div class="kpis">
-  <div class="kpi hl"><div class="lbl">Total en caja mayor</div><div class="val">{{ total|pesos }}</div></div>
-  {% for x in filas if x.saldo or x.entradas %}
-  <div class="kpi"><div class="lbl">{{ x.medio.nombre }}</div><div class="val">{{ x.saldo|pesos }}</div><div class="sub">entró {{ x.entradas|pesos }} · salió {{ x.salidas|pesos }}</div></div>
-  {% endfor %}
+  <div class="kpi hl"><div class="lbl">Total en caja mayor</div><div class="val">{{ total|pesos }}</div><div class="sub">efectivo {{ total_efectivo|pesos }} · bancos {{ total_bancos|pesos }}</div></div>
+  <div class="kpi"><div class="lbl">💵 Efectivo</div><div class="val">{{ total_efectivo|pesos }}</div></div>
+  <div class="kpi"><div class="lbl">🏦 Bancos y medios electrónicos</div><div class="val">{{ total_bancos|pesos }}</div>
+    <div class="sub">{% for x in filas if not x.medio.es_efectivo and x.saldo %}{{ x.medio.nombre }} {{ x.saldo|pesos }}{{ ' · ' if not loop.last }}{% else %}Nequi, BOLD, Daviplata…{% endfor %}</div></div>
 </div>
 
+{% if por_pasar %}
+<div class="card" style="border-left:5px solid #ffc400">
+  <b>Todavía en la caja del día ({{ por_pasar|sum(attribute='sugerido')|pesos }})</b> — pasa sola a la caja mayor al cerrar la caja:
+  {% for x in por_pasar %}{{ x.medio.nombre }} {{ x.sugerido|pesos }}{{ ' · ' if not loop.last }}{% endfor %}
+</div>
+{% endif %}
 <div class="grid g-main">
   <div>
     <div class="card">
