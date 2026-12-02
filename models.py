@@ -165,6 +165,7 @@ class Config(db.Model):
     # reporte para socios: enlace secreto de solo consulta, sin usuario ni clave
     socios_token = db.Column(db.String(40))
     caja_base_meta = db.Column(db.Float, nullable=False, default=400000)   # efectivo que se deja en la caja diaria
+    bancos_directo = db.Column(db.Boolean, default=True)    # lo que entra por bancos (BOLD, Nequi…) en ventas y abonos pasa de una vez a la caja mayor
     caja_mayor_auto = db.Column(db.Boolean, default=True)   # al cerrar la caja, lo que pase de la base va solo a la caja mayor
     socios_activo = db.Column(db.Boolean, nullable=False, default=False)
     socios_visitas = db.Column(db.Integer, nullable=False, default=0)

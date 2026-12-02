@@ -71,7 +71,7 @@
     <form class="card" method="post" action="{{ url_for('caja_traslado') }}" id="traslado">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="card-head"><h2>Pasar a caja mayor</h2><a href="{{ url_for('caja_mayor') }}">Ver caja mayor</a></div>
-      {% if cfg.caja_mayor_auto is not false %}<div class="flash ok" style="margin:0 0 8px">⚡ Automático: al <b>cerrar la caja</b>, lo que pase de la base de <b>{{ cfg.caja_base_meta|pesos }}</b> (y lo de Nequi, transferencias y tarjeta) pasa solo a la caja mayor. Aquí puedes pasar plata antes, si lo necesitas.</div>
+      {% if cfg.caja_mayor_auto is not false %}<div class="flash ok" style="margin:0 0 8px">⚡ Automático: al <b>cerrar la caja</b>, lo que pase de la base de <b>{{ cfg.caja_base_meta|pesos }}</b> (y lo de Nequi, transferencias y tarjeta) pasa solo a la caja mayor.{% if cfg.bancos_directo is not false %} Las ventas y abonos por bancos (BOLD, Nequi…) pasan a la caja mayor en el momento.{% endif %} Aquí puedes pasar plata antes, si lo necesitas.</div>
       {% else %}<p class="hint" style="margin-top:0">En efectivo se deja una base de <b>{{ cfg.caja_base_meta|pesos }}</b> en la caja; lo demás, y lo de Nequi y transferencias, pasa a la caja mayor. Puedes cambiar los valores.</p>{% endif %}
       <div class="table-wrap"><table>
         <thead><tr><th>Medio</th><th class="num">En la caja</th><th class="num">Pasar</th></tr></thead>

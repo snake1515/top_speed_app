@@ -191,7 +191,22 @@ def mov_caja(tipo, valor, medio, concepto, origen, ref_id, usuario_id, turno=Non
                 origen=origen, ref_id=ref_id, usuario_id=usuario_id)
     db.session.add(m)
     db.session.flush()
+    if tipo == "ingreso" and not medio.es_efectivo and origen in ("venta", "abono") and config().bancos_directo is not False:
+        directo_a_caja_mayor(m, turno, usuario_id)
     return m
+
+
+def directo_a_caja_mayor(m, turno, usuario_id):
+    """Lo que entra por bancos (BOLD, Nequi, transferencia…) no se queda en el cajón: pasa de una vez a la caja mayor."""
+    from models import MovCajaMayor
+    mc = mov_caja("egreso", m.valor, m.medio, f"Directo a caja mayor · {m.concepto}"[:200], "caja_mayor", None, usuario_id, turno=turno)
+    mm = MovCajaMayor(tipo="entrada", valor=m.valor, medio=m.medio, origen="traslado", categoria="directo", ref_id=m.id,
+                      mov_caja_id=mc.id, turno_id=turno.id, usuario_id=usuario_id,
+                      concepto=f"{m.concepto} (recibido por {m.medio.nombre})"[:200])
+    db.session.add(mm)
+    db.session.flush()
+    mc.ref_id = mm.id
+    return mm
 
 
 def anular_mov_caja(mov_id, usuario_id, concepto):
@@ -202,6 +217,11 @@ def anular_mov_caja(mov_id, usuario_id, concepto):
     m = db.session.get(MovCaja, mov_id)
     if m is None or m.anulado:
         return
+    if m.tipo == "ingreso":   # si ya había pasado directo a la caja mayor, primero se devuelve de allá
+        from models import MovCajaMayor, Usuario
+        mm = MovCajaMayor.query.filter_by(origen="traslado", categoria="directo", ref_id=m.id, anulado=False).first()
+        if mm is not None:
+            anular_caja_mayor(db.session.get(Usuario, usuario_id), mm)
     if m.turno and m.turno.abierto:
         m.anulado = True
         return
@@ -996,7 +1016,10 @@ def anular_venta(venta, usuario, motivo):
 
 
 def sacar_reembolso(venta, valor, medio, usuario, desde="caja"):
-    """Saca el dinero que se le devuelve al cliente: de la caja del día o de la caja mayor."""
+    """Saca el dinero que se le devuelve al cliente: de la caja del día o de la caja mayor.
+    Con «bancos directo», lo que se devuelve por bancos sale de la caja mayor (allá está esa plata)."""
+    if desde != "mayor" and not medio.es_efectivo and config().bancos_directo is not False:
+        desde = "mayor"
     if desde == "mayor":
         from models import MovCajaMayor
         saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
@@ -1073,7 +1096,7 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caj
     db.session.flush()
     if reembolso:
         sacar_reembolso(venta, reembolso, medio, usuario, desde)
-        dev.desde_mayor = desde == "mayor"
+        dev.desde_mayor = desde == "mayor" or (not medio.es_efectivo and config().bancos_directo is not False)
         venta.pagado = (venta.pagado or 0) - reembolso
     if venta.saldo <= 0 and venta.estado == "credito":
         venta.estado = "pagada"
@@ -1097,7 +1120,7 @@ def devolucion_a_dinero(dev, usuario, medio, valor=None, desde="caja"):
     if valor > (venta.pagado or 0):
         raise ErrorNegocio(f"El cliente solo ha pagado {pesos(venta.pagado or 0)}: no se le puede devolver más.")
     sacar_reembolso(venta, valor, medio, usuario, desde)
-    if desde == "mayor":
+    if desde == "mayor" or (not medio.es_efectivo and config().bancos_directo is not False):
         dev.desde_mayor = True
     venta.pagado = (venta.pagado or 0) - valor
     dev.reembolso = (dev.reembolso or 0) + valor

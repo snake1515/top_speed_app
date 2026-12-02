@@ -1422,6 +1422,8 @@ def _reporte_mayor():
     por_concepto = defaultdict(lambda: [0, 0.0])
     for m in del_periodo:
         k = ORIGEN_MAYOR.get((m.tipo, m.origen), m.origen)
+        if m.origen == "traslado" and m.categoria == "directo":
+            k = "Ventas y abonos por bancos (directo)"
         if m.tipo == "salida" and m.origen == "manual" and m.categoria:
             k = m.categoria
         por_concepto[(m.tipo, k)][0] += 1
@@ -1434,7 +1436,8 @@ def _reporte_mayor():
         tipo_m = "traslados" if m.tipo == "entrada" and m.origen == "traslado" else ("salidas" if m.tipo == "salida" else "entradas")
         if tipo and tipo != tipo_m:
             continue
-        lista.append({"m": m, "saldo": corrido[m.medio_id], "etiqueta": ORIGEN_MAYOR.get((m.tipo, m.origen), m.origen)})
+        lista.append({"m": m, "saldo": corrido[m.medio_id],
+                      "etiqueta": "Bancos directo" if m.categoria == "directo" else ORIGEN_MAYOR.get((m.tipo, m.origen), m.origen)})
     filas = sorted(medios.values(), key=lambda d: (not d["medio"].es_efectivo, d["medio"].orden))
     return desde, hasta, medio_id, tipo, filas, lista, sorted(por_concepto.items(), key=lambda kv: (kv[0][0], -kv[1][1]))
 
@@ -1562,6 +1565,7 @@ def caja_mayor_base():
     cfg = config()
     cfg.caja_base_meta = max(round(n(request.form.get("base"))), 0)
     cfg.caja_mayor_auto = bool(request.form.get("auto"))
+    cfg.bancos_directo = bool(request.form.get("directo"))
     db.session.commit()
     flash(f"Base que se deja en la caja diaria: {pesos(cfg.caja_base_meta)}. "
           + ("Al cerrar la caja, lo demás pasa solo a la caja mayor." if cfg.caja_mayor_auto else "El traslado a la caja mayor es manual."), "ok")
