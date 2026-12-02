@@ -998,7 +998,9 @@ def anular_venta(venta, usuario, motivo):
 def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo"):
     """Devolución parcial: cantidades = {venta_item_id: cantidad}.
     modo="saldo": primero se descuenta de lo que debe y el resto se devuelve en dinero.
-    modo="dinero": se le devuelve todo en dinero (hasta lo que pagó) y lo que debía sigue igual."""
+    modo="dinero": se le devuelve todo en dinero (hasta lo que pagó) y lo que debía sigue igual.
+    modo="auto": según lo que devuelve: lo que se llevó a crédito baja la deuda y lo que pagó se le
+    devuelve en dinero."""
     if venta.anulada:
         raise ErrorNegocio("La venta está anulada.")
     if not (motivo or "").strip():
@@ -1017,10 +1019,13 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo"):
         raise ErrorNegocio("Indica cuántas unidades devuelve el cliente.")
     prods = bloquear([it.producto_id for it, _ in lineas])
     valor = iva = costo = 0.0
+    valor_credito = 0.0
     detalle = []
     for it, q in lineas:
         v_l = it.neto_unitario * q
         valor += v_l
+        if it.credito:
+            valor_credito += v_l
         iva += v_l - v_l / (1 + (it.iva_pct or 0) / 100)
         costo += it.costo_unitario * q
         pend = min(q, it.por_surtir or 0)   # primero se cancela lo que aún no se había surtido
@@ -1036,7 +1041,13 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo"):
     venta.iva_devuelto = (venta.iva_devuelto or 0) + round(iva)
     venta.costo_devuelto = (venta.costo_devuelto or 0) + costo
     # primero se descuenta de lo que debe; lo demás se le devuelve en dinero
-    reembolso = valor if modo == "dinero" else max(valor - saldo_antes, 0)
+    if modo == "dinero":
+        reembolso = valor
+    elif modo == "auto":
+        valor_credito = round(valor_credito)
+        reembolso = (valor - valor_credito) + max(valor_credito - saldo_antes, 0)
+    else:
+        reembolso = max(valor - saldo_antes, 0)
     if reembolso > (venta.pagado or 0):
         reembolso = venta.pagado or 0
     dev = Devolucion(venta_id=venta.id, valor=valor, iva=round(iva), costo=costo, reembolso=reembolso,

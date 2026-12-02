@@ -1123,8 +1123,16 @@ def venta_devolucion(vid):
     try:
         if medio is None:
             raise ErrorNegocio("Elige cómo se devuelve el dinero.")
-        d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"),
-                     modo="dinero" if request.form.get("modo") == "dinero" else "saldo")
+        modo = request.form.get("modo") or ""
+        if modo not in ("saldo", "dinero", "auto"):
+            if any(it.credito for it in v.items):
+                modo = "auto"   # se sabe qué se llevó a crédito y qué pagó
+            elif v.saldo > 0.5 and (v.pagado or 0) > 0.5:
+                raise ErrorNegocio("Esta venta tiene una parte pagada y otra a crédito: elige si se le entrega "
+                                   "el dinero o se descuenta de lo que debe.")
+            else:
+                modo = "saldo"
+        d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"), modo=modo)
         db.session.commit()
         msg = f"Devolución registrada por {pesos(d.valor)}."
         if d.reembolso:

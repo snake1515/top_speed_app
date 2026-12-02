@@ -206,9 +206,13 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         {% endfor %}
         <div class="field" style="margin-top:8px"><label>Devolver el dinero en</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select>
           {% if v.saldo > 0 and v.pagado > 0 %}
+          {% set marcados = v.items|selectattr('credito')|list %}
           <div style="margin-top:8px">
-            <label style="display:block"><input type="radio" name="modo" value="saldo" checked> Descontar de lo que debe ({{ v.saldo|pesos }}) — no sale dinero de la caja</label>
-            <label style="display:block"><input type="radio" name="modo" value="dinero"> Entregarle el dinero — lo que debe sigue igual</label>
+            {% if marcados %}
+            <label style="display:block"><input type="radio" name="modo" value="auto" checked> Según lo que devuelve: lo marcado <b>a crédito</b> baja la deuda y lo pagado se le devuelve en dinero</label>
+            {% endif %}
+            <label style="display:block"><input type="radio" name="modo" value="dinero" {{ 'required' if not marcados }}> Lo devuelto estaba pagado: entregarle el dinero (lo que debe sigue igual)</label>
+            <label style="display:block"><input type="radio" name="modo" value="saldo"> Lo devuelto estaba a crédito: descontar de lo que debe ({{ v.saldo|pesos }}), no sale dinero</label>
           </div>
           {% else %}<div class="hint">Si la venta tiene saldo a crédito, primero se descuenta de lo que debe.</div>{% endif %}</div>
         <div class="field"><input class="input" name="motivo" placeholder="Motivo (ej. no le sirvió a la moto)" required></div>
