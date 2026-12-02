@@ -116,7 +116,8 @@
     <p id="ok-saldo" class="muted"></p>
     <div class="actions" style="justify-content:center;margin-top:14px">
       <a class="btn dark" id="ok-ticket">🖨 Imprimir ticket</a>
-      <a class="btn dark" id="ok-guia" target="_blank" style="display:none">📦 Imprimir guía</a>
+      <a class="btn dark" id="ok-guia" target="_blank" style="display:none">📦 Guía tirilla</a>
+      <a class="btn dark" id="ok-guia-h" target="_blank" style="display:none">📄 Guía hoja grande</a>
       <a class="btn sec" id="ok-wa" target="_blank">WhatsApp</a>
       <a class="btn sec" id="ok-detalle">Ver venta</a>
       <button type="button" class="btn sec" onclick="abrirCajon()">🔓 Cajón</button>
@@ -684,6 +685,7 @@ $('c-confirmar').addEventListener('click', async () => {
   $('ok-saldo').textContent = j.saldo > 0 ? 'Quedó a crédito: ' + COP(j.saldo) : '';
   $('ok-ticket').href = j.ticket;
   $('ok-guia').style.display = j.guia ? '' : 'none'; $('ok-guia').href = j.guia || '#';
+  $('ok-guia-h').style.display = j.guia ? '' : 'none'; $('ok-guia-h').href = j.guia ? j.guia + '?formato=hoja' : '#';
   if (autoPrint()) imprimirEnIframe(j.ticket);
   $('ok-detalle').href = j.detalle;
   $('ok-wa').style.display = j.whatsapp ? '' : 'none'; $('ok-wa').href = j.whatsapp || '#';
