@@ -349,7 +349,9 @@ function arMxFila(valor, medio) {
     <input class="input ar-mx-v" inputmode="numeric" style="text-align:right" value="${valor ? Math.round(valor).toLocaleString('es-CO') : ''}" placeholder="Valor">
     <button type="button" class="btn ghost sm">✕</button>`;
   d.querySelector('button').onclick = () => { d.remove(); arMxInfo(); };
-  d.querySelector('.ar-mx-v').oninput = arMxInfo;
+  const v = d.querySelector('.ar-mx-v');
+  v.oninput = () => { v.dataset.manual = '1'; arMxInfo(); };
+  v.onfocus = () => setTimeout(() => v.select(), 0);   // al tocarlo se selecciona: lo que se escribe reemplaza el valor
   $('ar-mx-filas').appendChild(d);
 }
 function arMxPagos() { return [...$('ar-mx-filas').children].map(d => ({ medio_id: Number(d.querySelector('.ar-mx-m').value), valor: num(d.querySelector('.ar-mx-v').value) })).filter(p => p.valor > 0); }
@@ -358,6 +360,15 @@ function arMxInfo() {
   $('ar-mx-info').innerHTML = !total ? 'Escribe primero el costo.' : suma > total ? `<span class="neg">Los pagos superan la compra (${COP(total)}).</span>`
     : suma < total ? `Pagado ${COP(suma)} · <b>${COP(total - suma)} quedan a crédito</b> con el proveedor.` : '✓ La compra queda pagada completa.';
 }
+['ar-costo', 'ar-cant'].forEach(id => $(id).addEventListener('input', () => {
+  if (arPago !== 'mixto') return;
+  const filas = [...$('ar-mx-filas').children];
+  if (filas.length === 1 && !filas[0].querySelector('.ar-mx-v').dataset.manual) {
+    const tot = num($('ar-costo').value) * (num($('ar-cant').value) || 1);
+    filas[0].querySelector('.ar-mx-v').value = tot ? Math.round(tot).toLocaleString('es-CO') : '';
+  }
+  arMxInfo();
+}));
 $('ar-mx-mas').addEventListener('click', () => { arMxFila(0, AR_MEDIOS[$('ar-mx-filas').children.length] || AR_MEDIOS[0]); arMxInfo(); });
 function abrirArrastre(p) {
   arReusar = p || null;
