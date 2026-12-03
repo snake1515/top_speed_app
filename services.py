@@ -747,16 +747,20 @@ def crear_item_arrastre(usuario, d):
     elif costo > 0 and precio < costo and not usuario.puede("admin"):
         errores.append("El precio quedaría por debajo del costo. Solo un administrador puede vender así.")
     if ref:
-        ya = Producto.query.filter(or_(Producto.codigo.ilike(ref), Producto.referencia.ilike(ref))).first()
+        # solo se bloquea si es el mismo repuesto (mismo código) o el mismo nombre con esa referencia;
+        # una referencia repetida en otro repuesto distinto (ej. una marca escrita como referencia) no impide vender
+        ya = Producto.query.filter(or_(Producto.codigo.ilike(ref), Producto.referencia.ilike(ref)),
+                                   Producto.nombre.ilike(nombre)).first()
         if ya:
-            errores.append(f"Ya existe un repuesto con la referencia «{ref}»: {ya.codigo_interno or ya.codigo} · {ya.nombre}. "
-                           "Búscalo en el punto de venta.")
+            errores.append(f"Ya existe ese repuesto con la referencia «{ref}»: {ya.codigo_interno or ya.codigo} · {ya.nombre}. "
+                           "Búscalo en el punto de venta, o deja la referencia en blanco si es otro repuesto.")
     if errores:
         raise ErrorNegocio(errores)
     cat_id = int(d.get("categoria_id") or 0) or None
     if cat_id and not db.session.get(Categoria, cat_id):
         cat_id = None
-    p = Producto(nombre=nombre, codigo=ref or "ARR-TMP-" + secrets.token_hex(4), referencia=ref or None,
+    codigo_libre = ref and not Producto.query.filter(Producto.codigo.ilike(ref)).first()
+    p = Producto(nombre=nombre, codigo=ref if codigo_libre else "ARR-TMP-" + secrets.token_hex(4), referencia=ref or None,
                  marca=(d.get("marca") or "").strip()[:80] or None,
                  compatibilidad=(d.get("compatibilidad") or "").strip()[:400] or None,
                  categoria_id=cat_id, stock=0, costo_promedio=0, ultimo_costo=0,
@@ -771,7 +775,7 @@ def crear_item_arrastre(usuario, d):
     db.session.add(p)
     db.session.flush()
     asignar_codigo_interno(p)
-    if not ref:
+    if not codigo_libre:
         p.codigo = f"ARR-{p.codigo_interno or p.id}"
         if Producto.query.filter(Producto.codigo == p.codigo, Producto.id != p.id).first():
             p.codigo = f"ARR-{p.id}"

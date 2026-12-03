@@ -199,7 +199,9 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h2 style="margin-bottom:10px">Registrar abono</h2>
       {% if not turno %}<p class="flash warn">Abre la caja para recibir abonos.</p>{% endif %}
-      <div class="field"><label>Valor</label><input class="input" name="valor" value="{{ v.saldo|round|int }}" inputmode="numeric" required></div>
+      <div class="field"><label>Valor <small class="muted" style="font-weight:400">— debe {{ v.saldo|pesos }}</small></label>
+        <div style="display:flex;gap:6px"><input class="input" name="valor" id="abono-valor" inputmode="numeric" required placeholder="Ej. 43.000">
+        <button type="button" class="btn ghost sm" onclick="const i=document.getElementById('abono-valor');i.value='{{ v.saldo|round|int }}';i.dispatchEvent(new Event('input'));i.focus()">Todo</button></div></div>
       <div class="field"><label>Medio</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
       <div class="field"><input class="input" name="referencia" placeholder="Nº transferencia (opcional)"></div>
       <button class="btn ok" {{ 'disabled' if not turno }}>Registrar abono</button>
