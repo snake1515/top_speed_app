@@ -142,7 +142,7 @@
       <div class="field"><label>Categoría</label><select class="input" id="ar-cat"><option value="">— Sin categoría —</option>{% for c in categorias %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
     </div>
     <div class="field"><label>Dónde se compra (proveedor)</label><input class="input" id="ar-donde" placeholder="Ej. Distrimotos centro" list="ar-provs"><datalist id="ar-provs">{% for pv in proveedores %}<option value="{{ pv.nombre }}">{% endfor %}</datalist></div>
-    <div class="field"><label>¿Cómo se paga la compra afuera? *</label>
+    <div class="field"><label>¿Cómo se le paga al proveedor? * <small class="muted" style="font-weight:400">(esto es la compra afuera; lo que paga el cliente se elige después, en COBRAR)</small></label>
       <div class="pay-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
         {% for m in medios if not m.wompi %}<button type="button" class="pay-btn" data-arpago="{{ m.id }}" data-arnom="{{ m.nombre }}" data-artipo="{{ m.tipo }}">{{ '💵' if m.tipo == 'efectivo' else '💳' if m.tipo == 'tarjeta' else '📲' }} {{ m.nombre }}</button>
         {% endfor %}<button type="button" class="pay-btn" data-arpago="credito" data-arnom="crédito">🧾 A crédito con el proveedor</button>
@@ -411,7 +411,7 @@ $('ar-guardar').addEventListener('click', async () => {
   let pagosMx = null;
   if (arPago === 'mixto') {
     pagosMx = arMxPagos(); const suma = pagosMx.reduce((a, p) => a + p.valor, 0), total = costo * q;
-    if (!pagosMx.length) errs.push('Escribe los valores del pago mixto.');
+    if (!pagosMx.length) errs.push('En «Mixto» escribe en «Valor» cuánto se le pagó al proveedor. Si no se le pagó nada, toca «🧾 A crédito con el proveedor»; si se le pagó todo, toca el medio (ej. 💵 Efectivo).');
     else if (suma > total + 1) errs.push('Los pagos superan lo que cuesta la compra.');
     else if (suma + 1 < total && !prov) errs.push('Lo que falta queda a crédito: escribe el proveedor.');
   }
