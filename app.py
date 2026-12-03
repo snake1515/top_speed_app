@@ -3410,7 +3410,7 @@ def inversion_aporte():
         a = get_or_404(AporteSocio, int(f["anular"]))
         a.anulado = True
         db.session.commit()
-        flash("Aporte anulado.", "ok")
+        flash(f"Aporte {a.folio} de {a.socio.nombre if a.socio else 'socio'} por {pesos(a.valor)} anulado.", "ok")
         return redirect(url_for("inversion"))
     valor = round(n(f.get("valor")))
     if f.get("socio_id") == "varios" and not f.get("id"):   # aporte conjunto: una parte (y un recibo) por socio
