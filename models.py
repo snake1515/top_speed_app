@@ -1283,6 +1283,28 @@ class Gasto(db.Model):
     periodo = db.Column(db.String(7))   # "2026-11": mes al que corresponde el pago de un gasto fijo
 
 
+class GastoPendiente(db.Model):
+    """Gasto reportado (ej. en el grupo de WhatsApp) que espera aprobación: no mueve plata hasta que se aprueba."""
+    __tablename__ = "ts_gastos_pendientes"
+    id = db.Column(db.Integer, primary_key=True)
+    creado = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
+    fecha_reporte = db.Column(db.DateTime)                 # hora del mensaje
+    reportado_por = db.Column(db.String(80))
+    texto = db.Column(db.String(500))                      # lo que dice el mensaje
+    valor = db.Column(db.Float, default=0)
+    beneficiario = db.Column(db.String(140))               # a quién se le pagó (según el comprobante)
+    medio_txt = db.Column(db.String(60))                   # medio que dice el comprobante (Nequi, efectivo…)
+    referencia = db.Column(db.String(60))                  # número del comprobante
+    origen = db.Column(db.String(20), default="whatsapp")
+    clave = db.Column(db.String(64), unique=True)          # evita meter dos veces el mismo mensaje
+    estado = db.Column(db.String(12), nullable=False, default="pendiente", index=True)   # pendiente | aprobado | rechazado
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    revisado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    revisado_por = db.relationship("Usuario", foreign_keys=[revisado_por_id])
+    revisado_fecha = db.Column(db.DateTime)
+    resultado = db.Column(db.String(300))                  # qué se registró al aprobar, o el motivo del rechazo
+
+
 class GastoFijo(db.Model):
     """Gasto que se repite cada mes (publicidad en Facebook, arriendo, internet…)."""
     __tablename__ = "ts_gastos_fijos"

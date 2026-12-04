@@ -292,7 +292,7 @@ AVISOS_CAMBIOS = {
     "inversion_registro": "Inversión inicial", "inversion_anular": "Inversión inicial",
     "inversion_soporte_quitar": "Inversión inicial", "inversion_aporte": "Inversión inicial",
     "inversion_socio": "Inversión inicial", "inversion_apertura": "Inversión inicial",
-    "gastos": "Gastos", "gastos_fijos_guardar": "Gastos", "gasto_fijo_pagar": "Gastos", "gasto_anular": "Gastos",
+    "gastos": "Gastos", "gasto_pendiente_aprobar": "Gastos", "gasto_pendiente_rechazar": "Gastos", "gastos_fijos_guardar": "Gastos", "gasto_fijo_pagar": "Gastos", "gasto_anular": "Gastos",
     "empleado_form": "Nómina", "nomina_nueva": "Nómina", "nomina_anular": "Nómina",
     "venta_devolucion": "Ventas", "venta_abono": "Cartera", "pedido_cancelar": "Pedidos",
     "compra_pago_medio": "Compras",
@@ -354,6 +354,9 @@ def contexto():
             extra["RECORDATORIOS_PEND"] = crm.recordatorios_vencidos().count()
         extra["IMPRIMIR_AUTO"] = session.pop("imprimir", None)
         extra["CAJON_AUTO"] = session.pop("abrir_cajon", None)
+        if current_user.puede("admin"):
+            from models import GastoPendiente
+            extra["GASTOS_PEND"] = GastoPendiente.query.filter_by(estado="pendiente").count()
         if cfg.fe_activa and current_user.puede("cajero"):
             extra["FE_PEND"] = facturacion.pendientes(cfg).count()
     return extra
@@ -3222,6 +3225,110 @@ def gastos():
                            gastos=lista, categorias=CATEGORIAS_GASTO, medios=medios, desde=desde,
                            hasta=hasta, total=sum(g.valor for g in lista if not g.anulado), turno=turno_abierto(),
                            hoy=ahora().date())
+
+
+# ------------------------------------------------------------- gastos reportados por WhatsApp (pendientes de aprobar)
+def _parse_valor(txt):
+    """«$ 64.200,00» → 64200 ; «15mil» → 15000 ; «120.000» → 120000"""
+    t = (txt or "").lower().replace("$", "").replace(" ", "")
+    m = re.search(r"(\d+(?:[.,]\d{3})*(?:,\d{1,2})?)(mil|k)?", t)
+    if not m:
+        return 0
+    num = m.group(1)
+    if re.search(r",\d{1,2}$", num):
+        num = num.rsplit(",", 1)[0]
+    num = num.replace(".", "").replace(",", "")
+    v = float(num or 0)
+    return v * 1000 if m.group(2) else v
+
+
+@app.route("/gastos/pendientes", methods=["GET", "POST"])
+@requiere("admin")
+def gastos_pendientes():
+    from models import GastoPendiente
+    if request.method == "POST":
+        f = request.form
+        nuevos = repetidos = 0
+        try:
+            filas = []
+            if (f.get("pegado") or "").strip():   # varias líneas pegadas: «15.000 almuerzo»
+                for linea in f["pegado"].splitlines():
+                    if linea.strip():
+                        filas.append({"texto": linea.strip(), "valor": _parse_valor(linea), "origen": "pegado"})
+            else:
+                fr = None
+                if f.get("fecha_reporte"):
+                    try:
+                        fr = datetime.strptime(f["fecha_reporte"][:16], "%Y-%m-%dT%H:%M")
+                    except ValueError:
+                        fr = None
+                filas.append({"texto": f.get("texto"), "valor": _parse_valor(f.get("valor")), "reportado_por": f.get("reportado_por"),
+                              "beneficiario": f.get("beneficiario"), "medio_txt": f.get("medio_txt"), "referencia": f.get("referencia"),
+                              "fecha_reporte": fr, "origen": f.get("origen") or "whatsapp"})
+            for d in filas:
+                _, estado = services.nuevo_gasto_pendiente(current_user, d)
+                nuevos += estado == "nuevo"
+                repetidos += estado == "repetido"
+            db.session.commit()
+            flash(f"{nuevos} gasto(s) quedaron pendientes por aprobar." + (f" {repetidos} ya estaban y no se repitieron." if repetidos else ""), "ok")
+        except ErrorNegocio as e:
+            db.session.rollback()
+            errores_flash(e)
+        return redirect(url_for("gastos_pendientes"))
+    pendientes = GastoPendiente.query.filter_by(estado="pendiente").order_by(GastoPendiente.fecha_reporte, GastoPendiente.id).all()
+    revisados = GastoPendiente.query.filter(GastoPendiente.estado != "pendiente").order_by(GastoPendiente.revisado_fecha.desc()).limit(30).all()
+    compras = [c for c in Compra.query.filter_by(anulada=False).order_by(Compra.fecha.desc()).limit(300).all() if c.saldo > 0.5]
+    def sugerir(gp):   # compra del proveedor que se parece al beneficiario del comprobante
+        txt = normalizar(f"{gp.beneficiario or ''} {gp.texto or ''}")
+        for c in compras:
+            if c.proveedor and any(len(w) > 3 and w in txt for w in normalizar(c.proveedor.nombre).split()):
+                return c.id
+        return None
+    medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
+    def medio_sug(gp):
+        t = normalizar(gp.medio_txt or gp.texto or "")
+        for m in medios:
+            if normalizar(m.nombre).split()[0] in t:
+                return m.id
+        return None
+    return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
+                           sug_compra={g.id: sugerir(g) for g in pendientes}, sug_medio={g.id: medio_sug(g) for g in pendientes},
+                           categorias=CATEGORIAS_GASTO, medios=medios, turno=turno_abierto(),
+                           saldos_mayor=services.saldos_caja_mayor())
+
+
+@app.route("/gastos/pendientes/<int:gid>/aprobar", methods=["POST"])
+@requiere("admin")
+def gasto_pendiente_aprobar(gid):
+    from models import GastoPendiente
+    gp = get_or_404(GastoPendiente, gid)
+    f = request.form
+    try:
+        compra = db.session.get(Compra, int(f.get("compra_id") or 0)) if f.get("clase") == "proveedor" else None
+        res = services.aprobar_gasto_pendiente(gp, current_user, f.get("clase"), n(f.get("valor")),
+                                               db.session.get(MedioPago, int(f.get("medio_id") or 0)), f.get("fuente"),
+                                               categoria=f.get("categoria"), descripcion=f.get("descripcion"), compra=compra)
+        db.session.commit()
+        flash(f"Aprobado: {res}.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("gastos_pendientes"))
+
+
+@app.route("/gastos/pendientes/<int:gid>/rechazar", methods=["POST"])
+@requiere("admin")
+def gasto_pendiente_rechazar(gid):
+    from models import GastoPendiente
+    gp = get_or_404(GastoPendiente, gid)
+    try:
+        services.rechazar_gasto_pendiente(gp, current_user, request.form.get("motivo"))
+        db.session.commit()
+        flash(f"Gasto reportado de {pesos(gp.valor)} rechazado ({gp.resultado}).", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("gastos_pendientes"))
 
 
 # ------------------------------------------------------------- gastos fijos (se repiten cada mes)

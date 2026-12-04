@@ -2031,3 +2031,91 @@ def descuento_venta(venta, usuario, valor, motivo):
     if venta.saldo <= 0.5:
         venta.estado = "pagada"
     return valor
+
+
+# ============================================================ gastos reportados por WhatsApp (pendientes de aprobar)
+def nuevo_gasto_pendiente(usuario, d):
+    """Registra un gasto reportado; no mueve plata. Si ya existe (mismo mensaje o mismo comprobante), lo ignora."""
+    import hashlib
+    from models import GastoPendiente
+    texto = (d.get("texto") or "").strip()[:500]
+    valor = round(float(d.get("valor") or 0))
+    ref = (d.get("referencia") or "").strip()[:60] or None
+    fecha = d.get("fecha_reporte")
+    if valor <= 0 and not texto:
+        raise ErrorNegocio("Escribe al menos el valor o el texto del gasto.")
+    if ref and GastoPendiente.query.filter_by(referencia=ref).first():
+        return None, "repetido"
+    base = f"{fecha or ''}|{(d.get('reportado_por') or '').strip().lower()}|{texto.lower()}|{valor}|{ref or ''}"
+    clave = hashlib.sha1(base.encode()).hexdigest()
+    if GastoPendiente.query.filter_by(clave=clave).first():
+        return None, "repetido"
+    g = GastoPendiente(fecha_reporte=fecha, reportado_por=(d.get("reportado_por") or "").strip()[:80] or None, texto=texto,
+                       valor=valor, beneficiario=(d.get("beneficiario") or "").strip()[:140] or None,
+                       medio_txt=(d.get("medio_txt") or "").strip()[:60] or None, referencia=ref,
+                       origen=(d.get("origen") or "whatsapp")[:20], clave=clave, creado_por_id=usuario.id)
+    db.session.add(g)
+    db.session.flush()
+    return g, "nuevo"
+
+
+def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=None, descripcion="", compra=None):
+    """Convierte el pendiente en un gasto real o en un pago a una compra de proveedor.
+    fuente: «caja» (caja del día), «mayor» (caja mayor) o «ninguna» (lo pagó alguien de su bolsillo / ya salió por fuera)."""
+    from models import CATEGORIAS_GASTO
+    if gp.estado != "pendiente":
+        raise ErrorNegocio("Ese gasto ya fue revisado.")
+    valor = round(valor or 0)
+    descripcion = (descripcion or "").strip()
+    errores = []
+    if valor <= 0:
+        errores.append("Escribe el valor.")
+    if medio is None:
+        errores.append("Elige el medio con que se pagó.")
+    if fuente not in ("caja", "mayor", "ninguna"):
+        errores.append("Elige de dónde salió la plata.")
+    if clase == "gasto":
+        if categoria not in CATEGORIAS_GASTO:
+            errores.append("Elige la categoría del gasto.")
+        if len(descripcion) < 3:
+            errores.append("Escribe la descripción del gasto.")
+    elif clase == "proveedor":
+        if compra is None:
+            errores.append("Elige la compra del proveedor a la que corresponde el pago.")
+    else:
+        errores.append("Elige si es un gasto o un pago a proveedor.")
+    if errores:
+        raise ErrorNegocio(errores)
+    donde = {"caja": "de la caja del día", "mayor": "de la caja mayor", "ninguna": "sin salir de las cajas"}[fuente]
+    if clase == "gasto":
+        if fuente == "mayor":
+            mm = pagar_desde_caja_mayor(usuario, "gasto", valor, medio, categoria=categoria, descripcion=descripcion,
+                                        beneficiario=gp.beneficiario or "")
+            res = f"Gasto «{descripcion}» por {pesos(valor)} en {medio.nombre} {donde} ({mm.folio})"
+        else:
+            g = Gasto(categoria=categoria, descripcion=descripcion[:200], valor=valor, medio=medio, usuario_id=usuario.id,
+                      fecha=gp.fecha_reporte or ahora())
+            db.session.add(g)
+            db.session.flush()
+            if fuente == "caja":
+                g.mov_caja_id = mov_caja("egreso", valor, medio, f"Gasto: {descripcion[:150]}", "gasto", g.id, usuario.id).id
+            res = f"Gasto «{descripcion}» por {pesos(valor)} en {medio.nombre} {donde}"
+    else:
+        if fuente == "mayor":
+            pagar_desde_caja_mayor(usuario, "proveedor", valor, medio, compra=compra, descripcion=descripcion,
+                                   beneficiario=gp.beneficiario or "")
+        else:
+            pagar_compra(compra, usuario, valor, medio, fuente == "caja")
+        prov = compra.proveedor.nombre if compra.proveedor else "proveedor"
+        res = f"Pago a {prov} · compra C-{compra.numero:05d} por {pesos(valor)} en {medio.nombre} {donde}"
+    gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]
+    return res
+
+
+def rechazar_gasto_pendiente(gp, usuario, motivo):
+    if gp.estado != "pendiente":
+        raise ErrorNegocio("Ese gasto ya fue revisado.")
+    if len((motivo or "").strip()) < 3:
+        raise ErrorNegocio("Escribe por qué se rechaza (ej. repetido, no es un gasto).")
+    gp.estado, gp.revisado_por_id, gp.revisado_fecha = "rechazado", usuario.id, ahora()
+    gp.resultado = f"Rechazado: {motivo.strip()}"[:300]

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Gastos{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Gastos del negocio</h1><p>Arriendo, servicios, publicidad, domicilios… Se restan en la ganancia neta.</p></div></div>
+<div class="page-head"><div><h1>Gastos del negocio</h1><p>Arriendo, servicios, publicidad, domicilios… Se restan en la ganancia neta.</p></div>
+  <div class="actions"><a class="btn {{ 'dark' if GASTOS_PEND else 'sec' }}" href="{{ url_for('gastos_pendientes') }}">⏳ Por aprobar{% if GASTOS_PEND %} ({{ GASTOS_PEND }}){% endif %}</a></div></div>
 <div class="grid g-main">
   <div>
     <div class="card" id="fijos">

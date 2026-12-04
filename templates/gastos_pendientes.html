@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Gastos por aprobar{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Gastos por aprobar</h1><p>Lo que reportan en el grupo de WhatsApp. No mueve plata hasta que se aprueba.</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('gastos') }}">← Gastos</a></div></div>
+
+{% for g in pendientes %}
+<div class="card" id="gp-{{ g.id }}" style="border-left:5px solid #ffc400">
+  <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div><b style="font-size:1.25rem">{{ g.valor|pesos }}</b>{% if g.beneficiario %} → {{ g.beneficiario }}{% endif %}
+      <div class="muted">{{ g.reportado_por or 'Sin nombre' }} · {{ (g.fecha_reporte or g.creado)|fh }}{% if g.medio_txt %} · {{ g.medio_txt }}{% endif %}{% if g.referencia %} · ref. {{ g.referencia }}{% endif %}</div>
+      {% if g.texto %}<p style="margin:6px 0 0">💬 «{{ g.texto }}»</p>{% endif %}</div>
+  </div>
+  <form method="post" action="{{ url_for('gasto_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Aprobar este gasto? Desde ahí sí descuenta de la caja elegida.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row c4">
+      <div class="field"><label>Es</label><select class="input" name="clase" onchange="this.form.querySelectorAll('[data-c]').forEach(e=>e.style.display=e.dataset.c===this.value?'':'none')">
+        <option value="gasto" {{ 'selected' if not sug_compra[g.id] }}>Gasto del negocio</option>
+        <option value="proveedor" {{ 'selected' if sug_compra[g.id] }}>Pago a proveedor (compra)</option></select></div>
+      <div class="field"><label>Valor</label><input class="input" name="valor" data-pesos inputmode="numeric" value="{{ g.valor|round|int }}" required></div>
+      <div class="field"><label>Medio</label><select class="input" name="medio_id" required><option value="">—</option>
+        {% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if sug_medio[g.id] == m.id }}>{{ m.nombre }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Sale de</label><select class="input" name="fuente" required>
+        <option value="mayor">Caja mayor</option><option value="caja" {{ 'disabled' if not turno }}>Caja del día{{ ' (cerrada)' if not turno }}</option>
+        <option value="ninguna">Ninguna (lo pagó alguien de su bolsillo)</option></select></div>
+    </div>
+    <div class="form-row" data-c="gasto" style="{{ 'display:none' if sug_compra[g.id] }}">
+      <div class="field"><label>Categoría</label><select class="input" name="categoria"><option value="">—</option>{% for c in categorias %}<option>{{ c }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Descripción</label><input class="input" name="descripcion" value="{{ (g.texto or '')[:200] }}"></div>
+    </div>
+    <div class="field" data-c="proveedor" style="{{ '' if sug_compra[g.id] else 'display:none' }}"><label>Compra que se paga</label>
+      <select class="input" name="compra_id"><option value="">— Elige la compra —</option>
+        {% for c in compras %}<option value="{{ c.id }}" {{ 'selected' if sug_compra[g.id] == c.id }}>C-{{ '%05d'|format(c.numero) }} · {{ c.proveedor.nombre if c.proveedor else 'Proveedor' }} · {{ c.fecha|f }} · debe {{ c.saldo|pesos }}</option>{% endfor %}</select></div>
+    <div class="actions"><button class="btn ok">✓ Aprobar</button></div>
+  </form>
+  <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Rechazar</summary>
+    <form method="post" action="{{ url_for('gasto_pendiente_rechazar', gid=g.id) }}" style="display:flex;gap:6px;margin-top:6px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input class="input" name="motivo" required placeholder="Motivo (repetido, no es gasto…)"><button class="btn ghost sm">Rechazar</button></form></details>
+</div>
+{% else %}
+<div class="card"><p class="empty">✅ No hay gastos pendientes por aprobar.</p></div>
+{% endfor %}
+
+<details class="card">
+  <summary>➕ Agregar gastos reportados a mano</summary>
+  <form method="post" style="margin-top:10px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label>Pega aquí los gastos, uno por línea (ej. «15.000 almuerzo»)</label><textarea class="input" name="pegado" rows="4"></textarea></div>
+    <button class="btn sec">Agregar como pendientes</button>
+  </form>
+  <hr>
+  <form method="post" id="f-uno">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="origen" value="whatsapp">
+    <div class="form-row c4">
+      <div class="field"><label>Valor</label><input class="input" name="valor" id="gp-valor" inputmode="numeric"></div>
+      <div class="field"><label>Reportado por</label><input class="input" name="reportado_por" id="gp-por"></div>
+      <div class="field"><label>Fecha y hora del mensaje</label><input class="input" type="datetime-local" name="fecha_reporte" id="gp-fecha"></div>
+      <div class="field"><label>Medio</label><input class="input" name="medio_txt" id="gp-medio" placeholder="Nequi, efectivo…"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Pagado a</label><input class="input" name="beneficiario" id="gp-benef"></div>
+      <div class="field"><label>Nº comprobante</label><input class="input" name="referencia" id="gp-ref"></div>
+    </div>
+    <div class="field"><label>Mensaje</label><input class="input" name="texto" id="gp-texto"></div>
+    <button class="btn sec" id="gp-guardar">Agregar como pendiente</button>
+  </form>
+</details>
+
+{% if revisados %}
+<div class="card"><h2 style="margin-bottom:8px">Revisados recientemente</h2>
+  <div class="table-wrap"><table><thead><tr><th>Reporte</th><th>Mensaje</th><th class="num">Valor</th><th>Resultado</th><th>Revisó</th></tr></thead><tbody>
+  {% for g in revisados %}<tr><td>{{ (g.fecha_reporte or g.creado)|fh }}<br><small class="muted">{{ g.reportado_por or '' }}</small></td><td>{{ g.texto or '' }}</td>
+    <td class="num">{{ g.valor|pesos }}</td><td><span class="badge {{ 'ok' if g.estado == 'aprobado' else 'warn' }}">{{ g.estado }}</span> {{ g.resultado or '' }}</td>
+    <td>{{ g.revisado_por.nombre if g.revisado_por else '' }}<br><small class="muted">{{ g.revisado_fecha|fh if g.revisado_fecha else '' }}</small></td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endif %}
+{% endblock %}
