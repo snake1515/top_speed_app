@@ -23,6 +23,15 @@
         <div class="hint" style="margin-bottom:8px">Si el nuevo total es mayor a lo pagado, la diferencia queda por pagar al proveedor; si es menor, queda a favor.</div>
         {% else %}
         <fieldset><legend>Pago</legend>
+          <div class="field"><label>¿Quién le pagó al proveedor?</label><select class="input" name="socio_pago" id="cp-socio">
+            <option value="">El negocio (registra abajo cómo se pagó)</option>
+            {% for s in socios %}<option value="{{ s.id }}">Un socio de su bolsillo: {{ s.nombre }}</option>{% endfor %}</select></div>
+          <div id="cp-socio-box" style="display:none">
+            <div class="field"><label>¿Cómo le pagó el socio al proveedor?</label><input class="input" name="socio_medio" value="Transferencia" list="cp-socio-medios">
+              <datalist id="cp-socio-medios"><option>Transferencia</option><option>Efectivo</option><option>Nequi</option><option>Tarjeta</option></datalist></div>
+            <p class="note" style="margin:0 0 8px">🤝 El proveedor queda <b>pagado</b>. El total de la factura queda como <b>deuda del negocio con el socio</b> (sale en Cuentas por pagar → Socios) y no toca la caja hasta que se le devuelva.</p>
+          </div>
+          <div id="cp-negocio">
           <div class="sum-row"><span>Total factura</span><b id="cp-total">$ 0</b></div>
           <div class="sum-row" id="cp-fila-cred" style="display:none"><span>A crédito <small class="muted">(líneas marcadas)</small></span><b id="cp-cred">$ 0</b></div>
           <div class="sum-row"><span>De contado</span><b id="cp-contado">$ 0</b></div>
@@ -31,7 +40,8 @@
           <button type="button" class="btn ghost sm" id="cp-todo-cred">Todo a crédito</button>
           <div id="cp-dif" class="hint" style="margin-top:6px"></div>
           <div id="m-credito" style="display:none;margin-top:10px"><div class="field"><label>Plazo para pagar lo de crédito (días)</label><input class="input" name="plazo" value="30" inputmode="numeric"></div></div>
-          <div class="hint">{% if turno %}«Sale de caja»: márcalo si pagas con plata del cajón o de las cuentas que cuadras en caja.{% else %}La caja está cerrada: los pagos quedan registrados sin afectar la caja.{% endif %} Para dejar parte a crédito, marca la casilla <b>Crédito</b> en esas líneas.</div>
+          </div>
+          <div class="hint" id="cp-hint-negocio">{% if turno %}«Sale de caja»: márcalo si pagas con plata del cajón o de las cuentas que cuadras en caja.{% else %}La caja está cerrada: los pagos quedan registrados sin afectar la caja.{% endif %} Para dejar parte a crédito, marca la casilla <b>Crédito</b> en esas líneas.</div>
         </fieldset>
         {% endif %}
         <div class="field"><input class="input" name="nota" placeholder="Nota (opcional)" value="{{ c.nota or '' if c else '' }}"></div>
@@ -85,6 +95,12 @@
   };
   document.getElementById('cp-todo-cred').onclick = () => { document.querySelectorAll('.pk-cred').forEach(cb => cb.checked = true); window.pkTotal && pkTotal(); };
   if (window.pkTotal) pkTotal(); else document.addEventListener('DOMContentLoaded', () => window.pkTotal && pkTotal());
+  const soc = document.getElementById('cp-socio');
+  soc.onchange = () => { const s = !!soc.value;
+    document.getElementById('cp-socio-box').style.display = s ? '' : 'none';
+    document.getElementById('cp-negocio').style.display = s ? 'none' : '';
+    document.getElementById('cp-hint-negocio').style.display = s ? 'none' : '';
+    cont.querySelectorAll('input,select').forEach(x => x.disabled = s); };
 })();
 {% endif %}
   function modo() { if (!document.querySelector('[name=modo]')) return; const c = document.querySelector('[name=modo]:checked').value === 'credito';

@@ -32,7 +32,7 @@
     </div>
     <div class="field" data-c="proveedor" style="{{ '' if sug_compra[g.id] else 'display:none' }}"><label>Compra que se paga</label>
       <select class="input" name="compra_id"><option value="">— Elige la compra —</option>
-        {% for c in compras %}<option value="{{ c.id }}" {{ 'selected' if sug_compra[g.id] == c.id }}>C-{{ '%05d'|format(c.numero) }} · {{ c.proveedor.nombre if c.proveedor else 'Proveedor' }} · {{ c.fecha|f }} · debe {{ c.saldo|pesos }}</option>{% endfor %}</select></div>
+        {% for c in compras %}<option value="{{ c.id }}" {{ 'selected' if sug_compra[g.id] == c.id }}>C-{{ '%05d'|format(c.numero) }} · {{ c.proveedor.nombre if c.proveedor else 'Proveedor' }} · {{ c.fecha|f }} · {{ ('se le debe a ' ~ c.socio.nombre) if c.socio else 'debe' }} {{ c.saldo|pesos }}</option>{% endfor %}</select></div>
     <div data-c="inversion" style="display:none">
       <div class="form-row c3">
         <div class="field"><label>Categoría (inversión)</label><select class="input" name="categoria_inv"><option value="">—</option>{% for c in categorias_inv %}<option>{{ c }}</option>{% endfor %}</select></div>

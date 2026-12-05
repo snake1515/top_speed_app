@@ -731,6 +731,17 @@ class Compra(db.Model):
     items = db.relationship("CompraItem", backref="compra", cascade="all, delete-orphan")
     pagos = db.relationship("PagoCompra", backref="compra", cascade="all, delete-orphan",
                             order_by="PagoCompra.fecha")
+    # compra de contado que pagó un socio de su bolsillo: el proveedor quedó pagado y el saldo se le debe al socio
+    socio_id = db.Column(db.Integer, db.ForeignKey("ts_socios.id"), index=True)
+    socio = db.relationship("Socio")
+    socio_medio = db.Column(db.String(60))   # cómo le pagó el socio al proveedor (ej. Transferencia)
+
+    @property
+    def acreedor(self):
+        """A quién se le debe el saldo: al socio que la pagó o al proveedor."""
+        if self.socio:
+            return f"{self.socio.nombre} (socio)"
+        return self.proveedor.nombre if self.proveedor else "proveedor"
 
     @property
     def saldo(self):
@@ -817,6 +828,7 @@ class PagoCompra(db.Model):
     soporte = db.deferred(db.Column(db.LargeBinary))
     soporte_mime = db.Column(db.String(60))
     soporte_nombre = db.Column(db.String(160))
+    concepto = db.Column(db.String(120))   # pagos sin plata: ej. «El socio la dejó como aporte (Inversión inicial)»
 
 
 class CargaMasiva(db.Model):

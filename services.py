@@ -1351,13 +1351,41 @@ def pagar_compra(c, usuario, valor, medio, desde_caja):
     mov = None
     if desde_caja:
         prov = c.proveedor.nombre if c.proveedor else "proveedor"
-        mov = mov_caja("egreso", valor, medio, f"Pago compra C-{c.numero:05d} · {prov}", "compra", c.id, usuario.id)
+        quien = f" · a {c.socio.nombre} (socio, la había pagado él)" if c.socio else ""
+        mov = mov_caja("egreso", valor, medio, f"Pago compra C-{c.numero:05d} · {prov}{quien}"[:200], "compra", c.id, usuario.id)
     c.pagos.append(PagoCompra(valor=valor, medio=medio, desde_caja=bool(mov), mov_caja_id=mov.id if mov else None,
                               usuario_id=usuario.id))
     c.pagado = (c.pagado or 0) + valor
     if mov:
         mov.proveedor_id = c.proveedor_id
     return mov
+
+
+def compra_pagada_por_socio(c, socio, medio_txt):
+    """La compra se pagó de contado al proveedor, pero con plata de un socio: el saldo queda como deuda con él."""
+    if socio is None:
+        raise ErrorNegocio("Elige el socio que pagó la compra.")
+    c.socio_id, c.socio_medio, c.vence = socio.id, (medio_txt or "").strip()[:60] or None, None
+
+
+def compra_socio_a_aporte(c, usuario):
+    """El socio decide no cobrar lo que se le debe de esta compra: el saldo pasa a Inversión inicial como lo que él puso."""
+    from models import Inversion
+    if c.anulada or not c.socio:
+        raise ErrorNegocio("Esta compra no es una deuda con un socio.")
+    valor = round(c.saldo)
+    if valor <= 0:
+        raise ErrorNegocio("A esta compra ya no le queda saldo con el socio.")
+    prov = c.proveedor.nombre if c.proveedor else "proveedor"
+    inv = Inversion(fecha=c.fecha.date(), concepto=f"Compra C-{c.numero:05d} · {prov}"[:200], categoria="Mercancía inicial",
+                    tipo="inventario", valor=valor, socio_id=c.socio_id, proveedor=prov[:120], medio=c.socio_medio,
+                    nota=(f"Factura {c.factura} · " if c.factura else "") + f"{c.socio.nombre} la pagó y la dejó como aporte",
+                    usuario_id=usuario.id)
+    db.session.add(inv)
+    c.pagos.append(PagoCompra(valor=valor, medio=None, desde_caja=False, usuario_id=usuario.id,
+                              concepto="El socio la dejó como aporte (Inversión inicial)"))
+    c.pagado = (c.pagado or 0) + valor
+    return inv
 
 
 def cambiar_pago_compra(pg, usuario, medio=None):

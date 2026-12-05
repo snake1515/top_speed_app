@@ -284,6 +284,7 @@ def proteger_post():
 # endpoint → pestaña. Cada POST exitoso (redirige y no dejó errores) deja un mensaje para los demás usuarios
 # en el mismo buzón de las ventas anuladas. No incluye la operación diaria (ventas, caja, tienda, preventa).
 AVISOS_CAMBIOS = {
+    "compra_socio_aporte": "Compras",
     "producto_form": "Repuestos", "producto_foto_borrar": "Repuestos", "productos_imagenes_zip": "Repuestos",
     "categorias": "Categorías",
     "compra_nueva": "Compras", "compra_pago": "Compras", "compra_devolver": "Compras", "compra_anular": "Compras", "compra_editar": "Compras",
@@ -1343,8 +1344,9 @@ def cuentas_por_pagar():
         vencida = bool(c.vence and c.vence < hoy)
         if solo_vencidas and not vencida:
             continue
-        d = por_prov[c.proveedor_id or 0]
-        d["proveedor"] = c.proveedor
+        d = por_prov[("s", c.socio_id) if c.socio_id else (c.proveedor_id or 0)]
+        d["proveedor"] = None if c.socio_id else c.proveedor
+        d["socio"] = c.socio
         d["saldo"] += c.saldo
         d["compras"].append(c)
         if vencida:
@@ -1353,7 +1355,7 @@ def cuentas_por_pagar():
             d["pronto"] += c.saldo
         if c.vence and (d["proximo"] is None or c.vence < d["proximo"]):
             d["proximo"] = c.vence
-    filas = sorted(por_prov.values(), key=lambda d: (-d["vencido"], -d["saldo"]))
+    filas = sorted(por_prov.values(), key=lambda d: (bool(d.get("socio")), -d["vencido"], -d["saldo"]))
     return render_template("cuentas_por_pagar.html", filas=filas, hoy=hoy, solo_vencidas=solo_vencidas,
                            total=sum(d["saldo"] for d in filas), vencido=sum(d["vencido"] for d in filas),
                            pronto=sum(d["pronto"] for d in filas), num_compras=sum(len(d["compras"]) for d in filas))
@@ -2789,9 +2791,15 @@ def compra_nueva():
         creditos = f.getlist("credito_linea")
         for i, it in enumerate(items):
             it["credito"] = i < len(creditos) and creditos[i] == "1"
+        socio_pago = db.session.get(Socio, int(f.get("socio_pago") or 0)) if (f.get("socio_pago") or "").isdigit() else None
+        if socio_pago:   # la pagó un socio: al proveedor no se le debe nada, todo queda por pagarle al socio
+            for it in items:
+                it["credito"] = True
         # Con pagos o con líneas a crédito va por el camino mixto: si todo es crédito, el formulario no manda
         # ningún pago y antes caía en «contado» y pagaba la compra completa en efectivo.
-        if f.getlist("pago_medio") or any(it["credito"] for it in items):
+        if socio_pago:
+            pago = {"pagos": []}
+        elif f.getlist("pago_medio") or any(it["credito"] for it in items):
             vals, cajas = f.getlist("pago_valor"), f.getlist("pago_caja")
             pago = {"pagos": [{"medio": db.session.get(MedioPago, int(mid)) if mid.isdigit() else None,
                                "valor": n(vals[i] if i < len(vals) else 0),
@@ -2804,12 +2812,16 @@ def compra_nueva():
                                  fecha_form(f.get("fecha")), pago,
                                  int(n(f.get("plazo"), 30)), actualizar_precios=bool(f.get("actualizar_precios")))
             cambios = list(c.precios_cambiados)
+            if socio_pago:
+                services.compra_pagada_por_socio(c, socio_pago, f.get("socio_medio"))
             db.session.commit()
             g.aviso_texto = (f"Proveedor: {c.proveedor.nombre if c.proveedor else '—'} · factura {c.factura or '—'} · total {pesos(c.total)}"
-                             + (" · a crédito" if (c.total or 0) - (getattr(c, 'pagado', 0) or 0) > 0.5 else "") + "\n"
+                             + (f" · la pagó el socio {c.socio.nombre}" + (f" por {c.socio_medio}" if c.socio_medio else "") + ": se le debe a él"
+                                if c.socio else (" · a crédito" if (c.total or 0) - (getattr(c, 'pagado', 0) or 0) > 0.5 else "")) + "\n"
                              + "\n".join(f"{cant(it.cantidad)} × {it.producto.nombre[:50]} a {pesos(it.costo_unitario)}" for it in c.items[:12])
                              + (f"\n… y {len(c.items) - 12} más" if len(c.items) > 12 else ""))
-            flash(f"Compra C-{c.numero:05d} registrada: el stock y el costo promedio quedaron actualizados.", "ok")
+            flash(f"Compra C-{c.numero:05d} registrada: el stock y el costo promedio quedaron actualizados."
+                  + (f" Queda como deuda con {c.socio.nombre} por {pesos(c.saldo)}." if c.socio else ""), "ok")
             if cambios:
                 flash("Precio detal actualizado: " + " · ".join(f"{p.codigo} {p.nombre[:30]} {pesos(a)} → {pesos(b)}" for p, a, b in cambios[:15])
                       + (f" y {len(cambios) - 15} más" if len(cambios) > 15 else ""), "ok")
@@ -2833,6 +2845,7 @@ def compra_nueva():
         if len(lugares) == 1 and next(iter(lugares)):
             prov_sel = next((pv.id for pv in proveedores if pv.nombre.strip().lower() == next(iter(lugares))), None)
     return render_template("compra_form.html", medios=medios, proveedores=proveedores, turno=turno_abierto(),
+                           socios=Socio.query.filter_by(activo=True).order_by(Socio.nombre).all(),
                            hoy=ahora().date(), pre=pre, pre_lineas=pre_lineas, prov_sel=prov_sel, pk_credito=True,
                            desde_surtir=bool(request.args.get("surtir")))
 
@@ -2865,7 +2878,22 @@ def compra_pago(cid):
         pagar_compra(c, current_user, n(request.form.get("valor")), medio, bool(request.form.get("desde_caja")))
         poner_soporte(c.pagos[-1], sop)
         db.session.commit()
-        flash("Pago al proveedor registrado" + (" con su soporte." if sop else "."), "ok")
+        flash((f"Pago a {c.socio.nombre} (socio) registrado" if c.socio else "Pago al proveedor registrado") + (" con su soporte." if sop else "."), "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("compra_detalle", cid=cid))
+
+
+@app.route("/compras/<int:cid>/socio-aporte", methods=["POST"])
+@requiere("admin")
+def compra_socio_aporte(cid):
+    c = get_or_404(Compra, cid)
+    try:
+        inv = services.compra_socio_a_aporte(c, current_user)
+        db.session.commit()
+        g.aviso_modulo = "Inversión inicial"
+        flash(f"{c.socio.nombre} dejó {pesos(inv.valor)} de la compra C-{c.numero:05d} como aporte: quedó en Inversión inicial y ya no se le debe.", "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
