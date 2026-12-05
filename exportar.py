@@ -349,7 +349,7 @@ def inversion_excel(r, cfg, url_soporte):
     d = wb.create_sheet("Detalle")
     _titulo(d, "Detalle de la inversión inicial", "Cada cosa que se pagó para montar el negocio", 0)
     cols = [("Fecha", 12), ("Concepto", 40), ("Categoría", 26), ("Tipo", 18), ("Valor", 14), ("Pagó", 20),
-            ("Proveedor", 22), ("Medio", 14), ("Nota", 30), ("Soporte", 14)]
+            ("Proveedor", 22), ("Medio", 14), ("Nota", 30), ("Soporte", 14), ("Hace parte de", 26)]
     _encabezado(d, [c[0] for c in cols], [c[1] for c in cols])
     from models import TIPOS_INVERSION
     for n_, i in enumerate(r["invs"], 4):
@@ -365,8 +365,10 @@ def inversion_excel(r, cfg, url_soporte):
             c = d.cell(row=n_, column=10, value="Ver soporte" if n_s == 1 else f"Ver soportes ({n_s})")
             c.hyperlink = url_soporte.replace("/0/", f"/{i.id}/")
             c.font = Font(name=F, color="0563C1", underline="single")
+        if i.conjunto:
+            d.cell(row=n_, column=11, value=i.conjunto).font = Font(name=F)
     if ndet:
-        d.auto_filter.ref = f"A3:J{ndet + 3}"
+        d.auto_filter.ref = f"A3:K{ndet + 3}"
         c = d.cell(row=ndet + 5, column=4, value="Total")
         c.font = Font(name=F, bold=True)
         c = _fx(d, ndet + 5, 5, f"=SUBTOTAL(109,E4:E{ndet + 3})", sum(i.valor for i in r["invs"]))

@@ -59,6 +59,21 @@ def resumen_fundacion(cfg, neta_desde_apertura=None):
         rec = {"neta": neta_desde_apertura, "pct": pct, "falta": falta, "meses_abierto": meses,
                "ritmo": ritmo, "meses_faltan": (falta / ritmo) if ritmo and ritmo > 0 else None}
 
+    # bloques para el detalle: cada registro suelto, o el aporte mayor con sus partes (facturas)
+    bloques, por_conj = [], {}
+    for i in invs:
+        if i.conjunto:
+            b = por_conj.get(i.conjunto)
+            if b is None:
+                b = por_conj[i.conjunto] = {"conjunto": i.conjunto, "partes": [], "total": 0.0, "fecha": i.fecha}
+                bloques.append(b)
+            b["partes"].append(i)
+            b["total"] += i.valor
+            b["hasta"] = i.fecha
+        else:
+            bloques.append({"conjunto": None, "partes": [i], "total": i.valor, "fecha": i.fecha})
+    conjuntos = sorted(por_conj)
+
     linea = [(i.fecha, i.concepto, i.valor, i.categoria, i.pago_txt) for i in invs]
     linea += [(a.fecha, f"Aporte de {a.socio.nombre}", a.valor, "Aporte de socio", a.socio.nombre) for a in aportes]
     linea.sort(key=lambda x: x[0])
@@ -67,7 +82,8 @@ def resumen_fundacion(cfg, neta_desde_apertura=None):
             "por_cat": sorted(por_cat.items(), key=lambda x: -x[1]), "por_tipo": dict(por_tipo),
             "por_socio": filas_socio, "total_socios": total_socios, "fondo": fondo, "del_fondo": del_fondo,
             "inv_app": inv_app, "mercancia_registrada": mercancia_registrada, "rec": rec,
-            "primera": invs[0].fecha if invs else None, "linea": linea}
+            "primera": invs[0].fecha if invs else None, "linea": linea,
+            "bloques": bloques, "conjuntos": conjuntos}
 
 
 # ------------------------------------------------------------------ gastos fijos

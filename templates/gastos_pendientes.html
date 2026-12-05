@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Gastos por aprobar{% endblock %}
 {% block content %}
+<datalist id="conjuntos-inv">{% for c in conjuntos %}<option>{{ c }}</option>{% endfor %}</datalist>
 <div class="page-head"><div><h1>Gastos por aprobar</h1><p>Lo que reportan en el grupo de WhatsApp. No mueve plata hasta que se aprueba.</p></div>
   <div class="actions"><a class="btn sec" href="{{ url_for('gastos') }}">← Gastos</a></div></div>
 
@@ -39,6 +40,7 @@
         <div class="field"><label>¿Quién lo pagó?</label><select class="input" name="socio_id"><option value="">Fondo común</option>
           {% for so in socios %}<option value="{{ so.id }}" {{ 'selected' if sug_socio[g.id] == so.id }}>{{ so.nombre }}</option>{% endfor %}</select></div>
       </div>
+      <div class="field"><label>Hace parte de (opcional)</label><input class="input" name="conjunto" list="conjuntos-inv" placeholder="ej. Reja del almacén — vacío si es un aporte por sí solo"></div>
       <p class="muted" style="margin:0 0 8px">📌 Va a la pestaña <b>Inversión inicial</b>. No descuenta de la caja del día ni de la caja mayor.</p>
     </div>
     <div class="actions"><button class="btn ok">✓ Aprobar</button></div>

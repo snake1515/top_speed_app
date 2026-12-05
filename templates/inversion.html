@@ -50,7 +50,28 @@
       <div class="card-head"><h2>Detalle (en orden de fecha)</h2></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Fecha</th><th>Concepto</th><th>Pagó</th><th class="num">Valor</th><th></th></tr></thead>
-        <tbody>{% for i in r.invs %}<tr>
+        <tbody>{% for b in r.bloques %}{% if b.conjunto %}
+          <tr class="cab-conj" style="background:rgba(255,196,0,.13)"><td>{{ b.fecha|f }}{% if b.hasta and b.hasta != b.fecha %}<br><small class="muted">a {{ b.hasta|f }}</small>{% endif %}</td>
+            <td colspan="2"><b>🧱 {{ b.conjunto }}</b><br><small class="muted">Aporte compuesto · {{ b.partes|length }} parte(s)</small></td>
+            <td class="num"><b>{{ b.total|pesos }}</b></td>
+            <td><button type="button" class="btn ghost sm agregar-parte" data-conjunto="{{ b.conjunto }}" title="Registrar otra factura de este aporte">➕ Parte</button></td></tr>
+          {% for i in b.partes %}<tr class="parte-conj">
+          <td>{{ i.fecha|f }}</td>
+          <td style="padding-left:22px">↳ <b>{{ i.concepto }}</b><br><small class="muted">{{ i.categoria }} · {{ tipos[i.tipo] }}{% if i.proveedor %} · {{ i.proveedor }}{% endif %}{% if i.medio %} · {{ i.medio }}{% endif %}</small>{% if i.nota %}<br><small>{{ i.nota }}</small>{% endif %}
+            {% if i.soportes %}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">{% for s in i.soportes %}
+              <span class="badge" style="display:inline-flex;align-items:center;gap:4px"><a href="{{ url_for('inversion_soporte_ver', sid=s.id) }}" target="_blank">📎 {{ s.nombre or ('Soporte ' ~ loop.index) }}</a>
+                <form method="post" action="{{ url_for('inversion_soporte_quitar', sid=s.id) }}" style="display:inline" data-confirm="¿Quitar este soporte?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" style="padding:0 4px;min-height:0" title="Quitar">✕</button></form></span>
+            {% endfor %}</div>{% endif %}</td>
+          <td>{% if i.pagos %}{% for p in i.pagos %}{{ p.socio.nombre }} <small class="muted">{{ p.valor|pesos }}</small>{% if not loop.last %}<br>{% endif %}{% endfor %}<br><span class="badge">conjunto</span>{% else %}{{ i.socio.nombre if i.socio else 'Fondo común' }}{% endif %}</td>
+          <td class="num">{{ i.valor|pesos }}</td>
+          <td style="white-space:nowrap">
+            <button type="button" class="btn ghost sm editar-inv" title="Editar"
+              data-id="{{ i.id }}" data-concepto="{{ i.concepto }}" data-categoria="{{ i.categoria }}" data-tipo="{{ i.tipo }}"
+              data-valor="{{ i.valor|round|int }}" data-fecha="{{ i.fecha.isoformat() }}" data-socio="{{ 'varios' if i.pagos else (i.socio_id or '') }}" data-pagos="{% for p in i.pagos %}{{ p.socio_id }}:{{ p.valor|round|int }}{{ ',' if not loop.last }}{% endfor %}"
+              data-proveedor="{{ i.proveedor or '' }}" data-medio="{{ i.medio or '' }}" data-nota="{{ i.nota or '' }}" data-conjunto="{{ i.conjunto or '' }}">✎</button>
+            <form method="post" action="{{ url_for('inversion_anular', iid=i.id) }}" style="display:inline" data-confirm="¿Quitar «{{ i.concepto }}» de la inversión?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">✕</button></form></td>
+        </tr>{% endfor %}
+        {% else %}{% set i = b.partes[0] %}<tr>
           <td>{{ i.fecha|f }}</td>
           <td><b>{{ i.concepto }}</b><br><small class="muted">{{ i.categoria }} · {{ tipos[i.tipo] }}{% if i.proveedor %} · {{ i.proveedor }}{% endif %}{% if i.medio %} · {{ i.medio }}{% endif %}</small>{% if i.nota %}<br><small>{{ i.nota }}</small>{% endif %}
             {% if i.soportes %}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">{% for s in i.soportes %}
@@ -63,9 +84,9 @@
             <button type="button" class="btn ghost sm editar-inv" title="Editar"
               data-id="{{ i.id }}" data-concepto="{{ i.concepto }}" data-categoria="{{ i.categoria }}" data-tipo="{{ i.tipo }}"
               data-valor="{{ i.valor|round|int }}" data-fecha="{{ i.fecha.isoformat() }}" data-socio="{{ 'varios' if i.pagos else (i.socio_id or '') }}" data-pagos="{% for p in i.pagos %}{{ p.socio_id }}:{{ p.valor|round|int }}{{ ',' if not loop.last }}{% endfor %}"
-              data-proveedor="{{ i.proveedor or '' }}" data-medio="{{ i.medio or '' }}" data-nota="{{ i.nota or '' }}">✎</button>
+              data-proveedor="{{ i.proveedor or '' }}" data-medio="{{ i.medio or '' }}" data-nota="{{ i.nota or '' }}" data-conjunto="{{ i.conjunto or '' }}">✎</button>
             <form method="post" action="{{ url_for('inversion_anular', iid=i.id) }}" style="display:inline" data-confirm="¿Quitar «{{ i.concepto }}» de la inversión?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">✕</button></form></td>
-        </tr>{% else %}<tr><td colspan="5" class="empty">Aún no hay nada registrado. Empieza con el formulario de la derecha.</td></tr>{% endfor %}</tbody>
+        </tr>{% endif %}{% else %}<tr><td colspan="5" class="empty">Aún no hay nada registrado. Empieza con el formulario de la derecha.</td></tr>{% endfor %}</tbody>
       </table></div>
     </div>
 
@@ -123,6 +144,9 @@
         <div class="field"><label>Se le compró a</label><input class="input" name="proveedor" placeholder="Proveedor o almacén"></div>
         <div class="field"><label>Medio</label><input class="input" name="medio" list="medios-inv" placeholder="Efectivo, Nequi…"><datalist id="medios-inv">{% for m in medios %}<option>{{ m }}</option>{% endfor %}</datalist></div>
       </div>
+      <div class="field"><label>Hace parte de (opcional)</label><input class="input" name="conjunto" list="conjuntos-inv" placeholder="ej. Reja del almacén">
+        <datalist id="conjuntos-inv">{% for c in r.conjuntos %}<option>{{ c }}</option>{% endfor %}</datalist>
+        <div class="hint">Déjalo vacío si es un aporte por sí solo. Si es una parte (tubos, pintura, mano de obra…) de algo más grande, escribe o elige ese nombre y se suman juntas.</div></div>
       <div class="field"><label>Nota</label><input class="input" name="nota" placeholder="Opcional"></div>
       <div class="field"><label>Soportes (fotos de facturas, recibos o PDF)</label><input class="input" type="file" name="soporte" accept="image/*,.pdf" multiple>
         <div class="hint">Puedes elegir varios archivos a la vez.</div><div class="hint solo-edicion" style="display:none">Los que elijas se agregan a los que ya tiene.</div></div>
@@ -231,10 +255,12 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 document.querySelectorAll('.cancelar').forEach(b => b.addEventListener('click', () => location.reload()));
 const fi = document.getElementById('f-inv'), fa = document.getElementById('f-ap');
+document.querySelectorAll('.agregar-parte').forEach(b => b.addEventListener('click', () => {
+  fi.conjunto.value = b.dataset.conjunto; fi.concepto.focus(); fi.scrollIntoView({behavior: 'smooth'}); }));
 document.querySelectorAll('.editar-inv').forEach(b => b.addEventListener('click', () => {
   const d = b.dataset;
   editar(fi, 'Editar: ' + d.concepto, {id: d.id, concepto: d.concepto, categoria: d.categoria, valor: d.valor, fecha: d.fecha,
-    socio_id: d.socio, proveedor: d.proveedor, medio: d.medio, nota: d.nota});
+    socio_id: d.socio, proveedor: d.proveedor, medio: d.medio, nota: d.nota, conjunto: d.conjunto});
   fi.tipo.value = d.tipo;
   if (fi.ponerPartes) fi.ponerPartes(d.socio === 'varios' ? d.pagos : '');
 }));

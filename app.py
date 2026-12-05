@@ -27,7 +27,7 @@ import nomina as nom
 import reportes as rpt
 from models import (CATEGORIAS_CAJA_MENOR, PagoCompra, separar_equivalencias, asignar_codigo_interno, leido_por, marcar_leido, mensajes_de, mensajes_sin_leer, normalizar, DIAS, RESULTADOS_VISITA, Ruta, Visita, CargaMasiva, migrar, CATEGORIAS_GASTO, LISTAS_PRECIO, MOTIVOS_AJUSTE, ROLES, TIPOS_MEDIO, TIPOS_MOV,
                     TIPOS_PAGO_EMP, UNIDADES, Ajuste, Categoria, Cliente, Compra, Cotizacion,
-                    AporteSocio, CATEGORIAS_INVERSION, GastoFijo, Inversion, InversionPago, InversionSoporte, Socio, TIPOS_INVERSION,
+                    AporteSocio, CATEGORIAS_INVERSION, nombre_conjunto, GastoFijo, Inversion, InversionPago, InversionSoporte, Socio, TIPOS_INVERSION,
                     Empleado, Gasto, MedioPago, Mensaje, MovCaja, Movimiento, PagoNomina, Pedido, Producto,
                     Proveedor, Turno, Usuario, Venta, ahora, config, db, semilla)
 import services
@@ -3300,6 +3300,7 @@ def gastos_pendientes():
         return None
     return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
                            socios=socios, sug_socio={g.id: socio_sug(g) for g in pendientes}, categorias_inv=CATEGORIAS_INVERSION,
+                           conjuntos=[c for (c,) in db.session.query(Inversion.conjunto).filter(Inversion.conjunto.isnot(None), Inversion.anulado.is_(False)).distinct().order_by(Inversion.conjunto)],
                            sug_compra={g.id: sugerir(g) for g in pendientes}, sug_medio={g.id: medio_sug(g) for g in pendientes},
                            categorias=CATEGORIAS_GASTO, medios=medios, turno=turno_abierto(),
                            saldos_mayor=services.saldos_caja_mayor())
@@ -3319,7 +3320,8 @@ def gasto_pendiente_aprobar(gid):
                                                db.session.get(MedioPago, int(f.get("medio_id") or 0)), f.get("fuente"),
                                                categoria=f.get("categoria"),
                                                descripcion=f.get("concepto_inv") if clase == "inversion" else f.get("descripcion"),
-                                               compra=compra, categoria_inv=f.get("categoria_inv"), socio=socio)
+                                               compra=compra, categoria_inv=f.get("categoria_inv"), socio=socio,
+                                               conjunto=f.get("conjunto"))
         if clase == "inversion":
             g.aviso_modulo = "Inversión inicial"
         db.session.commit()
@@ -3457,6 +3459,7 @@ def inversion_registro():
     i.proveedor = (f.get("proveedor") or "").strip()[:120] or None
     i.medio = (f.get("medio") or "").strip()[:60] or None
     i.nota = (f.get("nota") or "").strip()[:300] or None
+    i.conjunto = nombre_conjunto(f.get("conjunto"))
     nuevos = []
     for arch in request.files.getlist("soporte"):
         if not arch or not arch.filename:

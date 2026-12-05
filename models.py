@@ -1397,6 +1397,19 @@ class Inversion(db.Model):
     anulado = db.Column(db.Boolean, nullable=False, default=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
     creado = db.Column(db.DateTime, nullable=False, default=ahora)
+    # aporte mayor del que hace parte (ej. «Reja del almacén» = tubos + pintura + mano de obra); vacío = aporte por sí solo
+    conjunto = db.Column(db.String(120), index=True)
+
+
+def nombre_conjunto(txt):
+    """Normaliza el nombre del aporte mayor y reusa el ya escrito aunque cambien mayúsculas o espacios."""
+    txt = " ".join((txt or "").split())[:120]
+    if not txt:
+        return None
+    for (c,) in db.session.query(Inversion.conjunto).filter(Inversion.conjunto.isnot(None)).distinct():
+        if c and normalizar(c) == normalizar(txt):
+            return c
+    return txt
 
 
 class InversionSoporte(db.Model):

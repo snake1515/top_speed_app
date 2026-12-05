@@ -2060,11 +2060,11 @@ def nuevo_gasto_pendiente(usuario, d):
 
 
 def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=None, descripcion="", compra=None,
-                            categoria_inv=None, socio=None):
+                            categoria_inv=None, socio=None, conjunto=None):
     """Convierte el pendiente en un gasto real, en un pago a una compra de proveedor o en un aporte inicial
     (registro de la pestaña Inversión inicial, que no mueve ninguna caja).
     fuente: «caja» (caja del día), «mayor» (caja mayor) o «ninguna» (lo pagó alguien de su bolsillo / ya salió por fuera)."""
-    from models import CATEGORIAS_GASTO, CATEGORIAS_INVERSION, Inversion
+    from models import CATEGORIAS_GASTO, CATEGORIAS_INVERSION, Inversion, nombre_conjunto
     if clase == "inversion":
         fuente = "ninguna"
     if gp.estado != "pendiente":
@@ -2102,11 +2102,12 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
         inv = Inversion(fecha=(gp.fecha_reporte or ahora()).date(), concepto=descripcion[:200], categoria=categoria_inv,
                         tipo=CATEGORIAS_INVERSION[categoria_inv], valor=valor, socio_id=socio.id if socio else None,
                         proveedor=(gp.beneficiario or "")[:120] or None, medio=medio.nombre[:60], nota=nota[:300],
-                        usuario_id=usuario.id)
+                        usuario_id=usuario.id, conjunto=nombre_conjunto(conjunto))
         db.session.add(inv)
         db.session.flush()
         quien = f"pagado por {socio.nombre}" if socio else "del fondo común"
-        res = f"Aporte inicial «{descripcion}» por {pesos(valor)} en {medio.nombre}, {quien} (Inversión inicial · {categoria_inv})"
+        parte = f" · parte de «{inv.conjunto}»" if inv.conjunto else ""
+        res = f"Aporte inicial «{descripcion}» por {pesos(valor)} en {medio.nombre}, {quien} (Inversión inicial · {categoria_inv}{parte})"
         gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]
         return res
     if clase == "gasto":
