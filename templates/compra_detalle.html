@@ -64,6 +64,20 @@
           <label class="muted" style="font-size:.8rem;cursor:pointer">{{ '↻ Cambiar soporte' if pg.soporte_mime else '📎 Subir soporte' }}
             <input type="file" name="soporte" accept="image/*,application/pdf" style="display:none" onchange="this.form.submit()"></label>
         </form>{% endfor %}
+      {% if c.saldo and not c.anulada and not c.socio and current_user.puede('admin') and socios %}
+      <details style="margin-top:12px"><summary style="cursor:pointer"><b>🤝 Pago de un socio</b> <small class="muted">— un socio le pagó al proveedor con su plata</small></summary>
+        <form method="post" action="{{ url_for('compra_pago_socio', cid=c.id) }}" style="margin-top:8px"
+              data-confirm="¿{{ c.proveedor.nombre if c.proveedor else 'El proveedor' }} ya quedó pagado por un socio? Los {{ c.saldo|pesos }} pasan a ser deuda del negocio con ese socio.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-row" style="grid-template-columns:1fr 1fr">
+            <select class="input" name="socio_id" required><option value="">— Socio que pagó —</option>{% for s in socios %}<option value="{{ s.id }}">{{ s.nombre }}</option>{% endfor %}</select>
+            <input class="input" name="socio_medio" value="Transferencia" list="ps-medios" placeholder="¿Cómo pagó?">
+            <datalist id="ps-medios"><option>Transferencia</option><option>Nequi</option><option>Efectivo</option><option>Daviplata</option><option>Tarjeta</option></datalist>
+          </div>
+          <p class="hint">El proveedor queda pagado y los {{ c.saldo|pesos }} quedan como deuda con el socio (Cuentas por pagar → socios). No toca la caja.</p>
+          <button class="btn sec">Marcar como pagada por el socio</button>
+        </form></details>
+      {% endif %}
       {% if c.saldo and not c.anulada %}
       {% if c.socio %}<h3 style="margin:12px 0 0">Devolverle la plata a {{ c.socio.nombre }}</h3>{% endif %}
       <form id="pago" method="post" action="{{ url_for('compra_pago', cid=c.id) }}" enctype="multipart/form-data" style="margin-top:12px">

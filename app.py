@@ -284,7 +284,7 @@ def proteger_post():
 # endpoint → pestaña. Cada POST exitoso (redirige y no dejó errores) deja un mensaje para los demás usuarios
 # en el mismo buzón de las ventas anuladas. No incluye la operación diaria (ventas, caja, tienda, preventa).
 AVISOS_CAMBIOS = {
-    "compra_socio_aporte": "Compras",
+    "compra_socio_aporte": "Compras", "compra_pago_socio": "Compras",
     "producto_form": "Repuestos", "producto_foto_borrar": "Repuestos", "productos_imagenes_zip": "Repuestos",
     "categorias": "Categorías",
     "compra_nueva": "Compras", "compra_pago": "Compras", "compra_devolver": "Compras", "compra_anular": "Compras", "compra_editar": "Compras",
@@ -2863,7 +2863,8 @@ def compra_detalle(cid):
     if venta_arr is None and c.nota:
         otras.append(c.nota)
     return render_template("compra_detalle.html", c=c, venta_arr=venta_arr, notas_otras=otras, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
-                           turno=turno_abierto(), motivos_dev=MOTIVOS_DEV_COMPRA)
+                           turno=turno_abierto(), motivos_dev=MOTIVOS_DEV_COMPRA,
+                           socios=Socio.query.filter_by(activo=True).order_by(Socio.nombre).all())
 
 
 @app.route("/compras/<int:cid>/pago", methods=["POST"])
@@ -2879,6 +2880,22 @@ def compra_pago(cid):
         poner_soporte(c.pagos[-1], sop)
         db.session.commit()
         flash((f"Pago a {c.socio.nombre} (socio) registrado" if c.socio else "Pago al proveedor registrado") + (" con su soporte." if sop else "."), "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("compra_detalle", cid=cid))
+
+
+@app.route("/compras/<int:cid>/pago-socio", methods=["POST"])
+@requiere("admin")
+def compra_pago_socio(cid):
+    c = get_or_404(Compra, cid)
+    try:
+        so = db.session.get(Socio, int(request.form.get("socio_id") or 0))
+        services.compra_pasar_a_socio(c, so, request.form.get("socio_medio"))
+        db.session.commit()
+        flash(f"Compra C-{c.numero:05d}: {c.proveedor.nombre if c.proveedor else 'el proveedor'} queda pagado"
+              f" y el negocio le debe {pesos(c.saldo)} a {c.socio.nombre}.", "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)

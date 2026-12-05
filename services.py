@@ -1368,6 +1368,18 @@ def compra_pagada_por_socio(c, socio, medio_txt):
     c.socio_id, c.socio_medio, c.vence = socio.id, (medio_txt or "").strip()[:60] or None, None
 
 
+def compra_pasar_a_socio(c, socio, medio_txt):
+    """Compra ya registrada (a crédito) que en realidad le pagó un socio al proveedor: lo que falta por pagar
+    deja de ser deuda con el proveedor y pasa a ser deuda del negocio con el socio. No mueve caja."""
+    if c.anulada:
+        raise ErrorNegocio("La compra está anulada.")
+    if c.socio_id:
+        raise ErrorNegocio(f"Esta compra ya figura como pagada por {c.socio.nombre}.")
+    if c.saldo <= 0.5:
+        raise ErrorNegocio("Esta compra no tiene saldo pendiente con el proveedor.")
+    compra_pagada_por_socio(c, socio, medio_txt)
+
+
 def compra_socio_a_aporte(c, usuario):
     """El socio decide no cobrar lo que se le debe de esta compra: el saldo pasa a Inversión inicial como lo que él puso."""
     from models import Inversion
