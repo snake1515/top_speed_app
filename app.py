@@ -941,6 +941,7 @@ def venta_detalle(vid):
                            CONSUMIDOR_FINAL=facturacion.CONSUMIDOR_FINAL,
                            wa=wa_link(v.cliente_tel, texto_recibo(v)),
                            devs=[(d, json.loads(d.detalle or "[]")) for d in v.devoluciones],
+                           pagos_medio=services.pagos_por_medio(v), ef_devolvible=services.efectivo_devolvible(v),
                            clientes=Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).all()
                            if not v.anulada and any(p.tipo == "contado" and not p.anulado for p in v.pagos) else [])
 
@@ -1187,7 +1188,8 @@ def venta_devolucion_dinero(vid, did):
             raise ErrorNegocio("Elige en qué medio se le entregó el dinero.")
         mayor = request.form.get("desde") == "mayor"
         val = services.devolucion_a_dinero(d, current_user, medio, n(request.form.get("valor")) or None,
-                                           desde="mayor" if mayor else "caja")
+                                           desde="mayor" if mayor else "caja",
+                                           confirmar_efectivo=bool(request.form.get("confirmar_efectivo")))
         db.session.commit()
         flash(f"Corregido: salieron {pesos(val)} en {medio.nombre} de la {'caja mayor' if mayor else 'caja del día'} "
               f"y la deuda del cliente volvió a subir. Saldo ahora: {pesos(d.venta.saldo)}.", "ok")
@@ -1208,9 +1210,10 @@ def venta_devolucion(vid):
         q = n(request.form.get(f"dev_{it.id}"))
         if q > 0:
             cantidades[it.id] = q
-    medio = db.session.get(MedioPago, int(request.form.get("medio_id") or 0))
+    como_pago = request.form.get("medio_id") == "como_pago"
+    medio = None if como_pago else db.session.get(MedioPago, int(request.form.get("medio_id") or 0))
     try:
-        if medio is None:
+        if medio is None and not como_pago:
             raise ErrorNegocio("Elige cómo se devuelve el dinero.")
         modo = request.form.get("modo") or ""
         if modo not in ("saldo", "dinero", "auto"):
@@ -1222,12 +1225,14 @@ def venta_devolucion(vid):
             else:
                 modo = "saldo"
         d = devolver(v, current_user, cantidades, medio, request.form.get("motivo"), modo=modo,
-                     desde="mayor" if request.form.get("desde") == "mayor" else "caja")
+                     desde="mayor" if request.form.get("desde") == "mayor" else "caja",
+                     confirmar_efectivo=bool(request.form.get("confirmar_efectivo")))
         db.session.commit()
         msg = f"Devolución registrada por {pesos(d.valor)}."
         if d.reembolso:
-            msg += f" Se le devuelven {pesos(d.reembolso)} en {medio.nombre}" + (" desde la caja mayor." if d.desde_mayor else ".")
-            if medio.tipo == "efectivo" and not d.desde_mayor:
+            msg += " Se le devuelven " + " + ".join(f"{pesos(v)} en {m.nombre}" + (" (caja mayor)" if may else " (cajón)")
+                                                   for m, v, may in d.reembolsos) + "."
+            if any(m.tipo == "efectivo" and not may for m, _, may in d.reembolsos):
                 session["abrir_cajon"] = True   # se abre el cajón para sacar el reembolso
         flash(msg, "ok")
     except ErrorNegocio as e:

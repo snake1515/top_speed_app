@@ -1038,7 +1038,64 @@ def sacar_reembolso(venta, valor, medio, usuario, desde="caja"):
         mov_caja("egreso", valor, medio, f"Devolución {venta.folio}", "devolucion", venta.id, usuario.id)
 
 
-def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caja"):
+def pagos_por_medio(venta):
+    """{medio: valor} de lo que el cliente pagó (contado y abonos vigentes), de mayor a menor."""
+    tot = {}
+    for p in venta.pagos:
+        if not p.anulado and p.medio:
+            tot[p.medio] = tot.get(p.medio, 0) + (p.valor or 0)
+    return dict(sorted(tot.items(), key=lambda kv: -kv[1]))
+
+
+def devuelto_por_medio(venta):
+    """{medio_id: valor} ya reembolsado al cliente en devoluciones."""
+    tot = {}
+    for d in venta.devoluciones:
+        for m, v, _ in d.reembolsos:
+            if m:
+                tot[m.id] = tot.get(m.id, 0) + v
+    return tot
+
+
+def efectivo_devolvible(venta):
+    """Efectivo que el cliente pagó en esta venta menos el efectivo que ya se le devolvió."""
+    dev = devuelto_por_medio(venta)
+    return max(round(sum(v - dev.get(m.id, 0) for m, v in pagos_por_medio(venta).items() if m.es_efectivo)), 0)
+
+
+def plan_reembolso_como_pago(venta, valor):
+    """Reparte un reembolso entre los medios con que pagó el cliente: primero el efectivo (sale del cajón),
+    luego los demás (salen de la caja mayor, donde quedó esa plata). [(medio, valor, desde)]"""
+    dev = devuelto_por_medio(venta)
+    disp = [(m, max(round(v - dev.get(m.id, 0)), 0)) for m, v in pagos_por_medio(venta).items()]
+    disp.sort(key=lambda x: not x[0].es_efectivo)
+    plan, falta = [], round(valor)
+    for m, d in disp:
+        if falta <= 0:
+            break
+        parte = min(d, falta)
+        if parte > 0:
+            plan.append((m, parte, "caja" if m.es_efectivo else "mayor"))
+            falta -= parte
+    if falta > 0.5:
+        raise ErrorNegocio(f"No alcanza lo que pagó el cliente para devolverle {pesos(valor)} como pagó.")
+    return plan
+
+
+def _revisar_reembolso_efectivo(venta, valor, medio, desde, confirmado):
+    """Evita sacar del cajón más efectivo del que el cliente pagó en efectivo sin que alguien lo confirme:
+    si el cliente pagó por Nequi, BOLD o transferencia, lo normal es devolverle por ese mismo medio."""
+    if not medio.es_efectivo or desde == "mayor" or confirmado:
+        return
+    disp = efectivo_devolvible(venta)
+    if valor > disp + 0.5:
+        otros = ", ".join(f"{m.nombre} {pesos(v)}" for m, v in pagos_por_medio(venta).items() if not m.es_efectivo)
+        raise ErrorNegocio(f"El cliente pagó en efectivo solo {pesos(disp)}" + (f" (el resto fue {otros})" if otros else "")
+                           + f" y quieres devolverle {pesos(valor)} en efectivo del cajón. Si se le devolvió por otro medio, "
+                           "elige ese medio. Si de verdad le entregas efectivo del cajón, marca la casilla de confirmación.")
+
+
+def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caja", confirmar_efectivo=False):
     """Devolución parcial: cantidades = {venta_item_id: cantidad}.
     modo="saldo": primero se descuenta de lo que debe y el resto se devuelve en dinero.
     modo="dinero": se le devuelve todo en dinero (hasta lo que pagó) y lo que debía sigue igual.
@@ -1093,12 +1150,24 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caj
         reembolso = max(valor - saldo_antes, 0)
     if reembolso > (venta.pagado or 0):
         reembolso = venta.pagado or 0
+    plan = None
+    if reembolso and medio is None:   # «como pagó el cliente»
+        plan = plan_reembolso_como_pago(venta, reembolso)
+        medio = max(plan, key=lambda x: x[1])[0]
+    elif reembolso:
+        _revisar_reembolso_efectivo(venta, reembolso, medio, desde, confirmar_efectivo)
     dev = Devolucion(venta_id=venta.id, valor=valor, iva=round(iva), costo=costo, reembolso=reembolso,
                      medio=medio if reembolso else None, motivo=motivo.strip()[:255],
                      detalle=json.dumps(detalle), usuario_id=usuario.id)
     db.session.add(dev)
     db.session.flush()
-    if reembolso:
+    if plan:
+        for m, parte, de in plan:
+            sacar_reembolso(venta, parte, m, usuario, de)
+        dev.partes = json.dumps([{"medio_id": m.id, "valor": parte, "mayor": de == "mayor"} for m, parte, de in plan])
+        dev.desde_mayor = all(de == "mayor" for _, _, de in plan)
+        venta.pagado = (venta.pagado or 0) - reembolso
+    elif reembolso:
         sacar_reembolso(venta, reembolso, medio, usuario, desde)
         dev.desde_mayor = desde == "mayor" or (not medio.es_efectivo and config().bancos_directo is not False)
         venta.pagado = (venta.pagado or 0) - reembolso
@@ -1107,7 +1176,7 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caj
     return dev
 
 
-def devolucion_a_dinero(dev, usuario, medio, valor=None, desde="caja"):
+def devolucion_a_dinero(dev, usuario, medio, valor=None, desde="caja", confirmar_efectivo=False):
     """Corrige una devolución que se descontó de la deuda pero en realidad se le entregó el
     dinero al cliente: sale de la caja por ese medio y la deuda vuelve a subir."""
     venta = dev.venta
@@ -1123,6 +1192,7 @@ def devolucion_a_dinero(dev, usuario, medio, valor=None, desde="caja"):
         raise ErrorNegocio(f"El valor debe estar entre 1 y {pesos(pendiente)}.")
     if valor > (venta.pagado or 0):
         raise ErrorNegocio(f"El cliente solo ha pagado {pesos(venta.pagado or 0)}: no se le puede devolver más.")
+    _revisar_reembolso_efectivo(venta, valor, medio, desde, confirmar_efectivo)
     sacar_reembolso(venta, valor, medio, usuario, desde)
     if desde == "mayor" or (not medio.es_efectivo and config().bancos_directo is not False):
         dev.desde_mayor = True

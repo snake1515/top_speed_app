@@ -1104,6 +1104,19 @@ class Devolucion(db.Model):
     desde_mayor = db.Column(db.Boolean, default=False)   # el reembolso salió de la caja mayor (no de la caja del día)
     motivo = db.Column(db.String(255))
     detalle = db.Column(db.Text)  # JSON de líneas devueltas
+    # reembolso repartido «como pagó el cliente»: JSON [{"medio_id", "valor", "mayor"}]; vacío = un solo medio
+    partes = db.Column(db.Text)
+
+    @property
+    def reembolsos(self):
+        """[(medio, valor, desde_mayor)] de lo que se le devolvió al cliente."""
+        import json as _json
+        if self.partes:
+            out = []
+            for p in _json.loads(self.partes):
+                out.append((db.session.get(MedioPago, p["medio_id"]), p["valor"], bool(p.get("mayor"))))
+            return out
+        return [(self.medio, self.reembolso or 0, bool(self.desde_mayor))] if self.reembolso and self.medio else []
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
 
 
