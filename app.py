@@ -333,7 +333,7 @@ def _aviso_cambios(resp):
         if destino.startswith("http"):
             destino = "/" + destino.split("/", 3)[-1] if destino.count("/") >= 3 else ""
         destino = re.sub(r"^(/productos/\d+)/editar.*$", r"\1", destino)   # el aviso abre la ficha, no la edición
-        avisar_cambio(AVISOS_CAMBIOS[request.endpoint], titulo, texto, destino or None)
+        avisar_cambio(g.get("aviso_modulo") or AVISOS_CAMBIOS[request.endpoint], titulo, texto, destino or None)
         db.session.commit()
     except Exception:          # un aviso nunca debe tumbar la acción que ya se guardó
         db.session.rollback()
@@ -3291,7 +3291,15 @@ def gastos_pendientes():
             if normalizar(m.nombre).split()[0] in t:
                 return m.id
         return None
+    socios = Socio.query.filter_by(activo=True).order_by(Socio.nombre).all()
+    def socio_sug(gp):   # el socio que reportó (por nombre) suele ser quien lo pagó
+        t = normalizar(gp.reportado_por or "")
+        for so in socios:
+            if t and normalizar(so.nombre).split()[0] in t:
+                return so.id
+        return None
     return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
+                           socios=socios, sug_socio={g.id: socio_sug(g) for g in pendientes}, categorias_inv=CATEGORIAS_INVERSION,
                            sug_compra={g.id: sugerir(g) for g in pendientes}, sug_medio={g.id: medio_sug(g) for g in pendientes},
                            categorias=CATEGORIAS_GASTO, medios=medios, turno=turno_abierto(),
                            saldos_mayor=services.saldos_caja_mayor())
@@ -3304,10 +3312,16 @@ def gasto_pendiente_aprobar(gid):
     gp = get_or_404(GastoPendiente, gid)
     f = request.form
     try:
-        compra = db.session.get(Compra, int(f.get("compra_id") or 0)) if f.get("clase") == "proveedor" else None
-        res = services.aprobar_gasto_pendiente(gp, current_user, f.get("clase"), n(f.get("valor")),
+        clase = f.get("clase")
+        compra = db.session.get(Compra, int(f.get("compra_id") or 0)) if clase == "proveedor" else None
+        socio = db.session.get(Socio, int(f.get("socio_id") or 0)) if clase == "inversion" and f.get("socio_id") else None
+        res = services.aprobar_gasto_pendiente(gp, current_user, clase, n(f.get("valor")),
                                                db.session.get(MedioPago, int(f.get("medio_id") or 0)), f.get("fuente"),
-                                               categoria=f.get("categoria"), descripcion=f.get("descripcion"), compra=compra)
+                                               categoria=f.get("categoria"),
+                                               descripcion=f.get("concepto_inv") if clase == "inversion" else f.get("descripcion"),
+                                               compra=compra, categoria_inv=f.get("categoria_inv"), socio=socio)
+        if clase == "inversion":
+            g.aviso_modulo = "Inversión inicial"
         db.session.commit()
         flash(f"Aprobado: {res}.", "ok")
     except ErrorNegocio as e:

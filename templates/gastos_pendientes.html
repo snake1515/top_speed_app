@@ -14,13 +14,14 @@
   <form method="post" action="{{ url_for('gasto_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Aprobar este gasto? Desde ahí sí descuenta de la caja elegida.">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row c4">
-      <div class="field"><label>Es</label><select class="input" name="clase" onchange="this.form.querySelectorAll('[data-c]').forEach(e=>e.style.display=e.dataset.c===this.value?'':'none')">
+      <div class="field"><label>Es</label><select class="input" name="clase" onchange="this.form.querySelectorAll('[data-c]').forEach(e=>e.style.display=e.dataset.c.split(' ').includes(this.value)?'':'none')">
         <option value="gasto" {{ 'selected' if not sug_compra[g.id] }}>Gasto del negocio</option>
-        <option value="proveedor" {{ 'selected' if sug_compra[g.id] }}>Pago a proveedor (compra)</option></select></div>
+        <option value="proveedor" {{ 'selected' if sug_compra[g.id] }}>Pago a proveedor (compra)</option>
+        <option value="inversion">Aporte inicial (Inversión inicial)</option></select></div>
       <div class="field"><label>Valor</label><input class="input" name="valor" data-pesos inputmode="numeric" value="{{ g.valor|round|int }}" required></div>
       <div class="field"><label>Medio</label><select class="input" name="medio_id" required><option value="">—</option>
         {% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if sug_medio[g.id] == m.id }}>{{ m.nombre }}</option>{% endfor %}</select></div>
-      <div class="field"><label>Sale de</label><select class="input" name="fuente" required>
+      <div class="field" data-c="gasto proveedor"><label>Sale de</label><select class="input" name="fuente" required>
         <option value="mayor">Caja mayor</option><option value="caja" {{ 'disabled' if not turno }}>Caja del día{{ ' (cerrada)' if not turno }}</option>
         <option value="ninguna">Ninguna (lo pagó alguien de su bolsillo)</option></select></div>
     </div>
@@ -31,6 +32,15 @@
     <div class="field" data-c="proveedor" style="{{ '' if sug_compra[g.id] else 'display:none' }}"><label>Compra que se paga</label>
       <select class="input" name="compra_id"><option value="">— Elige la compra —</option>
         {% for c in compras %}<option value="{{ c.id }}" {{ 'selected' if sug_compra[g.id] == c.id }}>C-{{ '%05d'|format(c.numero) }} · {{ c.proveedor.nombre if c.proveedor else 'Proveedor' }} · {{ c.fecha|f }} · debe {{ c.saldo|pesos }}</option>{% endfor %}</select></div>
+    <div data-c="inversion" style="display:none">
+      <div class="form-row c3">
+        <div class="field"><label>Categoría (inversión)</label><select class="input" name="categoria_inv"><option value="">—</option>{% for c in categorias_inv %}<option>{{ c }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Concepto</label><input class="input" name="concepto_inv" value="{{ (g.texto or '')[:200] }}"></div>
+        <div class="field"><label>¿Quién lo pagó?</label><select class="input" name="socio_id"><option value="">Fondo común</option>
+          {% for so in socios %}<option value="{{ so.id }}" {{ 'selected' if sug_socio[g.id] == so.id }}>{{ so.nombre }}</option>{% endfor %}</select></div>
+      </div>
+      <p class="muted" style="margin:0 0 8px">📌 Va a la pestaña <b>Inversión inicial</b>. No descuenta de la caja del día ni de la caja mayor.</p>
+    </div>
     <div class="actions"><button class="btn ok">✓ Aprobar</button></div>
   </form>
   <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Rechazar</summary>

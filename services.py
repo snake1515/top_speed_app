@@ -2059,10 +2059,14 @@ def nuevo_gasto_pendiente(usuario, d):
     return g, "nuevo"
 
 
-def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=None, descripcion="", compra=None):
-    """Convierte el pendiente en un gasto real o en un pago a una compra de proveedor.
+def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=None, descripcion="", compra=None,
+                            categoria_inv=None, socio=None):
+    """Convierte el pendiente en un gasto real, en un pago a una compra de proveedor o en un aporte inicial
+    (registro de la pestaña Inversión inicial, que no mueve ninguna caja).
     fuente: «caja» (caja del día), «mayor» (caja mayor) o «ninguna» (lo pagó alguien de su bolsillo / ya salió por fuera)."""
-    from models import CATEGORIAS_GASTO
+    from models import CATEGORIAS_GASTO, CATEGORIAS_INVERSION, Inversion
+    if clase == "inversion":
+        fuente = "ninguna"
     if gp.estado != "pendiente":
         raise ErrorNegocio("Ese gasto ya fue revisado.")
     valor = round(valor or 0)
@@ -2082,11 +2086,29 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
     elif clase == "proveedor":
         if compra is None:
             errores.append("Elige la compra del proveedor a la que corresponde el pago.")
+    elif clase == "inversion":
+        if categoria_inv not in CATEGORIAS_INVERSION:
+            errores.append("Elige la categoría de la inversión inicial.")
+        if len(descripcion) < 3:
+            errores.append("Escribe el concepto del aporte inicial.")
     else:
-        errores.append("Elige si es un gasto o un pago a proveedor.")
+        errores.append("Elige si es un gasto, un pago a proveedor o un aporte inicial.")
     if errores:
         raise ErrorNegocio(errores)
     donde = {"caja": "de la caja del día", "mayor": "de la caja mayor", "ninguna": "sin salir de las cajas"}[fuente]
+    if clase == "inversion":
+        nota = " · ".join(x for x in ["Aprobado desde Gastos por aprobar", gp.reportado_por and f"reportó {gp.reportado_por}",
+                                       gp.referencia and f"ref. {gp.referencia}"] if x)
+        inv = Inversion(fecha=(gp.fecha_reporte or ahora()).date(), concepto=descripcion[:200], categoria=categoria_inv,
+                        tipo=CATEGORIAS_INVERSION[categoria_inv], valor=valor, socio_id=socio.id if socio else None,
+                        proveedor=(gp.beneficiario or "")[:120] or None, medio=medio.nombre[:60], nota=nota[:300],
+                        usuario_id=usuario.id)
+        db.session.add(inv)
+        db.session.flush()
+        quien = f"pagado por {socio.nombre}" if socio else "del fondo común"
+        res = f"Aporte inicial «{descripcion}» por {pesos(valor)} en {medio.nombre}, {quien} (Inversión inicial · {categoria_inv})"
+        gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]
+        return res
     if clase == "gasto":
         if fuente == "mayor":
             mm = pagar_desde_caja_mayor(usuario, "gasto", valor, medio, categoria=categoria, descripcion=descripcion,
