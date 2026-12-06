@@ -473,12 +473,65 @@ def recerrar_turno(t, usuario):
     """Vuelve a cerrar una caja reabierta: recalcula el resumen por medio; el efectivo queda como estaba."""
     _exigir_ajuste(t)
     r = resumen_turno(t)
-    if round(r["efectivo_esperado"]) != round(t.efectivo_esperado or 0):
+    ef = efectivo()
+    trasl_ef = sum(m.valor for m in MovCaja.query.filter_by(turno_id=t.id, anulado=False, tipo="egreso", medio_id=ef.id,
+                                                             concepto="Traslado automático a caja mayor (cierre)").all())
+    if round(r["efectivo_esperado"] + trasl_ef) != round(t.efectivo_esperado or 0):
         raise ErrorNegocio("El efectivo de esta caja cambió; revisa los movimientos antes de volver a cerrarla.")
+    _resincronizar_traslado(t, usuario)
+    r = resumen_turno(t)
     t.resumen = json.dumps([{"medio": d["medio"].nombre, "tipo": d["medio"].tipo, "ingresos": d["ingresos"],
                              "egresos": d["egresos"], "neto": d["neto"]} for d in r["medios"]])
     t.estado = "cerrado"
     _log_turno(t, usuario, "volvió a cerrar la caja")
+
+
+def _resincronizar_traslado(t, usuario):
+    """Al volver a cerrar una caja reabierta: lo que quedó en medios distintos al efectivo (por un cambio de
+    medio o un ajuste) se corrige en el traslado automático a la caja mayor, para que la caja mayor quede con
+    los mismos medios que la caja diaria (ej. una venta registrada como Nequi que entró por BOLD)."""
+    from models import MovCajaMayor
+    if config().caja_mayor_auto is False:
+        return
+    ef = efectivo()
+    pendientes = [(d["medio"], round(d["neto"])) for d in resumen_turno(t)["medios"]
+                  if d["medio"].id != ef.id and round(d["neto"]) != 0]
+    # primero los que devuelven plata de la caja mayor, luego los que la agregan
+    for medio, neto in sorted(pendientes, key=lambda x: x[1]):
+        mc = MovCaja.query.filter_by(turno_id=t.id, anulado=False, tipo="egreso", medio_id=medio.id,
+                                     concepto="Traslado automático a caja mayor (cierre)").first()
+        mm = db.session.get(MovCajaMayor, mc.ref_id) if mc and mc.ref_id else None
+        if mm is not None and mm.anulado:
+            mm = None
+        if neto < 0:   # se trasladó de más en este medio: se le quita a la caja mayor
+            quitar = -neto
+            if mc is None or mm is None or mc.valor < quitar - 0.5:
+                raise ErrorNegocio(f"En {medio.nombre} la caja quedó en {pesos(neto)} y no hay un traslado de esta caja para corregir.")
+            saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
+            if quitar > saldo + 0.5:
+                raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no se pueden quitar {pesos(quitar)}. "
+                                   "Revisa si esa plata ya se usó.")
+            mc.valor -= quitar
+            mm.valor -= quitar
+            if round(mc.valor) <= 0:
+                mc.anulado = True
+                mm.anulado = True
+            _log_turno(t, usuario, f"traslado a caja mayor en {medio.nombre} corregido: −{pesos(quitar)}")
+        else:          # quedó plata en este medio: se pasa a la caja mayor
+            if mc is not None and mm is not None:
+                mc.valor += neto
+                mm.valor += neto
+            else:
+                mc = mov_caja("egreso", neto, medio, "Traslado automático a caja mayor (cierre)", "caja_mayor", None,
+                              usuario.id, turno=t)
+                mm = MovCajaMayor(tipo="entrada", valor=neto, medio=medio, origen="traslado", mov_caja_id=mc.id, turno_id=t.id,
+                                  fecha=t.cierre or ahora(),
+                                  concepto=f"Traslado automático al cerrar la caja #{t.numero}", usuario_id=usuario.id)
+                db.session.add(mm)
+                db.session.flush()
+                mc.ref_id = mm.id
+            _log_turno(t, usuario, f"traslado a caja mayor en {medio.nombre} corregido: +{pesos(neto)}")
+    db.session.flush()
 
 
 # =================================================================== ventas
