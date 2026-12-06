@@ -12,7 +12,7 @@ from io import BytesIO
 from urllib.parse import quote
 
 from dotenv import load_dotenv
-from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request,
+from flask import (make_response, Flask, Response, abort, flash, jsonify, redirect, render_template, request,
                    g, send_file, session, url_for)
 from flask_login import LoginManager, current_user, login_required, login_user, logout_user
 from sqlalchemy import or_
@@ -947,6 +947,7 @@ def venta_detalle(vid):
                            wa=wa_link(v.cliente_tel, texto_recibo(v)),
                            devs=[(d, json.loads(d.detalle or "[]")) for d in v.devoluciones],
                            pagos_medio=services.pagos_por_medio(v), ef_devolvible=services.efectivo_devolvible(v),
+                           adj_abonos=__import__("models").adjuntos_de("abono", [p.id for p in v.pagos]),
                            clientes=Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).all()
                            if not v.anulada and any(p.tipo == "contado" and not p.anulado for p in v.pagos) else [])
 
@@ -3320,6 +3321,7 @@ def gastos():
     lista = Gasto.query.filter(Gasto.fecha >= ini, Gasto.fecha < fin).order_by(Gasto.fecha.desc()).all()
     return render_template("gastos.html", fijos=invmod.fijos_del_mes(), fijos_todos=GastoFijo.query.filter_by(activo=True).order_by(GastoFijo.nombre).all(),
                            gastos=lista, categorias=CATEGORIAS_GASTO, medios=medios, desde=desde,
+                           adj=__import__("models").adjuntos_de("gasto", [g.id for g in lista]),
                            hasta=hasta, total=sum(g.valor for g in lista if not g.anulado), turno=turno_abierto(),
                            hoy=ahora().date())
 
@@ -3362,10 +3364,13 @@ def gastos_pendientes():
                 filas.append({"tipo": f.get("tipo"), "texto": f.get("texto"), "valor": _parse_valor(f.get("valor")), "reportado_por": f.get("reportado_por"),
                               "beneficiario": f.get("beneficiario"), "medio_txt": f.get("medio_txt"), "referencia": f.get("referencia"),
                               "fecha_reporte": fr, "origen": f.get("origen") or "whatsapp"})
+            sop = leer_soporte(request.files.get("soporte")) if not (f.get("pegado") or "").strip() else None
             for d in filas:
-                _, estado = services.nuevo_gasto_pendiente(current_user, d)
+                gp, estado = services.nuevo_gasto_pendiente(current_user, d)
                 nuevos += estado == "nuevo"
                 repetidos += estado == "repetido"
+                if gp is not None and sop:
+                    services.adjuntar("pendiente", gp.id, sop[0], sop[1], sop[2])
             db.session.commit()
             que = "pago(s) de clientes" if f.get("tipo") == "ingreso" else "gasto(s)"
             flash(f"{nuevos} {que} quedaron pendientes por aprobar." + (f" {repetidos} ya estaban registrados y no se repitieron." if repetidos else ""), "ok")
@@ -3403,10 +3408,12 @@ def gastos_pendientes():
         por_nombre = [v for v in cartera if v.cliente_nombre and any(len(w) > 3 and w in txt for w in normalizar(v.cliente_nombre).split())]
         exactas = [v for v in (por_nombre or cartera) if abs(v.saldo - (gp.valor or 0)) < 1]
         return (exactas or por_nombre or [None])[0].id if (exactas or por_nombre) else None
+    from models import adjuntos_de
+    adj = adjuntos_de("pendiente", [g.id for g in pendientes] + [g.id for g in revisados])
     ingresos = [g for g in pendientes if g.es_ingreso]
     pendientes = [g for g in pendientes if not g.es_ingreso]
     return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
-                           ingresos=ingresos, cartera=cartera, sug_venta={g.id: venta_sug(g) for g in ingresos},
+                           ingresos=ingresos, cartera=cartera, adj=adj, sug_venta={g.id: venta_sug(g) for g in ingresos},
                            duplicados={g.id: services.posibles_duplicados_ingreso(g) for g in ingresos},
                            socios=socios, sug_socio={g.id: socio_sug(g) for g in pendientes}, categorias_inv=CATEGORIAS_INVERSION,
                            conjuntos=[c for (c,) in db.session.query(Inversion.conjunto).filter(Inversion.conjunto.isnot(None), Inversion.anulado.is_(False)).distinct().order_by(Inversion.conjunto)],
@@ -3439,6 +3446,38 @@ def gasto_pendiente_aprobar(gid):
         db.session.rollback()
         errores_flash(e)
     return redirect(url_for("gastos_pendientes"))
+
+
+@app.route("/adjunto/<int:aid>")
+@requiere("cajero")
+def adjunto_ver(aid):
+    from models import Adjunto
+    ad = get_or_404(Adjunto, aid)
+    if ad.entidad == "pendiente" and not current_user.puede("admin"):
+        abort(404)
+    resp = make_response(ad.datos or b"")
+    resp.headers["Content-Type"] = ad.mime or "application/octet-stream"
+    resp.headers["Content-Disposition"] = f'inline; filename="{(ad.nombre or "comprobante").replace(chr(34), "")}"'
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
+@app.route("/gastos/pendientes/<int:gid>/adjunto", methods=["POST"])
+@requiere("admin")
+def gasto_pendiente_adjunto(gid):
+    from models import GastoPendiente
+    gp = get_or_404(GastoPendiente, gid)
+    try:
+        sop = leer_soporte(request.files.get("soporte"))
+        if not sop:
+            raise ErrorNegocio("Elige la foto o el PDF del comprobante.")
+        services.adjuntar("pendiente", gp.id, *sop)
+        db.session.commit()
+        flash("Comprobante adjuntado.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("gastos_pendientes") + f"#gp-{gid}")
 
 
 @app.route("/gastos/pendientes/<int:gid>/aprobar-ingreso", methods=["POST"])

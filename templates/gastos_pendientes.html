@@ -11,6 +11,11 @@
   <div><b style="font-size:1.25rem;color:#178a4c">+ {{ g.valor|pesos }}</b>{% if g.beneficiario %} · pagó {{ g.beneficiario }}{% endif %}
     <div class="muted">{{ g.reportado_por or 'Sin nombre' }} · {{ (g.fecha_reporte or g.creado)|fh }}{% if g.medio_txt %} · {{ g.medio_txt }}{% endif %}{% if g.referencia %} · ref. {{ g.referencia }}{% endif %}</div>
     {% if g.texto %}<p style="margin:6px 0 0">💬 «{{ g.texto }}»</p>{% endif %}</div>
+  {% if adj.get(g.id) %}<a href="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" target="_blank" style="display:inline-block;margin-top:8px"><img src="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" alt="Comprobante" style="max-height:150px;max-width:220px;border-radius:8px;border:1px solid #ddd;object-fit:contain;background:#fff" onerror="this.replaceWith(document.createTextNode('📎 Ver comprobante (PDF)'))"></a>
+  {% else %}<form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">📎 Sin comprobante:</small>
+    <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>{% endif %}
+
   {% if duplicados[g.id] %}<div class="note" style="border-left-color:#c0392b;background:#fdecea;margin-top:8px">⚠ <b>Revisa si está repetido:</b>
     {% for motivo, x in duplicados[g.id] %}<br>· {{ motivo }}:
       {% if x.venta is defined %}<a href="{{ url_for('venta_detalle', vid=x.venta_id) }}">{{ x.venta.folio }}</a> · {{ x.venta.cliente_nombre or '' }} · {{ x.tipo }} {{ x.valor|pesos }} en {{ x.medio.nombre }} · {{ x.fecha|fh }}{% if x.referencia %} · ref. {{ x.referencia }}{% endif %}
@@ -42,6 +47,11 @@
       <div class="muted">{{ g.reportado_por or 'Sin nombre' }} · {{ (g.fecha_reporte or g.creado)|fh }}{% if g.medio_txt %} · {{ g.medio_txt }}{% endif %}{% if g.referencia %} · ref. {{ g.referencia }}{% endif %}</div>
       {% if g.texto %}<p style="margin:6px 0 0">💬 «{{ g.texto }}»</p>{% endif %}</div>
   </div>
+  {% if adj.get(g.id) %}<a href="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" target="_blank" style="display:inline-block;margin-top:8px"><img src="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" alt="Comprobante" style="max-height:150px;max-width:220px;border-radius:8px;border:1px solid #ddd;object-fit:contain;background:#fff" onerror="this.replaceWith(document.createTextNode('📎 Ver comprobante (PDF)'))"></a>
+  {% else %}<form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">📎 Sin comprobante:</small>
+    <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>{% endif %}
+
   <form method="post" action="{{ url_for('gasto_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Aprobar este gasto? Desde ahí sí descuenta de la caja elegida.">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row c4">
@@ -92,7 +102,7 @@
     <button class="btn sec">Agregar como pendientes</button>
   </form>
   <hr>
-  <form method="post" id="f-uno">
+  <form method="post" id="f-uno" enctype="multipart/form-data">
     <div class="field"><label>Tipo</label><select class="input" name="tipo" id="gp-tipo"><option value="gasto">Gasto (sale plata)</option><option value="ingreso">Pago o abono de un cliente (entra plata)</option></select></div>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="origen" value="whatsapp">
     <div class="form-row c4">
@@ -106,6 +116,7 @@
       <div class="field"><label>Nº comprobante</label><input class="input" name="referencia" id="gp-ref"></div>
     </div>
     <div class="field"><label>Mensaje</label><input class="input" name="texto" id="gp-texto"></div>
+    <div class="field"><label>Foto del comprobante (opcional)</label><input class="input" type="file" name="soporte" id="gp-soporte" accept="image/*,application/pdf"></div>
     <button class="btn sec" id="gp-guardar">Agregar como pendiente</button>
   </form>
 </details>
@@ -113,7 +124,7 @@
 {% if revisados %}
 <div class="card"><h2 style="margin-bottom:8px">Revisados recientemente</h2>
   <div class="table-wrap"><table><thead><tr><th>Reporte</th><th>Mensaje</th><th class="num">Valor</th><th>Resultado</th><th>Revisó</th></tr></thead><tbody>
-  {% for g in revisados %}<tr><td>{{ (g.fecha_reporte or g.creado)|fh }}<br><small class="muted">{{ g.reportado_por or '' }}</small></td><td>{{ g.texto or '' }}</td>
+  {% for g in revisados %}<tr><td>{{ (g.fecha_reporte or g.creado)|fh }}<br><small class="muted">{{ g.reportado_por or '' }}</small></td><td>{{ g.texto or '' }}{% if adj.get(g.id) %} <a href="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" target="_blank" title="Ver comprobante">📎</a>{% endif %}</td>
     <td class="num">{{ g.valor|pesos }}</td><td><span class="badge {{ 'ok' if g.estado == 'aprobado' else 'warn' }}">{{ g.estado }}</span> {{ g.resultado or '' }}</td>
     <td>{{ g.revisado_por.nombre if g.revisado_por else '' }}<br><small class="muted">{{ g.revisado_fecha|fh if g.revisado_fecha else '' }}</small></td></tr>{% endfor %}
   </tbody></table></div></div>

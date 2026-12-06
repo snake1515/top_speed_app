@@ -2182,6 +2182,28 @@ def nuevo_gasto_pendiente(usuario, d):
     return g, "nuevo"
 
 
+def adjuntar(entidad, ref_id, datos, mime, nombre):
+    from models import Adjunto
+    a = Adjunto(entidad=entidad, ref_id=ref_id, datos=datos, mime=mime, nombre=(nombre or "comprobante")[:160])
+    db.session.add(a)
+    db.session.flush()
+    return a
+
+
+def _pasar_adjunto(gp, destino, obj):
+    """Al aprobar, el comprobante del pendiente queda como soporte del registro que se creó."""
+    from models import Adjunto, InversionSoporte
+    a = Adjunto.query.filter_by(entidad="pendiente", ref_id=gp.id).order_by(Adjunto.id.desc()).first()
+    if a is None or obj is None:
+        return
+    if destino == "pago_compra":
+        obj.soporte, obj.soporte_mime, obj.soporte_nombre = a.datos, a.mime, a.nombre
+    elif destino == "inversion":
+        obj.soportes.append(InversionSoporte(nombre=a.nombre or "comprobante.jpg", mime=a.mime, datos=a.datos))
+    else:   # gasto | abono
+        adjuntar(destino, obj.id, a.datos, a.mime, a.nombre)
+
+
 def posibles_duplicados_ingreso(gp, dias=3):
     """Pagos ya registrados que pueden ser el mismo que reportaron: mismo comprobante, o mismo valor por esos días."""
     from datetime import timedelta
@@ -2252,10 +2274,12 @@ def aprobar_ingreso_pendiente(gp, usuario, venta, valor, medio, referencia=""):
         raise ErrorNegocio(*errores)
     if turno_abierto():
         registrar_abono(venta, usuario, valor, medio, ref)
+        pg = PagoVenta.query.filter_by(venta_id=venta.id, tipo="abono").order_by(PagoVenta.id.desc()).first()
         donde = "en la caja del día" if medio.es_efectivo else "directo a la caja mayor"
     else:
-        abono_directo_caja_mayor(venta, usuario, valor, medio, ref)
+        pg = abono_directo_caja_mayor(venta, usuario, valor, medio, ref)
         donde = "directo a la caja mayor (no había caja abierta)"
+    _pasar_adjunto(gp, "abono", pg)
     res = f"Abono a {venta.folio} · {venta.cliente_nombre or 'cliente'} por {pesos(valor)} en {medio.nombre}, {donde}; saldo {pesos(venta.saldo)}"
     gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]
     return res
@@ -2307,6 +2331,7 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
                         usuario_id=usuario.id, conjunto=nombre_conjunto(conjunto))
         db.session.add(inv)
         db.session.flush()
+        _pasar_adjunto(gp, "inversion", inv)
         quien = f"pagado por {socio.nombre}" if socio else "del fondo común"
         parte = f" · parte de «{inv.conjunto}»" if inv.conjunto else ""
         res = f"Aporte inicial «{descripcion}» por {pesos(valor)} en {medio.nombre}, {quien} (Inversión inicial · {categoria_inv}{parte})"
@@ -2316,6 +2341,7 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
         if fuente == "mayor":
             mm = pagar_desde_caja_mayor(usuario, "gasto", valor, medio, categoria=categoria, descripcion=descripcion,
                                         beneficiario=gp.beneficiario or "")
+            _pasar_adjunto(gp, "gasto", db.session.get(Gasto, mm.ref_id))
             res = f"Gasto «{descripcion}» por {pesos(valor)} en {medio.nombre} {donde} ({mm.folio})"
         else:
             g = Gasto(categoria=categoria, descripcion=descripcion[:200], valor=valor, medio=medio, usuario_id=usuario.id,
@@ -2324,6 +2350,7 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
             db.session.flush()
             if fuente == "caja":
                 g.mov_caja_id = mov_caja("egreso", valor, medio, f"Gasto: {descripcion[:150]}", "gasto", g.id, usuario.id).id
+            _pasar_adjunto(gp, "gasto", g)
             res = f"Gasto «{descripcion}» por {pesos(valor)} en {medio.nombre} {donde}"
     else:
         if fuente == "mayor":
@@ -2331,6 +2358,7 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
                                    beneficiario=gp.beneficiario or "")
         else:
             pagar_compra(compra, usuario, valor, medio, fuente == "caja")
+        _pasar_adjunto(gp, "pago_compra", compra.pagos[-1] if compra.pagos else None)
         prov = compra.proveedor.nombre if compra.proveedor else "proveedor"
         res = f"Pago a {prov} · compra C-{compra.numero:05d} por {pesos(valor)} en {medio.nombre} {donde}"
     gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]

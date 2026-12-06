@@ -68,7 +68,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       <h2 style="margin-bottom:8px">Pagos y abonos</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Fecha</th><th>Tipo</th><th>Medio</th><th>Referencia</th><th class="num">Valor</th><th></th></tr></thead>
-        <tbody>{% for pg in v.pagos %}<tr class="{{ 'anulada' if pg.anulado }}"><td>{{ pg.fecha|fh }}</td><td>{{ pg.tipo|capitalize }}{% if pg.anulado %} <span class="badge err">reversado</span>{% endif %}</td><td>{{ pg.medio.nombre }}</td><td>{{ pg.referencia or '' }}</td><td class="num">{{ pg.valor|pesos }}</td>
+        <tbody>{% for pg in v.pagos %}<tr class="{{ 'anulada' if pg.anulado }}"><td>{{ pg.fecha|fh }}</td><td>{{ pg.tipo|capitalize }}{% if pg.anulado %} <span class="badge err">reversado</span>{% endif %}</td><td>{{ pg.medio.nombre }}</td><td>{{ pg.referencia or '' }}{% if adj_abonos.get(pg.id) %} <a href="{{ url_for('adjunto_ver', aid=adj_abonos[pg.id]) }}" target="_blank" title="Ver comprobante">📎</a>{% endif %}</td><td class="num">{{ pg.valor|pesos }}</td>
           <td>{% if pg.tipo == 'abono' and not pg.anulado and not v.anulada %}
             <details class="reverso"><summary class="btn ghost sm">Reversar</summary>
               <form method="post" action="{{ url_for('venta_abono_reversar', vid=v.id, pid=pg.id) }}" data-confirm="¿Reversar el abono de {{ pg.valor|pesos }}? El dinero sale de la caja y el cliente vuelve a deberlo." style="display:flex;gap:6px;margin-top:6px">

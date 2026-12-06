@@ -1334,6 +1334,26 @@ class Gasto(db.Model):
     periodo = db.Column(db.String(7))   # "2026-11": mes al que corresponde el pago de un gasto fijo
 
 
+class Adjunto(db.Model):
+    """Foto o PDF de soporte (comprobante) de un pendiente por aprobar, un gasto o un abono."""
+    __tablename__ = "ts_adjuntos"
+    id = db.Column(db.Integer, primary_key=True)
+    entidad = db.Column(db.String(20), nullable=False, index=True)   # pendiente | gasto | abono
+    ref_id = db.Column(db.Integer, nullable=False, index=True)
+    nombre = db.Column(db.String(160))
+    mime = db.Column(db.String(60))
+    datos = db.deferred(db.Column(db.LargeBinary))
+    creado = db.Column(db.DateTime, nullable=False, default=ahora)
+
+
+def adjuntos_de(entidad, ids):
+    """{ref_id: adjunto_id} del último adjunto de cada registro (para poner el 📎 en las listas)."""
+    ids = [i for i in ids if i]
+    if not ids:
+        return {}
+    return {a.ref_id: a.id for a in Adjunto.query.filter(Adjunto.entidad == entidad, Adjunto.ref_id.in_(ids)).order_by(Adjunto.id).all()}
+
+
 class GastoPendiente(db.Model):
     """Gasto reportado (ej. en el grupo de WhatsApp) que espera aprobación: no mueve plata hasta que se aprueba."""
     __tablename__ = "ts_gastos_pendientes"
