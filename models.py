@@ -80,7 +80,8 @@ CLASE_EGRESO = {"compra": "Pago a proveedor", "proveedor": "Pago a proveedor", "
                 "caja_mayor": "Traslado a caja mayor"}
 CATEGORIAS_GASTO = ["Arriendo", "Servicios públicos", "Internet y teléfono", "Transporte y domicilios",
                     "Publicidad", "Mantenimiento del local", "Papelería y empaques", "Impuestos",
-                    "Contador", "Comisiones bancarias", "Otros"]
+                    "Contador", "Comisiones bancarias", "Fletes de devolución (contraentrega)", "Otros"]
+CAT_FLETE_DEV = "Fletes de devolución (contraentrega)"
 TIPOS_PAGO_EMP = {"fijo": "Sueldo fijo", "comision": "Solo comisión", "mixto": "Sueldo + comisión"}
 UNIDADES = ["unidad", "par", "juego", "kit", "litro", "galón", "metro", "caja"]
 
@@ -976,6 +977,11 @@ class Venta(db.Model):
     desc_extra = db.Column(db.Float, default=0)        # descuento dado después de la venta (ventas a crédito)
     desc_extra_motivo = db.Column(db.String(300))
     contraentrega = db.Column(db.Boolean, default=False)
+    # contraentrega que el cliente no recibió: la mercancía vuelve y el flete lo paga Moto Speed
+    ce_rechazada = db.Column(db.Boolean, default=False)
+    ce_rechazo_fecha = db.Column(db.DateTime)
+    ce_rechazo_motivo = db.Column(db.String(200))
+    ce_flete = db.Column(db.Float)                 # lo que cobró la transportadora (None = aún no se sabe)
     guia_numero = db.Column(db.Integer)
     guia_transportadora = db.Column(db.String(60))
     guia_externa = db.Column(db.String(60))     # número de guía que da la transportadora

@@ -2337,6 +2337,58 @@ def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=
     return res
 
 
+def contraentrega_no_recibida(venta, usuario, motivo, flete=None, pago="pendiente", medio=None):
+    """El cliente no recibió el envío contraentrega: los repuestos vuelven al inventario, la deuda queda en cero
+    y el flete (ida y devuelta, varía por ciudad y peso) lo asume Moto Speed como gasto.
+    pago: «caja» o «mayor» (ya se pagó de ahí), «pendiente» (queda en Por aprobar hasta que se pague) o «sin_costo»."""
+    from models import CAT_FLETE_DEV, GastoPendiente
+    if not venta.contraentrega:
+        raise ErrorNegocio("Esta venta no es contraentrega.")
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    if venta.ce_rechazada:
+        raise ErrorNegocio("Esta contraentrega ya se marcó como no recibida.")
+    if (venta.pagado or 0) > 0.5:
+        raise ErrorNegocio(f"El cliente ya pagó {pesos(venta.pagado)} de esta venta: usa una devolución normal.")
+    motivo = (motivo or "").strip()
+    errores = []
+    if len(motivo) < 3:
+        errores.append("Escribe por qué no la recibió (ej. no contestó, dijo que ya no la necesitaba).")
+    flete = round(flete) if flete else 0
+    if pago not in ("caja", "mayor", "pendiente", "sin_costo"):
+        errores.append("Elige cómo se paga el flete.")
+    if pago in ("caja", "mayor"):
+        if flete <= 0:
+            errores.append("Escribe cuánto cobró la transportadora por el flete.")
+        if medio is None:
+            errores.append("Elige el medio con que se pagó el flete.")
+    if errores:
+        raise ErrorNegocio(errores)
+    cantidades = {it.id: it.cantidad - (it.devuelto or 0) for it in venta.items if it.cantidad - (it.devuelto or 0) > TOL}
+    if cantidades:
+        devolver(venta, usuario, cantidades, medio or efectivo(), f"Contraentrega no recibida: {motivo}", modo="saldo")
+    transp = venta.guia_transportadora or config().guia_transportadora or "Transportadora"
+    desc = f"Flete devolución contraentrega {venta.folio} · {venta.cliente_nombre or ''} · {venta.envio_ciudad or ''} ({transp})"[:200]
+    res = f"{venta.folio}: mercancía de vuelta al inventario y deuda en $ 0."
+    if pago == "mayor":
+        mm = pagar_desde_caja_mayor(usuario, "gasto", flete, medio, categoria=CAT_FLETE_DEV, descripcion=desc, beneficiario=transp)
+        res += f" Flete {pesos(flete)} pagado de la caja mayor ({mm.folio})."
+    elif pago == "caja":
+        g = Gasto(categoria=CAT_FLETE_DEV, descripcion=desc, valor=flete, medio=medio, usuario_id=usuario.id)
+        db.session.add(g)
+        db.session.flush()
+        g.mov_caja_id = mov_caja("egreso", flete, medio, f"Gasto: {desc[:150]}", "gasto", g.id, usuario.id).id
+        res += f" Flete {pesos(flete)} pagado de la caja del día."
+    elif pago == "pendiente":
+        gp, _ = nuevo_gasto_pendiente(usuario, {"tipo": "gasto", "valor": flete, "reportado_por": usuario.nombre,
+                                                 "beneficiario": transp, "fecha_reporte": ahora(), "origen": "contraentrega",
+                                                 "texto": desc + (" · falta el valor: complétalo al aprobar" if not flete else "")})
+        res += (f" Flete {pesos(flete)}" if flete else " Flete") + " quedó en Por aprobar hasta que se pague."
+    venta.ce_rechazada, venta.ce_rechazo_fecha, venta.ce_rechazo_motivo = True, ahora(), motivo[:200]
+    venta.ce_flete = flete or None
+    return res
+
+
 def rechazar_gasto_pendiente(gp, usuario, motivo):
     if gp.estado != "pendiente":
         raise ErrorNegocio("Ese gasto ya fue revisado.")

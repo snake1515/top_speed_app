@@ -285,7 +285,7 @@ def proteger_post():
 # endpoint → pestaña. Cada POST exitoso (redirige y no dejó errores) deja un mensaje para los demás usuarios
 # en el mismo buzón de las ventas anuladas. No incluye la operación diaria (ventas, caja, tienda, preventa).
 AVISOS_CAMBIOS = {
-    "ingreso_pendiente_aprobar": "Cartera", "compra_socio_aporte": "Compras", "compra_pago_socio": "Compras",
+    "ingreso_pendiente_aprobar": "Cartera", "venta_ce_no_recibida": "Ventas", "compra_socio_aporte": "Compras", "compra_pago_socio": "Compras",
     "producto_form": "Repuestos", "producto_foto_borrar": "Repuestos", "productos_imagenes_zip": "Repuestos",
     "categorias": "Categorías",
     "compra_nueva": "Compras", "compra_pago": "Compras", "compra_devolver": "Compras", "compra_anular": "Compras", "compra_editar": "Compras",
@@ -2896,6 +2896,23 @@ def compra_pago(cid):
         db.session.rollback()
         errores_flash(e)
     return redirect(url_for("compra_detalle", cid=cid))
+
+
+@app.route("/ventas/<int:vid>/contraentrega-no-recibida", methods=["POST"])
+@requiere("admin")
+def venta_ce_no_recibida(vid):
+    v = get_or_404(Venta, vid)
+    f = request.form
+    try:
+        res = services.contraentrega_no_recibida(v, current_user, f.get("motivo"), n(f.get("flete")) or None, f.get("pago"),
+                                                 db.session.get(MedioPago, int(f.get("medio_id") or 0)))
+        g.aviso_texto = res
+        db.session.commit()
+        flash(res, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid))
 
 
 @app.route("/ventas/<int:vid>/devuelta", methods=["POST"])

@@ -236,7 +236,12 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     <details class="card" id="envio" {{ 'open' if v.contraentrega }}>
       <summary>📦 Envío contraentrega{% if v.contraentrega %} · guía {{ v.guia_folio }}{% else %} (generar guía){% endif %}</summary>
       {% if v.contraentrega %}
+      {% if v.ce_rechazada %}
+      <p class="note" style="margin:10px 0 6px;border-left-color:#c0392b;background:#fdecea">↩ <b>El cliente no recibió</b> ({{ v.ce_rechazo_fecha|fh }}): {{ v.ce_rechazo_motivo }}.
+        La mercancía volvió al inventario. Flete a cargo de Moto Speed: {{ v.ce_flete|pesos if v.ce_flete else 'por definir (en Por aprobar)' }}.</p>
+      {% else %}
       <p style="margin:10px 0 6px">La transportadora le cobra <b>{{ v.saldo|pesos }}</b>{{ ' + envío' if v.envio_mas_envio }} a {{ v.cliente_nombre }} en <b>{{ v.envio_ciudad }}</b>. Cuando pague, regístralo como abono.</p>
+      {% endif %}
       <div class="actions" style="margin-bottom:8px">
         <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id) }}" target="_blank">🧾 Guía en tirilla</a>
         <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id, formato='hoja') }}" target="_blank">📄 Guía en hoja carta</a>
@@ -246,7 +251,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="field"><label>Nombre del destinatario</label><input class="input" name="nombre" required value="{{ v.cliente_nombre or (v.cliente.nombre if v.cliente else '') }}"></div>
         <div class="form-row">
-          <div class="field"><label>Teléfono</label><input class="input" name="telefono" required value="{{ cli_tel }}"></div>
+          <div class="field"><label>Teléfono</label><input class="input" name="telefono" required value="{{ cli_tel or '' }}"></div>
           <div class="field"><label>CC / NIT</label><input class="input" name="documento" value="{{ v.cliente_doc or (v.cliente.documento if v.cliente and v.cliente.documento else '') }}"></div>
         </div>
         <div class="form-row">
@@ -262,6 +267,27 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         <div class="actions" style="margin-top:8px"><button class="btn sm">{{ 'Guardar cambios' if v.contraentrega else 'Generar guía' }}</button>
           {% if v.contraentrega %}<button class="btn sm ghost" name="quitar" value="1" formnovalidate>Quitar contraentrega</button>{% endif %}</div>
       </form>
+      {% if v.contraentrega and not v.ce_rechazada and not v.anulada and current_user.puede('admin') %}
+      <details style="margin-top:12px;border-top:1px solid var(--line,#ddd);padding-top:10px"><summary style="cursor:pointer"><b>↩ El cliente no recibió el envío</b></summary>
+        {% if v.pagado > 0.5 %}<p class="muted">El cliente ya pagó {{ v.pagado|pesos }}: usa la devolución normal.</p>{% else %}
+        <form method="post" action="{{ url_for('venta_ce_no_recibida', vid=v.id) }}" style="margin-top:8px"
+              data-confirm="¿El cliente no recibió? Los repuestos vuelven al inventario, la deuda de {{ v.saldo|pesos }} queda en cero y el flete lo asume Moto Speed.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="field"><label>¿Por qué no lo recibió?</label><input class="input" name="motivo" required placeholder="Ej. no contestó, ya no lo necesitaba, dirección errada"></div>
+          <div class="form-row c3">
+            <div class="field"><label>Flete que cobra la transportadora</label><input class="input" name="flete" data-pesos inputmode="numeric" placeholder="Ida + devuelta">
+              <div class="hint">Varía por ciudad y peso. Si aún no lo sabes, déjalo en blanco.</div></div>
+            <div class="field"><label>¿Cómo se paga?</label><select class="input" name="pago">
+              <option value="pendiente">Queda por aprobar (se paga después)</option>
+              <option value="mayor">Ya se pagó de la caja mayor</option>
+              <option value="caja">Ya se pagó de la caja del día</option>
+              <option value="sin_costo">No cobraron flete</option></select></div>
+            <div class="field"><label>Medio</label><select class="input" name="medio_id"><option value="">—</option>{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
+          </div>
+          <button class="btn sec">Registrar que no lo recibió</button>
+        </form>{% endif %}
+      </details>
+      {% endif %}
     </details>
     {% endif %}
 
