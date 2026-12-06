@@ -27,8 +27,8 @@
     <thead><tr><th>Fecha</th><th>Venta</th><th>Cliente</th><th>Medio</th><th>Recibió</th><th class="num">Abono</th><th class="num">Saldo actual</th></tr></thead>
     <tbody>{% for f in filas %}<tr>
       <td>{{ f.p.fecha|fh }}</td>
-      <td><a href="{{ url_for('venta_detalle', vid=f.v.id) }}">{{ f.v.folio }}</a></td>
-      <td>{% if f.v.cliente_id %}<a href="{{ url_for('cliente_detalle', cid=f.v.cliente_id) }}">{{ f.v.cliente_nombre }}</a>{% else %}{{ f.v.cliente_nombre or '—' }}{% endif %}</td>
+      <td><a href="{{ url_for('venta_detalle', vid=f.v.id) }}" data-modal="Venta {{ f.v.folio }}">{{ f.v.folio }}</a></td>
+      <td>{% if f.v.cliente_id %}<a href="{{ url_for('cliente_detalle', cid=f.v.cliente_id) }}" data-modal="{{ f.v.cliente_nombre }}">{{ f.v.cliente_nombre }}</a>{% else %}{{ f.v.cliente_nombre or '—' }}{% endif %}</td>
       <td>{{ f.p.medio.nombre }}{% if f.p.referencia %}<br><small class="muted">{{ f.p.referencia }}</small>{% endif %}</td>
       <td>{{ f.usuario }}</td>
       <td class="num"><b>{{ f.p.valor|pesos }}</b></td>
