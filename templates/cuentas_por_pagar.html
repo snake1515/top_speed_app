@@ -26,11 +26,11 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Compra</th><th>Factura</th><th>Fecha</th><th>Vence</th><th class="num">Total</th><th class="num">Pagado</th><th class="num">Saldo</th><th></th></tr></thead>
     <tbody>{% for c in d.compras %}{% set dias = (c.vence - hoy).days if c.vence else none %}
-      <tr><td><a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a>{% if d.socio %}<br><small class="muted">{{ c.proveedor.nombre if c.proveedor else '' }}{% if c.socio_medio %} · {{ c.socio_medio }}{% endif %}</small>{% endif %}</td>
+      <tr><td><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a>{% if d.socio %}<br><small class="muted">{{ c.proveedor.nombre if c.proveedor else '' }}{% if c.socio_medio %} · {{ c.socio_medio }}{% endif %}</small>{% endif %}</td>
         <td>{{ c.factura or '—' }}</td><td>{{ c.fecha|f }}</td>
         <td>{% if c.vence %}{{ c.vence|f }}<br>{% if dias < 0 %}<span class="badge err">vencida hace {{ -dias }} d</span>{% elif dias == 0 %}<span class="badge warn">vence hoy</span>{% elif dias <= 7 %}<span class="badge warn">en {{ dias }} d</span>{% else %}<small class="muted">en {{ dias }} d</small>{% endif %}{% else %}<small class="muted">sin fecha</small>{% endif %}</td>
         <td class="num">{{ c.total|pesos }}</td><td class="num">{{ c.pagado|pesos }}</td><td class="num"><b>{{ c.saldo|pesos }}</b></td>
-        <td>{% if current_user.puede('bodega') %}<a class="btn sm sec" href="{{ url_for('compra_detalle', cid=c.id) }}#pago">Pagar</a>{% endif %}</td></tr>
+        <td>{% if current_user.puede('bodega') %}<a class="btn sm sec" href="{{ url_for('compra_detalle', cid=c.id) }}#pago" data-modal="Pagar compra C-{{ '%05d'|format(c.numero) }}">Pagar</a>{% endif %}</td></tr>
     {% endfor %}</tbody>
   </table></div>
 </div>

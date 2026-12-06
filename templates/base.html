@@ -17,6 +17,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Moto Speed">
   <meta name="csrf" content="{{ csrf_token() }}">
+  <script>if (window.self !== window.top) document.documentElement.classList.add('embed');</script>
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -170,6 +171,34 @@
 {% if IMPRIMIR_AUTO %}<script>window.addEventListener('load', () => imprimirEnIframe({{ IMPRIMIR_AUTO|tojson }}));</script>
 {% elif CAJON_AUTO %}<script>window.addEventListener('load', () => abrirCajon());</script>{% endif %}
 <script src="{{ url_for('static', filename='formato.js', v=STATIC_V) }}"></script>
+<div class="vmodal" id="vmodal" aria-hidden="true"><div class="vmodal-caja">
+  <div class="vmodal-bar"><b id="vmodal-tit"></b><a class="btn sm ghost" id="vmodal-abrir" href="#" title="Abrir en la página completa">↗ Abrir</a><button type="button" class="btn sm sec" id="vmodal-x">✕ Cerrar</button></div>
+  <iframe id="vmodal-fr" title="Detalle"></iframe></div></div>
+<script>
+  // <a href="…" data-modal="Título">: abre la página en una ventana encima, sin salir de la lista
+  (() => {
+    if (document.documentElement.classList.contains('embed')) {
+      // dentro de la ventana: los enlaces a otras secciones se abren en la página principal
+      document.addEventListener('click', e => { const a = e.target.closest('a[href]'); if (!a || a.target || a.hasAttribute('download')) return;
+        const u = new URL(a.href, location.href); if (u.origin === location.origin && u.pathname !== location.pathname && !a.closest('form')) { e.preventDefault(); window.top.location.href = a.href; } });
+      return;
+    }
+    const m = document.getElementById('vmodal'), fr = document.getElementById('vmodal-fr');
+    let cargas = 0;
+    fr.addEventListener('load', () => { cargas++; });
+    function cerrar() { m.classList.remove('on'); document.body.style.overflow = ''; const cambio = cargas > 1; fr.src = 'about:blank'; cargas = 0; if (cambio) location.reload(); }
+    document.addEventListener('click', e => {
+      const a = e.target.closest('a[data-modal]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); cargas = 0;
+      document.getElementById('vmodal-tit').textContent = a.dataset.modal || '';
+      document.getElementById('vmodal-abrir').href = a.href;
+      fr.src = a.href; m.classList.add('on'); document.body.style.overflow = 'hidden';
+    });
+    document.getElementById('vmodal-x').onclick = cerrar;
+    m.addEventListener('click', e => { if (e.target === m) cerrar(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('on')) cerrar(); });
+  })();
+</script>
 {% block scripts %}{% endblock %}
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>

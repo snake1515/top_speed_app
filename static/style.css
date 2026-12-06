@@ -329,3 +329,17 @@ label > .fecha-dmy { display: inline-block; vertical-align: middle; }
 .pk-a-credito td { background: #fff7e0; }
 .fiado-chk { display: inline-flex; gap: 4px; align-items: center; font-size: .78rem; font-weight: 700; color: var(--warn); background: var(--warn-soft); border-radius: 99px; padding: 3px 9px; cursor: pointer; white-space: nowrap; }
 .fiado-chk input { margin: 0; }
+
+/* página abierta dentro de una ventana (modal con iframe): sin menú ni barra */
+html.embed .topbar, html.embed .sidebar, html.embed #menu-toggle, html.embed .overlay { display: none !important; }
+html.embed .layout { display: block; background: none; min-height: 0; }
+html.embed .main { padding: 14px 16px 30px; }
+html.embed body { background: var(--bg, #f5f5f2); }
+/* ventana para ver un registro sin salir de la lista */
+.vmodal { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 18px; }
+.vmodal.on { display: flex; }
+.vmodal-caja { background: #fff; border-radius: 14px; width: min(1000px, 100%); height: min(88vh, 1100px); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.vmodal-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #e5e2d8; }
+.vmodal-bar b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vmodal iframe { flex: 1; border: 0; width: 100%; }
+@media (max-width: 640px) { .vmodal { padding: 0; } .vmodal-caja { height: 100%; border-radius: 0; } }
