@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 
 import facturacion
 from models import siguiente as _siguiente
+from models import billetes_para
 import inversion as invmod
 import exportar
 import importador
@@ -843,6 +844,9 @@ def pos_venta():
         except Exception:
             db.session.rollback()
     return jsonify(ok=True, id=v.id, folio=v.folio, total=v.total, cambio=v.cambio, saldo=v.saldo,
+                   recibido_ef=sum((p.recibido or 0) for p in v.pagos if p.recibido),
+                   billetes=[[d, k] for d, k in billetes_para(v.cambio or 0)],
+                   devuelta_url=url_for("venta_devuelta", vid=v.id),
                    ticket=url_for("venta_ticket", vid=v.id), detalle=url_for("venta_detalle", vid=v.id),
                    guia=url_for("venta_guia", vid=v.id) if v.contraentrega else "",
                    whatsapp=wa_link(v.cliente_tel, texto_recibo(v)) if v.cliente_tel else "")
@@ -1918,6 +1922,7 @@ def turno_detalle(tid):
     return render_template("turno_detalle.html", t=t, r=r, denoms=json.loads(t.denominaciones or "{}"),
                            denominaciones=DENOMINACIONES,
                            es_ultima=(Turno.query.order_by(Turno.id.desc()).first().id == t.id),
+                           devueltas=Venta.query.filter(Venta.turno_id == t.id, Venta.cambio > 0).order_by(Venta.fecha).all(),
                            hay_abierta=turno_abierto() is not None,
                            medios_no_ef=[m for m in MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
                                          if not m.es_efectivo])
@@ -2889,6 +2894,29 @@ def compra_pago(cid):
         db.session.rollback()
         errores_flash(e)
     return redirect(url_for("compra_detalle", cid=cid))
+
+
+@app.route("/ventas/<int:vid>/devuelta", methods=["POST"])
+@requiere("cajero")
+def venta_devuelta(vid):
+    """La cajera confirma que entregó la devuelta (o dice cuánto entregó de verdad)."""
+    v = get_or_404(Venta, vid)
+    d = request.get_json(silent=True) or request.form
+    if not (v.cambio or 0) > 0:
+        return jsonify(ok=False, errores=["Esta venta no tiene devuelta."]), 400
+    entregado = n(d.get("entregado")) if d.get("entregado") not in (None, "") else None
+    v.devuelta_ok, v.devuelta_fecha, v.devuelta_por_id = True, ahora(), current_user.id
+    v.devuelta_entregada = entregado if entregado is not None and abs(entregado - v.cambio) > 0.5 else None
+    v.devuelta_nota = (d.get("nota") or "").strip()[:200] or None
+    if v.devuelta_entregada is not None:
+        dif = v.devuelta_entregada - v.cambio
+        db.session.add(Mensaje(tipo="alerta", para="admin", url=url_for("venta_detalle", vid=v.id), autor_id=current_user.id,
+                               titulo=f"Devuelta distinta en {v.folio}"[:160],
+                               texto=(f"{current_user.nombre} dice que entregó {pesos(v.devuelta_entregada)} de devuelta y debía entregar "
+                                      f"{pesos(v.cambio)}: {'sobran' if dif < 0 else 'faltan'} {pesos(abs(dif))} en el cajón."
+                                      + (f" Nota: {v.devuelta_nota}" if v.devuelta_nota else ""))[:500]))
+    db.session.commit()
+    return jsonify(ok=True)
 
 
 @app.route("/compras/<int:cid>/pago-socio", methods=["POST"])

@@ -56,6 +56,14 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       {% if notas.otras %}<p class="note" style="border-left-color:#888;background:#f6f4ee">📝 {{ notas.otras|join(' · ') }}</p>{% endif %}
     </div>
 
+    {% if v.cambio and v.cambio > 0 %}
+    {% set rec = v.pagos|selectattr('recibido')|sum(attribute='recibido') %}
+    <p class="note" style="{{ 'border-left-color:#178a4c;background:#eefaf2' if v.devuelta_ok and v.devuelta_entregada is none else 'border-left-color:#c98a00;background:#fff7e0' }}">
+      💵 Efectivo recibido {{ rec|pesos }} · devuelta {{ v.cambio|pesos }} —
+      {% if v.devuelta_ok and v.devuelta_entregada is none %}✔ entregada, confirmó {{ v.devuelta_por.nombre if v.devuelta_por else '' }} {{ v.devuelta_fecha|fh if v.devuelta_fecha else '' }}
+      {% elif v.devuelta_ok %}⚠ {{ v.devuelta_por.nombre if v.devuelta_por else '' }} dice que entregó <b>{{ v.devuelta_entregada|pesos }}</b>{% if v.devuelta_nota %} ({{ v.devuelta_nota }}){% endif %}
+      {% else %}⚠ sin confirmar que se entregó{% endif %}</p>
+    {% endif %}
     <div class="card">
       <h2 style="margin-bottom:8px">Pagos y abonos</h2>
       <div class="table-wrap"><table>

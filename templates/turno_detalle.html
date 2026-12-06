@@ -82,6 +82,20 @@
     {% if r.ventas_credito %}<div class="sum-row"><span>Vendido a crédito</span><b>{{ r.ventas_credito|pesos }}</b></div>{% endif %}
   </div>
 </div>
+{% if devueltas %}
+<div class="card">
+  <h2 style="margin-bottom:8px">Devueltas en efectivo</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Hora</th><th>Venta</th><th class="num">Total</th><th class="num">Recibido</th><th class="num">Devuelta</th><th>Confirmación</th></tr></thead>
+    <tbody>{% for v in devueltas %}<tr><td>{{ v.fecha|fh }}</td><td><a href="{{ url_for('venta_detalle', vid=v.id) }}">{{ v.folio }}</a>{% if v.anulada %} <span class="badge">anulada</span>{% endif %}</td>
+      <td class="num">{{ v.total|pesos }}</td><td class="num">{{ (v.pagos|selectattr('recibido')|sum(attribute='recibido'))|pesos }}</td><td class="num"><b>{{ v.cambio|pesos }}</b></td>
+      <td>{% if v.devuelta_ok and v.devuelta_entregada is none %}✔ {{ v.devuelta_por.nombre if v.devuelta_por else '' }}
+          {% elif v.devuelta_ok %}<span class="badge warn">entregó {{ v.devuelta_entregada|pesos }}</span> <small>{{ v.devuelta_nota or '' }}</small>
+          {% else %}<span class="badge warn">sin confirmar</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td colspan="4"><b>Total devueltas</b></td><td class="num"><b>{{ devueltas|rejectattr('anulada')|sum(attribute='cambio')|pesos }}</b></td><td></td></tr></tfoot>
+  </table></div>
+</div>
+{% endif %}
 <div class="card">
   <h2 style="margin-bottom:8px">Movimientos</h2>
   <div class="table-wrap"><table>

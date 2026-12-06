@@ -956,6 +956,13 @@ class Venta(db.Model):
     costo = db.Column(db.Float, nullable=False, default=0)
     pagado = db.Column(db.Float, nullable=False, default=0)
     cambio = db.Column(db.Float, nullable=False, default=0)
+    # confirmación de la devuelta en efectivo: quién dijo que la entregó y cuánto (si entregó otra cantidad)
+    devuelta_ok = db.Column(db.Boolean)
+    devuelta_fecha = db.Column(db.DateTime)
+    devuelta_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    devuelta_por = db.relationship("Usuario", foreign_keys=[devuelta_por_id])
+    devuelta_entregada = db.Column(db.Float)   # lo que dijo haber entregado si fue distinto a la devuelta
+    devuelta_nota = db.Column(db.String(200))
     devuelto = db.Column(db.Float, nullable=False, default=0)        # valor devuelto por el cliente
     costo_devuelto = db.Column(db.Float, nullable=False, default=0)
     iva_devuelto = db.Column(db.Float, nullable=False, default=0)
@@ -1087,6 +1094,19 @@ class PagoVenta(db.Model):
     mov_caja_id = db.Column(db.Integer)
     anulado = db.Column(db.Boolean, nullable=False, default=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+
+
+DENOMS_COP = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50]
+
+
+def billetes_para(valor):
+    """Billetes y monedas sugeridos para entregar una devuelta: [(denominación, cantidad)]."""
+    out, resto = [], int(round(valor))
+    for d in DENOMS_COP:
+        n, resto = divmod(resto, d)
+        if n:
+            out.append((d, n))
+    return out
 
 
 class Devolucion(db.Model):
