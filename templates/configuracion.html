@@ -30,15 +30,16 @@ document.getElementById('gps').addEventListener('click', e => { const b = e.targ
 
   <div class="card" id="medios">
     <h2 style="margin-bottom:4px">Medios de pago</h2>
-    <p class="muted" style="margin-top:0">Cada medio se cuadra por separado al cerrar la caja. El «Detalle» (número de Nequi, cuenta) se muestra en la tienda online.</p>
+    <p class="muted" style="margin-top:0">Cada medio se cuadra por separado al cerrar la caja. El «Detalle» (número de Nequi, cuenta) se muestra en la tienda online. La casilla <b>x1000</b> es el 4x1000 que cobra el banco por cada pago que sale de esa cuenta (BOLD = 4): al pagar desde la caja mayor se registra solo como «Comisiones bancarias».</p>
     <p class="hint" style="margin-top:0">💡 <b>Crédito</b> y <b>Contraentrega</b> no están aquí porque no son medios de pago: no entra plata en ese momento. Se eligen al cobrar (botones «Crédito» y «📦 Contraentrega») y el saldo queda en Cartera hasta que llegue el abono.</p>
     {% for m in medios %}
-    <form method="post" class="form-row" style="grid-template-columns:1.1fr .9fr 1.3fr 50px auto auto;align-items:center;gap:6px;margin-bottom:6px">
+    <form method="post" class="form-row" style="grid-template-columns:1.1fr .9fr 1.3fr 50px 74px auto auto;align-items:center;gap:6px;margin-bottom:6px">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="seccion" value="medio"><input type="hidden" name="id" value="{{ m.id }}">
       <input class="input" name="nombre" value="{{ m.nombre }}">
       {% if m.es_efectivo %}<span class="badge">Efectivo</span>{% else %}<select class="input" name="tipo">{% for k, v in TIPOS_MEDIO.items() if k != 'efectivo' %}<option value="{{ k }}" {{ 'selected' if m.tipo == k }}>{{ v }}</option>{% endfor %}</select>{% endif %}
       <input class="input" name="detalle" value="{{ m.detalle or '' }}" placeholder="Nº cuenta / celular">
       <input class="input" name="orden" value="{{ m.orden }}" title="Orden">
+      {% if m.es_efectivo %}<span></span>{% else %}<input class="input" name="gmf" value="{{ (m.gmf or 0)|round(2)|string|replace('.0','') }}" title="4x1000: cuánto cobra el banco por cada mil que sale de esta cuenta (BOLD = 4). Se registra solo como comisión bancaria al pagar desde la caja mayor." placeholder="x1000">{% endif %}
       {% if m.es_efectivo %}<span></span>{% else %}<label class="check" title="Activo"><input type="checkbox" name="activo" value="1" {{ 'checked' if m.activo }}></label>{% endif %}
       <button class="btn sm sec">✓</button>
     </form>

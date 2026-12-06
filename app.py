@@ -4135,6 +4135,8 @@ def configuracion():
                 m.tipo = f.get("tipo") if f.get("tipo") in TIPOS_MEDIO and f.get("tipo") != "efectivo" else "transferencia"
             m.detalle = (f.get("detalle") or "").strip()[:160] or None
             m.orden = int(n(f.get("orden"), 10))
+            if "gmf" in f:
+                m.gmf = 0 if m.es_efectivo else max(min(n(f.get("gmf"), 0), 50), 0)
             m.activo = True if m.es_efectivo else bool(f.get("activo"))
             db.session.add(m)
             db.session.commit()

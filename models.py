@@ -237,6 +237,8 @@ class MedioPago(db.Model):
     orden = db.Column(db.Integer, nullable=False, default=10)
     # medio conectado a Wompi: solo se acepta en una venta con un cobro de Wompi aprobado
     wompi = db.Column(db.Boolean, nullable=False, default=False)
+    # 4x1000: el banco cobra este valor por mil en cada pago o envío que sale de la cuenta (BOLD = 4)
+    gmf = db.Column(db.Float, default=0)
 
     @property
     def es_efectivo(self):
@@ -553,6 +555,7 @@ class MovCajaMayor(db.Model):
     def folio(self):
         return f"CE-{self.numero:04d}" if self.numero else ""
     mov_caja_id = db.Column(db.Integer, db.ForeignKey("ts_mov_caja.id"))  # movimiento enlazado en la caja diaria
+    gmf_de_id = db.Column(db.Integer)         # este egreso es el 4x1000 cobrado por el egreso con ese id
     turno_id = db.Column(db.Integer, db.ForeignKey("ts_turnos.id"))
     turno = db.relationship("Turno")
     anulado = db.Column(db.Boolean, nullable=False, default=False)

@@ -1930,8 +1930,10 @@ def mov_caja_mayor(usuario, tipo, valor, medio, concepto, categoria=None, a_caja
         raise ErrorNegocio(errores)
     if tipo == "salida":
         saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
-        if valor > saldo + 0.5:
-            raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para sacar {pesos(valor)}.")
+        extra = 0 if a_caja else gmf_de(medio, valor)
+        if valor + extra > saldo + 0.5:
+            raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para sacar {pesos(valor)}"
+                               + (f" más el 4x1000 ({pesos(extra)})." if extra else "."))
     mm = MovCajaMayor(tipo=tipo, valor=valor, medio=medio, usuario_id=usuario.id, categoria=(categoria or None) and categoria[:60],
                       origen="devolucion" if a_caja else "manual",
                       concepto=((concepto or "").strip() or ("Devuelto a la caja diaria" if a_caja else ""))[:200])
@@ -1940,6 +1942,8 @@ def mov_caja_mayor(usuario, tipo, valor, medio, concepto, categoria=None, a_caja
         mm.beneficiario = (beneficiario or "").strip()[:140] or None
     db.session.add(mm)
     db.session.flush()
+    if tipo == "salida" and not a_caja:
+        cobrar_gmf(usuario, mm)
     if a_caja:
         t = turno_abierto()
         if t is None:
@@ -1976,6 +1980,7 @@ def anular_caja_mayor(usuario, mm):
         g = db.session.get(Gasto, mm.ref_id)
         if g is not None:
             g.anulado = True
+    _anular_gmf(mm)
     mm.anulado = True
 
 
@@ -2070,8 +2075,10 @@ def pagar_desde_caja_mayor(usuario, clase, valor, medio, compra=None, categoria=
     if errores:
         raise ErrorNegocio(errores)
     saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
-    if valor > saldo + 0.5:
-        raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para pagar {pesos(valor)}.")
+    extra = gmf_de(medio, valor)
+    if valor + extra > saldo + 0.5:
+        raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para pagar {pesos(valor)}"
+                           + (f" más el 4x1000 ({pesos(extra)})." if extra else "."))
     if clase == "proveedor":
         pagar_compra(compra, usuario, valor, medio, False)
         prov = compra.proveedor.nombre if compra.proveedor else "proveedor"
@@ -2090,7 +2097,43 @@ def pagar_desde_caja_mayor(usuario, clase, valor, medio, compra=None, categoria=
     mm.numero = siguiente("sig_egreso_mayor")
     db.session.add(mm)
     db.session.flush()
+    cobrar_gmf(usuario, mm)
     return mm
+
+
+def gmf_de(medio, valor):
+    """4x1000 (u otra tasa por mil) que cobra el banco por sacar `valor` de ese medio."""
+    tasa = (getattr(medio, "gmf", 0) or 0) if medio is not None else 0
+    return round((valor or 0) * tasa / 1000) if tasa > 0 else 0
+
+
+def cobrar_gmf(usuario, mm):
+    """Registra el 4x1000 de una salida de la caja mayor como gasto «Comisiones bancarias», enlazado a ella."""
+    from models import MovCajaMayor
+    v = gmf_de(mm.medio, mm.valor)
+    if v <= 0 or mm.id is None:
+        return None
+    ref = mm.folio or (mm.beneficiario or "")
+    g = Gasto(categoria="Comisiones bancarias", valor=v, medio_id=mm.medio_id, usuario_id=usuario.id,
+              descripcion=f"4x1000 de {pesos(mm.valor)} · {mm.concepto}"[:200])
+    db.session.add(g)
+    db.session.flush()
+    x = MovCajaMayor(tipo="salida", valor=v, medio_id=mm.medio_id, origen="gasto", categoria="Gasto del negocio",
+                     concepto=f"4x1000 ({mm.medio.nombre}) de {ref or 'la salida'} · {pesos(mm.valor)}"[:200],
+                     ref_id=g.id, usuario_id=usuario.id, beneficiario=mm.medio.nombre[:140], gmf_de_id=mm.id)
+    x.numero = siguiente("sig_egreso_mayor")
+    db.session.add(x)
+    db.session.flush()
+    return x
+
+
+def _anular_gmf(mm):
+    from models import MovCajaMayor
+    for x in MovCajaMayor.query.filter_by(gmf_de_id=mm.id, anulado=False).all():
+        x.anulado = True
+        g = db.session.get(Gasto, x.ref_id) if x.ref_id else None
+        if g is not None:
+            g.anulado = True
 
 
 def anular_salida_mayor_de_gasto(gasto_id):
@@ -2098,6 +2141,7 @@ def anular_salida_mayor_de_gasto(gasto_id):
     from models import MovCajaMayor
     for mm in MovCajaMayor.query.filter_by(origen="gasto", ref_id=gasto_id, anulado=False).all():
         mm.anulado = True
+        _anular_gmf(mm)
 
 
 def unir_clientes(principal, duplicado):
