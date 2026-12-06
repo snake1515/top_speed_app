@@ -199,6 +199,41 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('on')) cerrar(); });
   })();
 </script>
+{% if ep not in ('pos', 'login', 'configuracion', 'panel') %}<script>
+  // 🔎 buscador por palabra en cualquier lista: filtra filas y tarjetas de la página (sin tildes, todas las palabras)
+  (() => {
+    const main = document.querySelector('main.main'); if (!main) return;
+    const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+    const SALTA = 'select,option,datalist,script,style,textarea,.no-buscar';
+    const texto = el => { if (el._tx !== undefined) return el._tx; let t = ''; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT,
+      { acceptNode: n => n.parentElement && n.parentElement.closest(SALTA) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      while (w.nextNode()) t += ' ' + w.currentNode.nodeValue;
+      el.querySelectorAll('input[type=text][value],input:not([type])[value]').forEach(i => { t += ' ' + i.value; });
+      return (el._tx = norm(t)); };
+    const filas = [...main.querySelectorAll('table tbody tr')].filter(tr => !tr.closest('form') || tr.querySelector('td'));
+    const tarjetas = [...main.querySelectorAll(':scope > .card, :scope > div > .card, :scope > section > .card')].filter(c => !c.querySelector('form[action*="seccion"]'));
+    const hayLista = filas.length >= 4 || tarjetas.length >= 3; if (!hayLista) return;
+    const caja = document.createElement('div'); caja.className = 'buscador no-print no-buscar';
+    caja.innerHTML = '<input class="input" type="search" placeholder="🔎 Buscar en esta página (ej. reja, Tiger, V-00045, 50.000)…" aria-label="Buscar"><small class="muted"></small>';
+    const ref = main.querySelector('.page-head') || main.firstElementChild; if (ref) ref.after(caja); else main.prepend(caja);
+    const inp = caja.querySelector('input'), info = caja.querySelector('small');
+    const titulo = c => { const h = c.querySelector('h2,h3'); return h ? texto(h) : ''; };
+    function filtrar() {
+      const pal = norm(inp.value).trim().split(' ').filter(Boolean);
+      const ok = el => pal.every(p => texto(el).includes(p));
+      let vis = 0;
+      filas.forEach(tr => { const c = tr.closest('.card'); const m = !pal.length || ok(tr) || (c && tarjetas.includes(c) && pal.every(p => titulo(c).includes(p)));
+        tr.style.display = m ? '' : 'none'; if (m && pal.length) vis++; });
+      tarjetas.forEach(c => { if (!pal.length) { c.style.display = ''; return; }
+        const rows = [...c.querySelectorAll('table tbody tr')];
+        const m = ok(c) && (!rows.length || rows.some(r => r.style.display !== 'none') || pal.every(p => titulo(c).includes(p)));
+        c.style.display = m ? '' : 'none'; if (m && !rows.length) vis++; });
+      info.textContent = pal.length ? (vis ? `${vis} resultado${vis === 1 ? '' : 's'} · busca solo en lo que está cargado en esta página (fechas y filtros de arriba)` : 'Sin resultados en esta página. Revisa las fechas o filtros de arriba.') : '';
+    }
+    let tm; inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(filtrar, 120); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Escape') { inp.value = ''; filtrar(); } });
+  })();
+</script>{% endif %}
 {% block scripts %}{% endblock %}
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
 </body>

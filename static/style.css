@@ -343,3 +343,6 @@ html.embed body { background: var(--bg, #f5f5f2); }
 .vmodal-bar b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vmodal iframe { flex: 1; border: 0; width: 100%; }
 @media (max-width: 640px) { .vmodal { padding: 0; } .vmodal-caja { height: 100%; border-radius: 0; } }
+
+.buscador { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -6px 0 14px; position: sticky; top: 0; z-index: 5; background: var(--bg, #f5f5f2); padding: 6px 0; }
+.buscador input { max-width: 460px; flex: 1 1 260px; }
