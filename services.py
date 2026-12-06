@@ -2246,15 +2246,17 @@ def adjuntar(entidad, ref_id, datos, mime, nombre):
 def _pasar_adjunto(gp, destino, obj):
     """Al aprobar, el comprobante del pendiente queda como soporte del registro que se creó."""
     from models import Adjunto, InversionSoporte
-    a = Adjunto.query.filter_by(entidad="pendiente", ref_id=gp.id).order_by(Adjunto.id.desc()).first()
-    if a is None or obj is None:
+    todos = Adjunto.query.filter_by(entidad="pendiente", ref_id=gp.id).order_by(Adjunto.id).all()
+    if not todos or obj is None:
         return
-    if destino == "pago_compra":
-        obj.soporte, obj.soporte_mime, obj.soporte_nombre = a.datos, a.mime, a.nombre
-    elif destino == "inversion":
-        obj.soportes.append(InversionSoporte(nombre=a.nombre or "comprobante.jpg", mime=a.mime, datos=a.datos))
-    else:   # gasto | abono
-        adjuntar(destino, obj.id, a.datos, a.mime, a.nombre)
+    for i, a in enumerate(todos):
+        if destino == "pago_compra":
+            if i == 0:
+                obj.soporte, obj.soporte_mime, obj.soporte_nombre = a.datos, a.mime, a.nombre
+        elif destino == "inversion":
+            obj.soportes.append(InversionSoporte(nombre=a.nombre or "comprobante.jpg", mime=a.mime, datos=a.datos))
+        else:   # gasto | abono
+            adjuntar(destino, obj.id, a.datos, a.mime, a.nombre)
 
 
 def posibles_duplicados_ingreso(gp, dias=3):

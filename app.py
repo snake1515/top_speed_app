@@ -3410,10 +3410,15 @@ def gastos_pendientes():
         return (exactas or por_nombre or [None])[0].id if (exactas or por_nombre) else None
     from models import adjuntos_de
     adj = adjuntos_de("pendiente", [g.id for g in pendientes] + [g.id for g in revisados])
+    from models import Adjunto
+    adjs = {}
+    for a in Adjunto.query.with_entities(Adjunto.id, Adjunto.ref_id).filter(Adjunto.entidad == "pendiente",
+                                                                          Adjunto.ref_id.in_([g.id for g in pendientes] or [0])).order_by(Adjunto.id):
+        adjs.setdefault(a.ref_id, []).append(a.id)
     ingresos = [g for g in pendientes if g.es_ingreso]
     pendientes = [g for g in pendientes if not g.es_ingreso]
     return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
-                           ingresos=ingresos, cartera=cartera, adj=adj, sug_venta={g.id: venta_sug(g) for g in ingresos},
+                           ingresos=ingresos, cartera=cartera, adj=adj, adjs=adjs, sug_venta={g.id: venta_sug(g) for g in ingresos},
                            duplicados={g.id: services.posibles_duplicados_ingreso(g) for g in ingresos},
                            socios=socios, sug_socio={g.id: socio_sug(g) for g in pendientes}, categorias_inv=CATEGORIAS_INVERSION,
                            conjuntos=[c for (c,) in db.session.query(Inversion.conjunto).filter(Inversion.conjunto.isnot(None), Inversion.anulado.is_(False)).distinct().order_by(Inversion.conjunto)],

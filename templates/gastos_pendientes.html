@@ -11,10 +11,10 @@
   <div><b style="font-size:1.25rem;color:#178a4c">+ {{ g.valor|pesos }}</b>{% if g.beneficiario %} · pagó {{ g.beneficiario }}{% endif %}
     <div class="muted">{{ g.reportado_por or 'Sin nombre' }} · {{ (g.fecha_reporte or g.creado)|fh }}{% if g.medio_txt %} · {{ g.medio_txt }}{% endif %}{% if g.referencia %} · ref. {{ g.referencia }}{% endif %}</div>
     {% if g.texto %}<p style="margin:6px 0 0">💬 «{{ g.texto }}»</p>{% endif %}</div>
-  {% if adj.get(g.id) %}<a href="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" target="_blank" style="display:inline-block;margin-top:8px"><img src="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" alt="Comprobante" style="max-height:150px;max-width:220px;border-radius:8px;border:1px solid #ddd;object-fit:contain;background:#fff" onerror="this.replaceWith(document.createTextNode('📎 Ver comprobante (PDF)'))"></a>
-  {% else %}<form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">📎 Sin comprobante:</small>
-    <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>{% endif %}
+  {% for aid in adjs.get(g.id, []) %}<a href="{{ url_for('adjunto_ver', aid=aid) }}" target="_blank" style="display:inline-block;margin:8px 6px 0 0"><img src="{{ url_for('adjunto_ver', aid=aid) }}" alt="Soporte" style="max-height:150px;max-width:220px;border-radius:8px;border:1px solid #ddd;object-fit:contain;background:#fff" onerror="this.replaceWith(document.createTextNode('📎 Ver soporte (PDF)'))"></a>{% endfor %}
+  <form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">{% if adjs.get(g.id) %}➕ Otro soporte (factura, recibo…):{% else %}📎 Sin comprobante:{% endif %}</small>
+    <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>
 
   {% if duplicados[g.id] %}<div class="note" style="border-left-color:#c0392b;background:#fdecea;margin-top:8px">⚠ <b>Revisa si está repetido:</b>
     {% for motivo, x in duplicados[g.id] %}<br>· {{ motivo }}:
@@ -47,10 +47,10 @@
       <div class="muted">{{ g.reportado_por or 'Sin nombre' }} · {{ (g.fecha_reporte or g.creado)|fh }}{% if g.medio_txt %} · {{ g.medio_txt }}{% endif %}{% if g.referencia %} · ref. {{ g.referencia }}{% endif %}</div>
       {% if g.texto %}<p style="margin:6px 0 0">💬 «{{ g.texto }}»</p>{% endif %}</div>
   </div>
-  {% if adj.get(g.id) %}<a href="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" target="_blank" style="display:inline-block;margin-top:8px"><img src="{{ url_for('adjunto_ver', aid=adj[g.id]) }}" alt="Comprobante" style="max-height:150px;max-width:220px;border-radius:8px;border:1px solid #ddd;object-fit:contain;background:#fff" onerror="this.replaceWith(document.createTextNode('📎 Ver comprobante (PDF)'))"></a>
-  {% else %}<form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">📎 Sin comprobante:</small>
-    <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>{% endif %}
+  {% for aid in adjs.get(g.id, []) %}<a href="{{ url_for('adjunto_ver', aid=aid) }}" target="_blank" style="display:inline-block;margin:8px 6px 0 0"><img src="{{ url_for('adjunto_ver', aid=aid) }}" alt="Soporte" style="max-height:150px;max-width:220px;border-radius:8px;border:1px solid #ddd;object-fit:contain;background:#fff" onerror="this.replaceWith(document.createTextNode('📎 Ver soporte (PDF)'))"></a>{% endfor %}
+  <form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">{% if adjs.get(g.id) %}➕ Otro soporte (factura, recibo…):{% else %}📎 Sin comprobante:{% endif %}</small>
+    <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>
 
   <form method="post" action="{{ url_for('gasto_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Aprobar este gasto? Desde ahí sí descuenta de la caja elegida.">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
