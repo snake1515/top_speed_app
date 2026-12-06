@@ -3420,6 +3420,7 @@ def gastos_pendientes():
     return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
                            ingresos=ingresos, cartera=cartera, adj=adj, adjs=adjs, sug_venta={g.id: venta_sug(g) for g in ingresos},
                            duplicados={g.id: services.posibles_duplicados_ingreso(g) for g in ingresos},
+                           dup_gasto={g.id: services.posibles_duplicados_gasto(g) for g in pendientes},
                            socios=socios, sug_socio={g.id: socio_sug(g) for g in pendientes}, categorias_inv=CATEGORIAS_INVERSION,
                            conjuntos=[c for (c,) in db.session.query(Inversion.conjunto).filter(Inversion.conjunto.isnot(None), Inversion.anulado.is_(False)).distinct().order_by(Inversion.conjunto)],
                            sug_compra={g.id: sugerir(g) for g in pendientes}, sug_medio={g.id: medio_sug(g) for g in pendientes + ingresos},

@@ -51,6 +51,8 @@
   <form method="post" action="{{ url_for('gasto_pendiente_adjunto', gid=g.id) }}" enctype="multipart/form-data" style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><small class="muted">{% if adjs.get(g.id) %}➕ Otro soporte (factura, recibo…):{% else %}📎 Sin comprobante:{% endif %}</small>
     <input type="file" name="soporte" accept="image/*,application/pdf" style="max-width:230px"><button class="btn ghost sm">Adjuntar</button></form>
+  {% if dup_gasto[g.id] %}<div class="note" style="border-left-color:#c0392b;background:#fdecea;margin-top:8px">⚠ <b>¿Ya está registrado?</b> Hay algo del mismo valor esos días; si es lo mismo, recházalo con «Ya está registrado».
+    {% for motivo, txt, url in dup_gasto[g.id] %}<br>· {{ motivo }}: {% if url %}<a href="{{ url }}" target="_top">{{ txt }}</a>{% else %}{{ txt }}{% endif %}{% endfor %}</div>{% endif %}
 
   <form method="post" action="{{ url_for('gasto_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Aprobar este gasto? Desde ahí sí descuenta de la caja elegida.">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

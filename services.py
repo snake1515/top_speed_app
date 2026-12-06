@@ -2328,6 +2328,44 @@ def posibles_duplicados_ingreso(gp, dias=3):
     return out
 
 
+def posibles_duplicados_gasto(gp, dias=3):
+    """Lo que ya se registró a mano y puede ser el mismo gasto que reportaron (mismo valor esos días):
+    gastos, salidas y pagos desde la caja mayor, pagos a proveedores, caja menor, inversión inicial y otros reportes."""
+    from datetime import timedelta, datetime as _dt
+    from models import GastoPendiente, MovCajaMayor, Inversion
+    from flask import url_for
+    out = []
+    v = round(gp.valor or 0)
+    cuando = gp.fecha_reporte or gp.creado
+    if v <= 0 or not cuando:
+        return out
+    a, b = cuando - timedelta(days=dias), cuando + timedelta(days=dias)
+    for g in Gasto.query.filter(Gasto.anulado.is_(False), Gasto.valor == v, Gasto.fecha >= a, Gasto.fecha <= b).limit(5):
+        out.append(("gasto registrado", f"{g.categoria} · {g.descripcion[:80]} · {pesos(g.valor)} · {g.fecha:%d/%m %I:%M %p}", url_for("gastos")))
+    for m in MovCajaMayor.query.filter(MovCajaMayor.anulado.is_(False), MovCajaMayor.tipo == "salida", MovCajaMayor.valor == v,
+                                       MovCajaMayor.origen.in_(("manual", "pago_compra")), MovCajaMayor.fecha >= a,
+                                       MovCajaMayor.fecha <= b).limit(5):
+        out.append(("salida de la caja mayor", f"{m.folio + ' · ' if m.folio else ''}{m.concepto[:80]} · {m.medio.nombre} · {m.fecha:%d/%m %I:%M %p}", url_for("caja_mayor")))
+    for p in PagoCompra.query.filter(PagoCompra.valor == v, PagoCompra.fecha >= a, PagoCompra.fecha <= b).limit(5):
+        c = db.session.get(Compra, p.compra_id)
+        if c is not None and not any(x[0] == "salida de la caja mayor" and f"C-{c.numero:05d}" in x[1] for x in out):
+            out.append(("pago a proveedor", f"C-{c.numero:05d} · {c.proveedor.nombre if c.proveedor else ''} · {pesos(p.valor)} · {p.fecha:%d/%m}",
+                        url_for("compra_detalle", cid=c.id)))
+    for m in MovCaja.query.filter(MovCaja.anulado.is_(False), MovCaja.tipo == "egreso", MovCaja.valor == v,
+                                  MovCaja.origen.notin_(("caja_mayor",)), MovCaja.fecha >= a, MovCaja.fecha <= b).limit(5):
+        if not any(m.concepto[:30] in x[1] for x in out):
+            out.append(("salida de la caja del día", f"{m.concepto[:80]} · {m.medio.nombre} · {m.fecha:%d/%m %I:%M %p}", url_for("caja")))
+    for i in Inversion.query.filter(Inversion.anulado.is_(False), Inversion.valor == v, Inversion.fecha >= a.date(),
+                                    Inversion.fecha <= b.date()).limit(5):
+        out.append(("inversión inicial", f"{i.concepto[:80]} · {pesos(i.valor)} · {i.fecha:%d/%m}", url_for("inversion")))
+    for o in GastoPendiente.query.filter(GastoPendiente.id != gp.id, GastoPendiente.tipo != "ingreso",
+                                         GastoPendiente.estado != "rechazado", GastoPendiente.valor == v).limit(10):
+        oc = o.fecha_reporte or o.creado
+        if oc and abs((oc - cuando).total_seconds()) <= dias * 86400:
+            out.append(("otro reporte igual", f"{o.reportado_por or '—'} · {(o.texto or '')[:70]} · {oc:%d/%m %I:%M %p} ({o.estado})", None))
+    return out
+
+
 def abono_directo_caja_mayor(venta, usuario, valor, medio, referencia=""):
     """Abono recibido por bancos (Nequi, BOLD, transferencia) cuando no hay caja abierta (domingo, festivo…):
     entra de una vez a la caja mayor, sin pasar por la caja diaria."""
