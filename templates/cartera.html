@@ -2,7 +2,8 @@
 {% block title %}Cartera{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Cartera (crédito)</h1><p>Lo que los clientes deben por ventas a crédito.</p></div>
-  <a class="btn sec" href="{{ url_for('cartera_abonos') }}">Reporte de abonos</a></div>
+  <div class="actions">{% if INGRESOS_PEND %}<a class="btn dark" href="{{ url_for('gastos_pendientes') }}">⏳ Pagos por aprobar ({{ INGRESOS_PEND }})</a>{% endif %}
+  <a class="btn sec" href="{{ url_for('cartera_abonos') }}">Reporte de abonos</a></div></div>
 <div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
   <div class="kpi hl"><div class="lbl">Total por cobrar</div><div class="val">{{ total|pesos }}</div></div>
   <div class="kpi"><div class="lbl">Vencido</div><div class="val neg">{{ vencido|pesos }}</div></div>

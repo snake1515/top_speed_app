@@ -1,10 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Gastos por aprobar{% endblock %}
+{% block title %}Por aprobar{% endblock %}
 {% block content %}
 <datalist id="conjuntos-inv">{% for c in conjuntos %}<option>{{ c }}</option>{% endfor %}</datalist>
-<div class="page-head"><div><h1>Gastos por aprobar</h1><p>Lo que reportan en el grupo de WhatsApp. No mueve plata hasta que se aprueba.</p></div>
+<div class="page-head"><div><h1>Por aprobar</h1><p>Gastos y pagos de clientes que reportan en los grupos de WhatsApp. No mueven plata hasta que se aprueban.</p></div>
   <div class="actions"><a class="btn sec" href="{{ url_for('gastos') }}">← Gastos</a></div></div>
 
+{% if ingresos %}<h2 style="margin:4px 0 10px">💰 Pagos de clientes ({{ ingresos|length }})</h2>{% endif %}
+{% for g in ingresos %}
+<div class="card" id="gp-{{ g.id }}" style="border-left:5px solid #178a4c">
+  <div><b style="font-size:1.25rem;color:#178a4c">+ {{ g.valor|pesos }}</b>{% if g.beneficiario %} · pagó {{ g.beneficiario }}{% endif %}
+    <div class="muted">{{ g.reportado_por or 'Sin nombre' }} · {{ (g.fecha_reporte or g.creado)|fh }}{% if g.medio_txt %} · {{ g.medio_txt }}{% endif %}{% if g.referencia %} · ref. {{ g.referencia }}{% endif %}</div>
+    {% if g.texto %}<p style="margin:6px 0 0">💬 «{{ g.texto }}»</p>{% endif %}</div>
+  {% if duplicados[g.id] %}<div class="note" style="border-left-color:#c0392b;background:#fdecea;margin-top:8px">⚠ <b>Revisa si está repetido:</b>
+    {% for motivo, x in duplicados[g.id] %}<br>· {{ motivo }}:
+      {% if x.venta is defined %}<a href="{{ url_for('venta_detalle', vid=x.venta_id) }}">{{ x.venta.folio }}</a> · {{ x.venta.cliente_nombre or '' }} · {{ x.tipo }} {{ x.valor|pesos }} en {{ x.medio.nombre }} · {{ x.fecha|fh }}{% if x.referencia %} · ref. {{ x.referencia }}{% endif %}
+      {% else %}reporte de {{ x.reportado_por or '—' }} · {{ x.valor|pesos }} · {{ (x.fecha_reporte or x.creado)|fh }} ({{ x.estado }}){% endif %}{% endfor %}</div>{% endif %}
+  <form method="post" action="{{ url_for('ingreso_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Registrar este abono? Desde ahí sí entra la plata y baja la deuda del cliente.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label>Venta a crédito que paga</label><select class="input" name="venta_id" required><option value="">— Elige la venta (cartera) —</option>
+      {% for v in cartera %}<option value="{{ v.id }}" {{ 'selected' if sug_venta[g.id] == v.id }}>{{ v.folio }} · {{ v.cliente_nombre or 'Sin cliente' }} · {{ v.fecha|f }} · debe {{ v.saldo|pesos }}{{ ' · contraentrega' if v.contraentrega }}</option>{% endfor %}</select></div>
+    <div class="form-row c3">
+      <div class="field"><label>Valor</label><input class="input" name="valor" data-pesos inputmode="numeric" value="{{ g.valor|round|int }}" required></div>
+      <div class="field"><label>Entró por</label><select class="input" name="medio_id" required><option value="">—</option>
+        {% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if sug_medio[g.id] == m.id }}>{{ m.nombre }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Nº comprobante</label><input class="input" name="referencia" value="{{ g.referencia or '' }}"></div>
+    </div>
+    <p class="muted" style="margin:0 0 8px">{% if turno %}Hay caja abierta: si es efectivo entra al cajón; si es por bancos pasa directo a la caja mayor.{% else %}No hay caja abierta: los pagos por bancos entran directo a la caja mayor. Los de efectivo necesitan la caja abierta.{% endif %}</p>
+    <div class="actions"><button class="btn ok">✓ Registrar abono</button></div>
+  </form>
+  <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Rechazar</summary>
+    <form method="post" action="{{ url_for('gasto_pendiente_rechazar', gid=g.id) }}" style="display:flex;gap:6px;margin-top:6px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input class="input" name="motivo" required placeholder="Motivo (repetido, ya estaba registrado…)"><button class="btn ghost sm">Rechazar</button></form></details>
+</div>
+{% endfor %}
+{% if ingresos %}<h2 style="margin:14px 0 10px">🧾 Gastos</h2>{% endif %}
 {% for g in pendientes %}
 <div class="card" id="gp-{{ g.id }}" style="border-left:5px solid #ffc400">
   <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -63,6 +93,7 @@
   </form>
   <hr>
   <form method="post" id="f-uno">
+    <div class="field"><label>Tipo</label><select class="input" name="tipo" id="gp-tipo"><option value="gasto">Gasto (sale plata)</option><option value="ingreso">Pago o abono de un cliente (entra plata)</option></select></div>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="origen" value="whatsapp">
     <div class="form-row c4">
       <div class="field"><label>Valor</label><input class="input" name="valor" id="gp-valor" inputmode="numeric"></div>
@@ -71,7 +102,7 @@
       <div class="field"><label>Medio</label><input class="input" name="medio_txt" id="gp-medio" placeholder="Nequi, efectivo…"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Pagado a</label><input class="input" name="beneficiario" id="gp-benef"></div>
+      <div class="field"><label>Pagado a / cliente que pagó</label><input class="input" name="beneficiario" id="gp-benef"></div>
       <div class="field"><label>Nº comprobante</label><input class="input" name="referencia" id="gp-ref"></div>
     </div>
     <div class="field"><label>Mensaje</label><input class="input" name="texto" id="gp-texto"></div>

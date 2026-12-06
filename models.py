@@ -1341,7 +1341,12 @@ class GastoPendiente(db.Model):
     medio_txt = db.Column(db.String(60))                   # medio que dice el comprobante (Nequi, efectivo…)
     referencia = db.Column(db.String(60))                  # número del comprobante
     origen = db.Column(db.String(20), default="whatsapp")
+    tipo = db.Column(db.String(10), default="gasto")       # gasto (sale plata) | ingreso (pago o abono de un cliente)
     clave = db.Column(db.String(64), unique=True)          # evita meter dos veces el mismo mensaje
+
+    @property
+    def es_ingreso(self):
+        return (self.tipo or "gasto") == "ingreso"
     estado = db.Column(db.String(12), nullable=False, default="pendiente", index=True)   # pendiente | aprobado | rechazado
     creado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
     revisado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))

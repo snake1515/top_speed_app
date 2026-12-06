@@ -958,10 +958,18 @@ def reversar_abono(pago, usuario, motivo):
     motivo = (motivo or "").strip()
     if len(motivo) < 3:
         raise ErrorNegocio("Escribe el motivo del reverso.")
-    turno_pago = db.session.get(Turno, pago.turno_id) if pago.turno_id else None
-    if not (turno_pago and turno_pago.abierto) and not turno_abierto():
-        raise ErrorNegocio("El abono se recibió en una caja ya cerrada: abre la caja para registrar el reverso.")
-    anular_mov_caja(pago.mov_caja_id, usuario.id, f"Reverso abono {venta.folio}: {motivo}"[:200])
+    from models import MovCajaMayor
+    directo = MovCajaMayor.query.filter_by(origen="abono", ref_id=pago.id, anulado=False).first() if not pago.mov_caja_id else None
+    if directo is not None:   # abono que entró directo a la caja mayor (sin caja abierta): se anula allá
+        saldo = saldos_caja_mayor().get(directo.medio_id, {}).get("saldo", 0)
+        if directo.valor > saldo + 0.5:
+            raise ErrorNegocio(f"No se puede reversar: en la caja mayor ya solo hay {pesos(saldo)} en {directo.medio.nombre}.")
+        directo.anulado = True
+    else:
+        turno_pago = db.session.get(Turno, pago.turno_id) if pago.turno_id else None
+        if not (turno_pago and turno_pago.abierto) and not turno_abierto():
+            raise ErrorNegocio("El abono se recibió en una caja ya cerrada: abre la caja para registrar el reverso.")
+        anular_mov_caja(pago.mov_caja_id, usuario.id, f"Reverso abono {venta.folio}: {motivo}"[:200])
     pago.anulado = True
     pago.referencia = (f"{pago.referencia or ''} · REVERSADO: {motivo}").strip(" ·")[:80]
     venta.pagado = max((venta.pagado or 0) - (pago.valor or 0), 0)
@@ -1900,6 +1908,8 @@ def anular_caja_mayor(usuario, mm):
         raise ErrorNegocio("Ese movimiento es un documento de ajuste: anúlalo desde el ajuste.")
     if mm.origen == "dev_venta":
         raise ErrorNegocio("Ese movimiento es el reembolso de una devolución de venta: no se puede anular aquí.")
+    if mm.origen == "abono":
+        raise ErrorNegocio("Ese movimiento es el abono de un cliente: revérsalo desde la venta (Pagos y abonos).")
     if mm.mov_caja_id:
         anular_mov_caja(mm.mov_caja_id, usuario.id, f"Reverso caja mayor: {mm.concepto}"[:200])
     if mm.origen == "pago_compra" and mm.ref_id:
@@ -2154,19 +2164,101 @@ def nuevo_gasto_pendiente(usuario, d):
     fecha = d.get("fecha_reporte")
     if valor <= 0 and not texto:
         raise ErrorNegocio("Escribe al menos el valor o el texto del gasto.")
+    tipo = "ingreso" if d.get("tipo") == "ingreso" else "gasto"
     if ref and GastoPendiente.query.filter_by(referencia=ref).first():
         return None, "repetido"
-    base = f"{fecha or ''}|{(d.get('reportado_por') or '').strip().lower()}|{texto.lower()}|{valor}|{ref or ''}"
+    if tipo == "ingreso" and ref and PagoVenta.query.filter(PagoVenta.anulado.is_(False), PagoVenta.referencia.ilike(ref)).first():
+        return None, "repetido"   # ese comprobante ya está registrado como pago de una venta
+    base = f"{tipo if tipo != 'gasto' else ''}{fecha or ''}|{(d.get('reportado_por') or '').strip().lower()}|{texto.lower()}|{valor}|{ref or ''}"
     clave = hashlib.sha1(base.encode()).hexdigest()
     if GastoPendiente.query.filter_by(clave=clave).first():
         return None, "repetido"
     g = GastoPendiente(fecha_reporte=fecha, reportado_por=(d.get("reportado_por") or "").strip()[:80] or None, texto=texto,
                        valor=valor, beneficiario=(d.get("beneficiario") or "").strip()[:140] or None,
                        medio_txt=(d.get("medio_txt") or "").strip()[:60] or None, referencia=ref,
-                       origen=(d.get("origen") or "whatsapp")[:20], clave=clave, creado_por_id=usuario.id)
+                       origen=(d.get("origen") or "whatsapp")[:20], clave=clave, creado_por_id=usuario.id, tipo=tipo)
     db.session.add(g)
     db.session.flush()
     return g, "nuevo"
+
+
+def posibles_duplicados_ingreso(gp, dias=3):
+    """Pagos ya registrados que pueden ser el mismo que reportaron: mismo comprobante, o mismo valor por esos días."""
+    from datetime import timedelta
+    from models import GastoPendiente
+    out = []
+    ref = (gp.referencia or "").strip()
+    cuando = gp.fecha_reporte or gp.creado
+    q = PagoVenta.query.filter(PagoVenta.anulado.is_(False))
+    if ref:
+        for p in q.filter(PagoVenta.referencia.ilike(f"%{ref}%")).limit(5):
+            out.append(("mismo comprobante", p))
+    if gp.valor and cuando:
+        for p in q.filter(PagoVenta.valor == gp.valor, PagoVenta.fecha >= cuando - timedelta(days=dias),
+                          PagoVenta.fecha <= cuando + timedelta(days=dias)).limit(5):
+            if all(p is not x for _, x in out):
+                out.append(("mismo valor esos días", p))
+    otros = GastoPendiente.query.filter(GastoPendiente.id != gp.id, GastoPendiente.tipo == "ingreso",
+                                        GastoPendiente.estado != "rechazado", GastoPendiente.valor == gp.valor)
+    for o in otros.limit(10):
+        oc = o.fecha_reporte or o.creado
+        if cuando and oc and abs((oc - cuando).total_seconds()) <= dias * 86400:
+            out.append(("otro reporte igual", o))
+    return out
+
+
+def abono_directo_caja_mayor(venta, usuario, valor, medio, referencia=""):
+    """Abono recibido por bancos (Nequi, BOLD, transferencia) cuando no hay caja abierta (domingo, festivo…):
+    entra de una vez a la caja mayor, sin pasar por la caja diaria."""
+    from models import MovCajaMayor
+    if medio.es_efectivo:
+        raise ErrorNegocio("Un abono en efectivo entra al cajón: abre la caja para registrarlo.")
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    valor = round(valor)
+    if valor <= 0:
+        raise ErrorNegocio("El abono debe ser mayor a 0.")
+    if valor > venta.saldo + 0.5:
+        raise ErrorNegocio(f"El abono supera el saldo ({pesos(venta.saldo)}).")
+    pg = PagoVenta(venta_id=venta.id, tipo="abono", medio=medio, valor=valor,
+                   referencia=(referencia or "").strip()[:80] or None, turno_id=None, usuario_id=usuario.id)
+    db.session.add(pg)
+    db.session.flush()
+    db.session.add(MovCajaMayor(tipo="entrada", valor=valor, medio=medio, origen="abono", categoria="directo", ref_id=pg.id,
+                                usuario_id=usuario.id,
+                                concepto=f"Abono {venta.folio} · {venta.cliente_nombre or ''} (recibido por {medio.nombre}, sin caja abierta)"[:200]))
+    venta.pagado = (venta.pagado or 0) + valor
+    if venta.saldo <= 0:
+        venta.estado = "pagada"
+    return pg
+
+
+def aprobar_ingreso_pendiente(gp, usuario, venta, valor, medio, referencia=""):
+    """Convierte un pago de cliente reportado en un abono real a la venta a crédito que corresponde."""
+    if gp.estado != "pendiente":
+        raise ErrorNegocio("Ese pago ya fue revisado.")
+    errores = []
+    valor = round(valor or 0)
+    if venta is None:
+        errores.append("Elige la venta (cartera) a la que se abona.")
+    if medio is None:
+        errores.append("Elige el medio por el que entró la plata.")
+    if valor <= 0:
+        errores.append("Escribe el valor.")
+    ref = (referencia or gp.referencia or "").strip()[:80]
+    if ref and PagoVenta.query.filter(PagoVenta.anulado.is_(False), PagoVenta.referencia.ilike(ref)).first():
+        errores.append(f"El comprobante {ref} ya está registrado en otra venta: es un pago repetido. Recházalo como duplicado.")
+    if errores:
+        raise ErrorNegocio(*errores)
+    if turno_abierto():
+        registrar_abono(venta, usuario, valor, medio, ref)
+        donde = "en la caja del día" if medio.es_efectivo else "directo a la caja mayor"
+    else:
+        abono_directo_caja_mayor(venta, usuario, valor, medio, ref)
+        donde = "directo a la caja mayor (no había caja abierta)"
+    res = f"Abono a {venta.folio} · {venta.cliente_nombre or 'cliente'} por {pesos(valor)} en {medio.nombre}, {donde}; saldo {pesos(venta.saldo)}"
+    gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]
+    return res
 
 
 def aprobar_gasto_pendiente(gp, usuario, clase, valor, medio, fuente, categoria=None, descripcion="", compra=None,

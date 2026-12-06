@@ -285,7 +285,7 @@ def proteger_post():
 # endpoint → pestaña. Cada POST exitoso (redirige y no dejó errores) deja un mensaje para los demás usuarios
 # en el mismo buzón de las ventas anuladas. No incluye la operación diaria (ventas, caja, tienda, preventa).
 AVISOS_CAMBIOS = {
-    "compra_socio_aporte": "Compras", "compra_pago_socio": "Compras",
+    "ingreso_pendiente_aprobar": "Cartera", "compra_socio_aporte": "Compras", "compra_pago_socio": "Compras",
     "producto_form": "Repuestos", "producto_foto_borrar": "Repuestos", "productos_imagenes_zip": "Repuestos",
     "categorias": "Categorías",
     "compra_nueva": "Compras", "compra_pago": "Compras", "compra_devolver": "Compras", "compra_anular": "Compras", "compra_editar": "Compras",
@@ -359,6 +359,7 @@ def contexto():
         if current_user.puede("admin"):
             from models import GastoPendiente
             extra["GASTOS_PEND"] = GastoPendiente.query.filter_by(estado="pendiente").count()
+            extra["INGRESOS_PEND"] = GastoPendiente.query.filter_by(estado="pendiente", tipo="ingreso").count()
         if cfg.fe_activa and current_user.puede("cajero"):
             extra["FE_PEND"] = facturacion.pendientes(cfg).count()
     return extra
@@ -1488,7 +1489,8 @@ def caja_mayor():
 ORIGEN_MAYOR = {("entrada", "traslado"): "Traslado desde la caja diaria", ("entrada", "manual"): "Entrada manual",
                 ("entrada", "ajuste"): "Ajuste (entrada)", ("salida", "pago_compra"): "Pago a proveedor",
                 ("salida", "gasto"): "Gasto", ("salida", "manual"): "Salida / pago", ("salida", "devolucion"): "Devuelto a la caja diaria",
-                ("salida", "dev_venta"): "Devolución a cliente", ("salida", "ajuste"): "Ajuste (salida)"}
+                ("salida", "dev_venta"): "Devolución a cliente", ("salida", "ajuste"): "Ajuste (salida)",
+                ("entrada", "abono"): "Abono de cliente (sin caja abierta)"}
 
 
 def _reporte_mayor():
@@ -3340,7 +3342,7 @@ def gastos_pendientes():
                         fr = datetime.strptime(f["fecha_reporte"][:16], "%Y-%m-%dT%H:%M")
                     except ValueError:
                         fr = None
-                filas.append({"texto": f.get("texto"), "valor": _parse_valor(f.get("valor")), "reportado_por": f.get("reportado_por"),
+                filas.append({"tipo": f.get("tipo"), "texto": f.get("texto"), "valor": _parse_valor(f.get("valor")), "reportado_por": f.get("reportado_por"),
                               "beneficiario": f.get("beneficiario"), "medio_txt": f.get("medio_txt"), "referencia": f.get("referencia"),
                               "fecha_reporte": fr, "origen": f.get("origen") or "whatsapp"})
             for d in filas:
@@ -3348,7 +3350,8 @@ def gastos_pendientes():
                 nuevos += estado == "nuevo"
                 repetidos += estado == "repetido"
             db.session.commit()
-            flash(f"{nuevos} gasto(s) quedaron pendientes por aprobar." + (f" {repetidos} ya estaban y no se repitieron." if repetidos else ""), "ok")
+            que = "pago(s) de clientes" if f.get("tipo") == "ingreso" else "gasto(s)"
+            flash(f"{nuevos} {que} quedaron pendientes por aprobar." + (f" {repetidos} ya estaban registrados y no se repitieron." if repetidos else ""), "ok")
         except ErrorNegocio as e:
             db.session.rollback()
             errores_flash(e)
@@ -3376,10 +3379,21 @@ def gastos_pendientes():
             if t and normalizar(so.nombre).split()[0] in t:
                 return so.id
         return None
+    cartera = [v for v in Venta.query.filter(Venta.estado.notin_(("anulada", "pagada"))).order_by(Venta.fecha.desc()).limit(600).all()
+               if v.saldo > 0.5]
+    def venta_sug(gp):   # la venta a crédito del cliente que pagó (por nombre) o con ese mismo saldo
+        txt = normalizar(f"{gp.beneficiario or ''} {gp.texto or ''}")
+        por_nombre = [v for v in cartera if v.cliente_nombre and any(len(w) > 3 and w in txt for w in normalizar(v.cliente_nombre).split())]
+        exactas = [v for v in (por_nombre or cartera) if abs(v.saldo - (gp.valor or 0)) < 1]
+        return (exactas or por_nombre or [None])[0].id if (exactas or por_nombre) else None
+    ingresos = [g for g in pendientes if g.es_ingreso]
+    pendientes = [g for g in pendientes if not g.es_ingreso]
     return render_template("gastos_pendientes.html", pendientes=pendientes, revisados=revisados, compras=compras,
+                           ingresos=ingresos, cartera=cartera, sug_venta={g.id: venta_sug(g) for g in ingresos},
+                           duplicados={g.id: services.posibles_duplicados_ingreso(g) for g in ingresos},
                            socios=socios, sug_socio={g.id: socio_sug(g) for g in pendientes}, categorias_inv=CATEGORIAS_INVERSION,
                            conjuntos=[c for (c,) in db.session.query(Inversion.conjunto).filter(Inversion.conjunto.isnot(None), Inversion.anulado.is_(False)).distinct().order_by(Inversion.conjunto)],
-                           sug_compra={g.id: sugerir(g) for g in pendientes}, sug_medio={g.id: medio_sug(g) for g in pendientes},
+                           sug_compra={g.id: sugerir(g) for g in pendientes}, sug_medio={g.id: medio_sug(g) for g in pendientes + ingresos},
                            categorias=CATEGORIAS_GASTO, medios=medios, turno=turno_abierto(),
                            saldos_mayor=services.saldos_caja_mayor())
 
@@ -3402,6 +3416,25 @@ def gasto_pendiente_aprobar(gid):
                                                conjunto=f.get("conjunto"))
         if clase == "inversion":
             g.aviso_modulo = "Inversión inicial"
+        db.session.commit()
+        flash(f"Aprobado: {res}.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("gastos_pendientes"))
+
+
+@app.route("/gastos/pendientes/<int:gid>/aprobar-ingreso", methods=["POST"])
+@requiere("admin")
+def ingreso_pendiente_aprobar(gid):
+    from models import GastoPendiente
+    gp = get_or_404(GastoPendiente, gid)
+    f = request.form
+    try:
+        res = services.aprobar_ingreso_pendiente(gp, current_user, db.session.get(Venta, int(f.get("venta_id") or 0)),
+                                                 n(f.get("valor")), db.session.get(MedioPago, int(f.get("medio_id") or 0)),
+                                                 f.get("referencia"))
+        g.aviso_modulo = "Cartera"
         db.session.commit()
         flash(f"Aprobado: {res}.", "ok")
     except ErrorNegocio as e:
