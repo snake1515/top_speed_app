@@ -385,7 +385,7 @@ function arMxInfo() {
 }));
 $('ar-mx-mas').addEventListener('click', () => { arMxFila(0, AR_MEDIOS[$('ar-mx-filas').children.length] || AR_MEDIOS[0]); arMxInfo(); });
 function abrirArrastre(p) {
-  arReusar = p || null;
+  arReusar = p || null; arEnviando = false; $('ar-guardar').disabled = false;
   ['ar-nombre', 'ar-moto', 'ar-marca', 'ar-ref', 'ar-donde', 'ar-costo', 'ar-precio'].forEach(id => $(id).value = '');
   $('ar-mx-filas').innerHTML = '';
   $('ar-cant').value = '1'; $('ar-cat').value = ''; $('ar-tienda').checked = false; $('ar-err').innerHTML = '';
@@ -429,7 +429,7 @@ $('ar-guardar').addEventListener('click', async () => {
     else if (suma > total + 1) errs.push('Los pagos superan lo que cuesta la compra.');
     else if (suma + 1 < total && !prov) errs.push('Lo que falta queda a crédito: escribe el proveedor.');
   }
-  if (errs.length) { $('ar-err').innerHTML = errs.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+  if (errs.length) { $('ar-err').innerHTML = errs.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); $('ar-err').scrollIntoView({block: 'center'}); return; }
   const compra = { costo, pago: arPago, proveedor: prov, pagos: pagosMx };
   if (arReusar) {
     cerrar('m-arr');
@@ -439,13 +439,17 @@ $('ar-guardar').addEventListener('click', async () => {
     aviso(`✓ Venta de arrastre: <b>${esc(arReusar.nombre)}</b>. Al cobrar se registra la compra ${arPago === 'credito' ? 'a crédito' : 'pagada con ' + esc(arPagoNombre(arPago))}.`);
     return;
   }
-  if (arEnviando) return; arEnviando = true; $('ar-guardar').disabled = true;
-  const j = await postJSON('{{ url_for('pos_arrastre') }}', {
-    nombre: $('ar-nombre').value, compatibilidad: $('ar-moto').value, marca: $('ar-marca').value, referencia: $('ar-ref').value,
-    categoria_id: $('ar-cat').value, donde_comprar: $('ar-donde').value, costo: num($('ar-costo').value), precio,
-    en_tienda: $('ar-tienda').checked });
-  arEnviando = false; $('ar-guardar').disabled = false;
-  if (!j.ok) { $('ar-err').innerHTML = j.errores.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+  if (arEnviando) return; arEnviando = true; $('ar-guardar').disabled = true; $('ar-err').innerHTML = '';
+  let j;
+  try {
+    j = await postJSON('{{ url_for('pos_arrastre') }}', {
+      nombre: $('ar-nombre').value, compatibilidad: $('ar-moto').value, marca: $('ar-marca').value, referencia: $('ar-ref').value,
+      categoria_id: $('ar-cat').value, donde_comprar: $('ar-donde').value, costo: num($('ar-costo').value), precio,
+      en_tienda: $('ar-tienda').checked });
+  } catch (e) {
+    j = { ok: false, errores: ['No hubo conexión con el servidor. Revisa el internet y toca «Agregar a la venta» otra vez.'] };
+  } finally { arEnviando = false; $('ar-guardar').disabled = false; }
+  if (!j.ok) { $('ar-err').innerHTML = j.errores.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); $('ar-err').scrollIntoView({block: 'center'}); return; }
   cerrar('m-arr');
   carrito.unshift({ p: j.producto, cantidad: q, precio, manual: true, arrastre: true, compra });
   pintarCarrito(); $('buscar').value = '';
