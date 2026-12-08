@@ -2539,8 +2539,8 @@ def productos():
     total_valor = sum(p.valor_inventario for p in lista)
     n_genericas = Producto.query.filter(Producto.activo.is_(True), Producto.imagen_lote == "generica").count()
     vacio = lambda col: db.or_(col.is_(None), db.func.trim(col) == "")
-    n_sinref = Producto.query.filter(Producto.activo.is_(True), vacio(Producto.referencia), vacio(Producto.compatibilidad),
-                                     vacio(Producto.equivalencias)).count()
+    n_sinref = Producto.query.filter(Producto.activo.is_(True),
+                                     db.or_(vacio(Producto.compatibilidad), vacio(Producto.equivalencias))).count()
     return render_template("productos.html", productos=lista[:600], total=len(lista), q=q, cat=cat, filtro=filtro,
                            n_genericas=n_genericas, n_sinref=n_sinref,
                            categorias=Categoria.query.order_by(Categoria.nombre).all(), total_valor=total_valor,
@@ -2548,7 +2548,8 @@ def productos():
 
 
 def sin_referencia(p):
-    return not any((x or "").strip() for x in (p.referencia, p.compatibilidad, p.equivalencias))
+    """Falta referenciar si no tiene las motos donde sirve o no tiene equivalencias (la referencia es opcional)."""
+    return not (p.compatibilidad or "").strip() or not (p.equivalencias or "").strip()
 
 
 @app.route("/api/productos/<int:pid>/referencia", methods=["POST"])
@@ -2571,7 +2572,7 @@ def producto_referencia(pid):
     p.actualizar_busqueda()
     db.session.commit()
     return jsonify(ok=True, referencia=p.referencia or "", compatibilidad=p.compatibilidad or "",
-                   equivalencias=", ".join(p.lista_equivalencias))
+                   equivalencias=", ".join(p.lista_equivalencias), completo=not sin_referencia(p))
 
 
 @app.route("/productos/referencias/historial")
