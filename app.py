@@ -2575,6 +2575,26 @@ def producto_referencia(pid):
                    equivalencias=", ".join(p.lista_equivalencias), completo=not sin_referencia(p))
 
 
+@app.route("/api/productos/<int:pid>/foto", methods=["POST"])
+@requiere("bodega")
+def producto_foto_rapida(pid):
+    """Sube la foto de un repuesto desde el listado (misma optimización que la ficha: 1000 px JPEG + miniatura)."""
+    p = get_or_404(Producto, pid)
+    foto = request.files.get("foto")
+    if not foto or not foto.filename:
+        return jsonify(ok=False, error="Elige una foto."), 400
+    try:
+        p.imagen = procesar_imagen(foto)
+    except ErrorNegocio as e:
+        return jsonify(ok=False, error=" ".join(e.errores)), 400
+    p.imagen_mini = hacer_miniatura(p.imagen)
+    p.imagen_mime = "image/jpeg"
+    p.imagen_v = (p.imagen_v or 0) + 1
+    p.imagen_lote = "manual"
+    db.session.commit()
+    return jsonify(ok=True, mini=url_for("img_producto", pid=p.id, v=p.imagen_v, s="t"))
+
+
 @app.route("/productos/referencias/historial")
 @requiere("cajero", "bodega")
 def referencias_historial():

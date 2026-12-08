@@ -31,14 +31,18 @@
 {% if filtro == 'sinref' %}
 <div class="card" style="border-left:4px solid #1d6fd8;background:#eef5ff;padding:12px 16px;margin-bottom:12px">
   🏍 <b>Referenciación:</b> busca arriba el repuesto que tienes en la mano (por código, nombre o escaneando el código de barras),
-  llena <b>Motos donde sirve</b> y <b>Equivalencias</b> (las dos son obligatorias; la referencia es opcional) y dale <b>Guardar</b> (o Enter). La búsqueda se queda dentro de este filtro.
+  toca <b>📷 Foto</b> si le falta la imagen, llena <b>Motos donde sirve</b> y <b>Equivalencias</b> (las dos son obligatorias; la referencia es opcional) y dale <b>Guardar</b> (o Enter). La búsqueda se queda dentro de este filtro.
   Quedan <b id="ref-quedan">{{ n_sinref }}</b> sin referenciar. Cada cambio queda en el <a href="{{ url_for('referencias_historial') }}">historial de referencias</a>.
 </div>
 {% endif %}
 <div class="card"><div class="table-wrap"><table>
   <thead><tr><th></th><th>Código</th><th>Repuesto</th><th>Ubicación</th><th class="num">Stock</th>{% if current_user.ve_costos %}<th class="num">Costo prom.</th>{% endif %}<th class="num">Detal</th><th class="num">Mayor</th><th class="num">Taller</th>{% if current_user.ve_costos %}<th class="num">Margen</th>{% endif %}</tr></thead>
   <tbody>{% for p in productos %}<tr class="clic" onclick="location.href='{{ url_for('producto_detalle', pid=p.id) }}'">
-    <td><img class="thumb" src="{{ url_for('img_producto', pid=p.id, v=p.imagen_v, s='t') if p.imagen_v else url_for('static', filename='sin-foto.svg') }}" alt="" loading="lazy"></td>
+    <td>{% if filtro == 'sinref' and current_user.puede('bodega') and not p.imagen_v %}<label class="foto-rap" onclick="event.stopPropagation()" title="Tomar o subir foto">
+      <img class="thumb" src="{{ url_for('img_producto', pid=p.id, v=p.imagen_v, s='t') if p.imagen_v else url_for('static', filename='sin-foto.svg') }}" alt="" loading="lazy">
+      <span class="btn ghost sm">📷 Foto</span>
+      <input type="file" accept="image/*" hidden data-pid="{{ p.id }}" onchange="subirFoto(this)"></label>
+    {% else %}<img class="thumb" src="{{ url_for('img_producto', pid=p.id, v=p.imagen_v, s='t') if p.imagen_v else url_for('static', filename='sin-foto.svg') }}" alt="" loading="lazy">{% endif %}</td>
     <td class="mono"><b>{{ p.codigo_interno or '' }}</b>{% if p.codigo != p.codigo_interno %}<br><small class="muted">{{ p.codigo }}</small>{% endif %}</td>
     <td><a href="{{ url_for('producto_detalle', pid=p.id) }}"><b>{{ p.nombre }}</b></a>{% if p.virtual %} <span class="badge virtual">Virtual</span>{% endif %}{% if p.imagen_lote == 'generica' %} <span class="badge warn">Foto genérica</span>{% endif %}{% if p.promo_compra and not p.virtual and (p.stock or 0) > 0 %} <span class="badge" style="background:#ff6d00;color:#fff">🔥 Moverla</span>{% endif %}<br><small class="muted">{{ p.marca or '' }}{% if p.compatibilidad %} · 🏍 {{ p.compatibilidad|truncate(60) }}{% endif %}{% if p.equivalencias %}<br>🔁 {{ p.lista_equivalencias|join(', ')|truncate(80) }}{% endif %}</small>
     {% if filtro == 'sinref' and current_user.puede('bodega') %}
@@ -57,8 +61,36 @@
 </table></div>{% if total > productos|length %}<p class="muted">Mostrando {{ productos|length }} de {{ total }}. Usa la búsqueda para encontrar el resto.</p>{% endif %}</div>
 {% if filtro == 'sinref' %}
 <style>.refrap{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center}.refrap .input{padding:6px 8px;font-size:.9rem}
-tr.referenciado{background:#eefaf2}tr.referenciado .refok{color:#178a4c;font-weight:600}</style>
+tr.referenciado{background:#eefaf2}tr.referenciado .refok{color:#178a4c;font-weight:600}
+.foto-rap{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}.foto-rap .btn{white-space:nowrap}
+.foto-rap.subiendo{opacity:.5;pointer-events:none}</style>
 <script>
+// achica la foto del celular antes de subirla (más rápido con datos); el servidor la optimiza igual que en la ficha
+function achicar(file, lado){
+  return new Promise(res => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, lado / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob(b => res(b || file), 'image/jpeg', 0.9);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); res(file); };
+    img.src = url;
+  });
+}
+async function subirFoto(inp){
+  const file = inp.files && inp.files[0]; if (!file) return;
+  const lab = inp.closest('.foto-rap'), btn = lab.querySelector('.btn'), txt = btn.textContent;
+  lab.classList.add('subiendo'); btn.textContent = 'Subiendo…';
+  try {
+    const fd = new FormData(); fd.append('foto', await achicar(file, 1600), 'foto.jpg');
+    const r = await fetch('/api/productos/' + inp.dataset.pid + '/foto', {method: 'POST', headers: {'X-CSRF-Token': CSRF}, body: fd});
+    const j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo subir');
+    lab.querySelector('img').src = j.mini; btn.textContent = '✔ Foto lista';
+  } catch (e) { btn.textContent = '⚠ ' + e.message; setTimeout(() => btn.textContent = txt, 4000); }
+  finally { lab.classList.remove('subiendo'); inp.value = ''; }
+}
 async function guardarRef(f){
   const b = f.querySelector('button'), ok = f.querySelector('.refok');
   const datos = {referencia: f.referencia.value.trim(), compatibilidad: f.compatibilidad.value.trim(), equivalencias: f.equivalencias.value.trim()};
