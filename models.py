@@ -888,6 +888,7 @@ class PagoCompra(db.Model):
     soporte_mime = db.Column(db.String(60))
     soporte_nombre = db.Column(db.String(160))
     concepto = db.Column(db.String(120))   # pagos sin plata: ej. «El socio la dejó como aporte (Inversión inicial)»
+    mov_mayor_id = db.Column(db.Integer)   # salida de la caja mayor con que se pagó (si salió de allá)
 
 
 class CargaMasiva(db.Model):

@@ -1636,7 +1636,20 @@ def cuentas_por_pagar():
         for c in d["compras"]:
             services.sincronizar_items_pagados(c)
     saldos_mayor = services.saldos_caja_mayor()
+    from models import MovCajaMayor
+    mayor = {(mm.ref_id, round(mm.valor), mm.medio_id) for mm in MovCajaMayor.query.filter_by(origen="pago_compra", anulado=False).all()}
+    ini, _ = rango_dt(hoy - timedelta(days=45), hoy)
+    recientes = []
+    for pg in (PagoCompra.query.join(Compra).filter(Compra.anulada.is_(False), PagoCompra.fecha >= ini)
+               .order_by(PagoCompra.fecha.desc(), PagoCompra.id.desc()).limit(80).all()):
+        pg._fuente = services.fuente_pago_compra(pg, mayor)
+        recientes.append(pg)
+    sin_caja = [pg for pg in PagoCompra.query.join(Compra).filter(Compra.anulada.is_(False), PagoCompra.desde_caja.is_(False),
+                                                                   PagoCompra.medio_id.isnot(None), PagoCompra.concepto.is_(None),
+                                                                   PagoCompra.mov_mayor_id.is_(None)).all()
+                if services.fuente_pago_compra(pg, mayor) == "ninguna"]
     return render_template("cuentas_por_pagar.html", filas=filas, hoy=hoy, solo_vencidas=solo_vencidas,
+                           recientes=recientes, sin_caja=sin_caja,
                            medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(), turno=turno_abierto(),
                            saldos_mayor={k: v["saldo"] for k, v in saldos_mayor.items()},
                            proveedores_pago=Proveedor.query.order_by(Proveedor.nombre).all(),
@@ -1699,6 +1712,21 @@ def cuentas_por_pagar_pagar():
     return redirect(url_for("cuentas_por_pagar"))
 
 
+@app.route("/cuentas-por-pagar/pago/<int:pid>/a-caja-mayor", methods=["POST"])
+@requiere("admin")
+def pago_compra_a_mayor(pid):
+    pg = get_or_404(PagoCompra, pid)
+    try:
+        res = services.pago_compra_a_caja_mayor(pg, current_user)
+        avisar_cambio("Caja mayor", "Pago a proveedor descontado de la caja mayor", res, url_for("caja_mayor"))
+        db.session.commit()
+        flash(res, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("cuentas_por_pagar") + "#pagos-recientes")
+
+
 @app.route("/cuentas-por-pagar/pagos.<fmt>")
 @requiere("cajero", "bodega")
 def cuentas_por_pagar_pagos(fmt):
@@ -1722,7 +1750,7 @@ def cuentas_por_pagar_pagos(fmt):
     grupos = {}
     for pg in q.all():
         c = pg.compra
-        pg._fuente = "Caja del día" if pg.desde_caja else ("Caja mayor" if (c.id, round(pg.valor or 0), pg.medio_id) in mayor else ("" if pg.concepto else "Solo registrado"))
+        pg._fuente = {"caja": "Caja del día", "mayor": "Caja mayor", "otro": "", "ninguna": "Ninguna caja"}[services.fuente_pago_compra(pg, mayor)]
         pg._usuario = usuarios.get(pg.usuario_id, "")
         if c.socio_id:
             k, nombre, nit = f"s{c.socio_id}", f"{c.socio.nombre} (socio)", ""
@@ -3413,7 +3441,14 @@ def compra_pago(cid):
         if medio is None:
             raise ErrorNegocio("Elige el medio de pago.")
         sop = leer_soporte(request.files.get("soporte"))
-        pagar_compra(c, current_user, n(request.form.get("valor")), medio, bool(request.form.get("desde_caja")))
+        fuente = request.form.get("fuente") or ("caja" if request.form.get("desde_caja") else "sin")
+        if fuente == "mayor":
+            services.pagar_desde_caja_mayor(current_user, "proveedor", n(request.form.get("valor")), medio, compra=c)
+        else:
+            if fuente == "caja" and turno_abierto() is None:
+                raise ErrorNegocio("No hay caja abierta: elige la caja mayor o abre la caja.")
+            pagar_compra(c, current_user, n(request.form.get("valor")), medio, fuente == "caja")
+        services._asignar_a_items(c, round(n(request.form.get("valor"))))
         poner_soporte(c.pagos[-1], sop)
         db.session.commit()
         flash((f"Pago a {c.socio.nombre} (socio) registrado" if c.socio else "Pago al proveedor registrado") + (" con su soporte." if sop else "."), "ok")

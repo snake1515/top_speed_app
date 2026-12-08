@@ -2242,8 +2242,55 @@ def pagar_desde_caja_mayor(usuario, clase, valor, medio, compra=None, categoria=
     mm.numero = siguiente("sig_egreso_mayor")
     db.session.add(mm)
     db.session.flush()
+    if clase == "proveedor" and compra.pagos:
+        compra.pagos[-1].mov_mayor_id = mm.id
     cobrar_gmf(usuario, mm)
     return mm
+
+
+def fuente_pago_compra(pg, mayor=None):
+    """De dónde salió la plata de un pago de compra: «caja» (caja del día), «mayor», «otro» (aporte, socio…)
+    o «ninguna» (se registró pero no se descontó de ninguna caja)."""
+    from models import MovCajaMayor
+    if pg.desde_caja:
+        return "caja"
+    if pg.concepto or pg.medio_id is None:
+        return "otro"
+    if pg.mov_mayor_id:
+        return "mayor"
+    if mayor is None:
+        mayor = {(mm.ref_id, round(mm.valor), mm.medio_id) for mm in
+                 MovCajaMayor.query.filter_by(origen="pago_compra", anulado=False, ref_id=pg.compra_id).all()}
+    return "mayor" if (pg.compra_id, round(pg.valor or 0), pg.medio_id) in mayor else "ninguna"
+
+
+def pago_compra_a_caja_mayor(pg, usuario):
+    """Un pago a proveedor que se registró sin descontarlo de ninguna caja (ej. se pagó por BOLD desde la compra):
+    se descuenta ahora de la caja mayor en su medio, con su 4x1000. No cambia lo que se le debe al proveedor."""
+    from models import MovCajaMayor
+    c = pg.compra
+    if c.anulada:
+        raise ErrorNegocio("La compra está anulada.")
+    if fuente_pago_compra(pg) != "ninguna":
+        raise ErrorNegocio("Ese pago ya salió de una caja.")
+    medio, valor = pg.medio, round(pg.valor or 0)
+    saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
+    extra = gmf_de(medio, valor)
+    if valor + extra > saldo + 0.5:
+        raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para {pesos(valor)}"
+                           + (f" más el 4x1000 ({pesos(extra)})." if extra else "."))
+    prov = c.proveedor.nombre if c.proveedor else "proveedor"
+    mm = MovCajaMayor(tipo="salida", valor=valor, medio=medio, origen="pago_compra", categoria="Pago a proveedor", ref_id=c.id,
+                      concepto=f"Pago compra C-{c.numero:05d} · {prov} (del {pg.fecha:%d/%m/%Y})"[:200], usuario_id=usuario.id,
+                      beneficiario=prov[:140])
+    if pg.fecha:
+        mm.fecha = pg.fecha
+    mm.numero = siguiente("sig_egreso_mayor")
+    db.session.add(mm)
+    db.session.flush()
+    pg.mov_mayor_id = mm.id
+    cobrar_gmf(usuario, mm)
+    return f"Pago de {pesos(valor)} a {prov} (C-{c.numero:05d}) descontado de la caja mayor en {medio.nombre}" + (f" + 4x1000 {pesos(extra)}." if extra else ".")
 
 
 def gmf_de(medio, valor):

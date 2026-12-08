@@ -90,7 +90,12 @@
         <div class="field" style="margin-top:8px"><label>Soporte del pago (opcional)</label>
           <input class="input" type="file" name="soporte" accept="image/*,application/pdf">
           <div class="hint">Foto del comprobante de transferencia, recibo firmado o PDF (máx. 5 MB).</div></div>
-        <label class="check" style="margin:8px 0"><input type="checkbox" name="desde_caja" value="1" {{ 'disabled' if not turno }}> Sale de la caja abierta</label>
+        <div class="field" style="margin-top:8px"><label>¿De dónde sale la plata?</label>
+          <select class="input" name="fuente">
+            <option value="mayor">De la caja mayor (BOLD, Nequi, efectivo guardado…)</option>
+            <option value="caja" {{ 'disabled' if not turno }}>De la caja del día{{ ' (cerrada)' if not turno }}</option>
+            <option value="sin">Solo registrar (no mueve ninguna caja)</option>
+          </select></div>
         <button class="btn ok">Registrar pago</button>
       </form>
       {% endif %}

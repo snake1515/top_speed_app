@@ -16,6 +16,12 @@
   <div class="kpi"><div class="lbl">Vence en 7 días</div><div class="val">{{ pronto|pesos }}</div></div>
   <div class="kpi"><div class="lbl">Compras a crédito</div><div class="val">{{ num_compras }}</div><div class="sub">{{ filas|length }} proveedor(es)</div></div>
 </div>
+{% if sin_caja %}
+<div class="card" style="border-left:4px solid #e8243c;background:#fff1f2;padding:12px 16px;margin-bottom:12px">
+  ⚠️ <b>{{ sin_caja|length }} pago(s) a proveedores por {{ sin_caja|sum(attribute='valor')|pesos }} no se descontaron de ninguna caja</b>
+  (se registraron en la compra pero la plata no salió ni de la caja mayor ni de la del día, por eso la caja mayor muestra de más).
+  <a href="#pagos-recientes">Revisarlos abajo →</a>
+</div>{% endif %}
 <details class="card" style="margin-bottom:12px"><summary><b>⤓ Reporte de pagos hechos</b> <small class="muted">— lo que ya se les ha pagado, por proveedor</small></summary>
   <form method="get" action="{{ url_for('cuentas_por_pagar_pagos', fmt='pdf') }}" target="_blank" id="f-rep-pagos" style="margin-top:10px">
     <div class="form-row" style="grid-template-columns:2fr 1fr 1fr">
@@ -66,6 +72,21 @@
 {% else %}
 <div class="card"><p class="empty">{{ 'No hay compras vencidas. 👌' if solo_vencidas else 'No le debemos nada a ningún proveedor. 👌' }}</p></div>
 {% endfor %}
+<div class="card" id="pagos-recientes">
+  <h2 style="margin-bottom:4px">Pagos hechos a proveedores (últimos 45 días)</h2>
+  <p class="hint" style="margin-top:0">Las compras ya pagadas salen de la lista de arriba; aquí quedan sus pagos y de qué caja salió cada uno.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Fecha</th><th>Proveedor</th><th>Compra</th><th>Medio</th><th>Salió de</th><th class="num">Valor</th><th></th></tr></thead>
+    <tbody>{% for pg in recientes %}{% set cc = pg.compra %}<tr>
+      <td>{{ pg.fecha|fh }}</td><td>{{ cc.socio.nombre ~ ' (socio)' if cc.socio else (cc.proveedor.nombre if cc.proveedor else '—') }}</td>
+      <td><a href="{{ url_for('compra_detalle', cid=cc.id) }}" data-modal="Compra C-{{ '%05d'|format(cc.numero) }}">C-{{ '%05d'|format(cc.numero) }}</a>{% if cc.factura %}<br><small class="muted">{{ cc.factura }}</small>{% endif %}</td>
+      <td>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</td>
+      <td>{% if pg._fuente == 'caja' %}Caja del día{% elif pg._fuente == 'mayor' %}Caja mayor{% elif pg._fuente == 'ninguna' %}<span class="badge err">ninguna caja</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="num">{{ pg.valor|pesos }}</td>
+      <td>{% if pg._fuente == 'ninguna' and current_user.puede('admin') %}<button form="f-amayor-{{ pg.id }}" class="btn sm">Descontar de la caja mayor</button>{% endif %}</td>
+    </tr>{% else %}<tr><td colspan="7" class="empty">Sin pagos en los últimos 45 días.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
 {% if filas and current_user.puede('bodega') %}
 <div class="barra-pago" id="barra-pago" hidden>
   <div><b id="bp-n">0</b> compra(s) seleccionada(s) · <span class="muted">total</span> <b id="bp-total" style="font-size:1.25rem">$ 0</b></div>
@@ -159,4 +180,8 @@ tr.fila-compra.sel{background:#fff8dc}
 </script>
 {% endif %}
 </form>
+{% for pg in recientes if pg._fuente == 'ninguna' %}
+<form id="f-amayor-{{ pg.id }}" method="post" action="{{ url_for('pago_compra_a_mayor', pid=pg.id) }}" hidden
+      data-confirm="¿Descontar {{ pg.valor|pesos }} de la caja mayor en {{ pg.medio.nombre }} (con su 4x1000 si aplica)? Lo que se le debe al proveedor no cambia.">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>{% endfor %}
 {% endblock %}
