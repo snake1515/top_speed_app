@@ -55,7 +55,11 @@ if "[YOUR-PASSWORD]" in db_url:
 if db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql://", 1)
 app.config["SQLALCHEMY_DATABASE_URI"] = db_url
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
+# Supabase (modo sesión) deja máximo 15 conexiones en total. Durante un deploy corren a la vez la versión vieja
+# y la nueva (2 procesos cada una), así que cada proceso guarda pocas conexiones abiertas: 2 fijas y hasta 4 en picos.
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280,
+                                           "pool_size": int(os.getenv("DB_POOL", "2")), "max_overflow": int(os.getenv("DB_OVERFLOW", "4")),
+                                           "pool_timeout": 20}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["REMEMBER_COOKIE_DURATION"] = timedelta(days=30)
@@ -426,7 +430,20 @@ with app.app_context():
     # Render arranca varios procesos a la vez: un candado evita crear dos veces los datos iniciales
     es_pg = db.engine.dialect.name == "postgresql"
     if es_pg:
-        db.session.execute(db.text("SELECT pg_advisory_lock(7310515)"))
+        # si la base está llena de conexiones (la versión anterior sigue viva durante el deploy), esperar y reintentar
+        # en vez de caerse: Supabase en modo sesión permite máximo 15 clientes
+        import time as _t
+        from sqlalchemy.exc import OperationalError as _OpErr
+        for _i in range(12):
+            try:
+                db.session.execute(db.text("SELECT pg_advisory_lock(7310515)"))
+                break
+            except _OpErr as _e:
+                db.session.rollback()
+                if _i == 11:
+                    raise
+                print(f"arranque: la base no acepta más conexiones ({str(_e.orig).strip()[:90]}), reintento en 5 s", flush=True)
+                _t.sleep(5)
     db.create_all()
     migrar()
     semilla()
@@ -449,6 +466,7 @@ with app.app_context():
     if es_pg:
         db.session.execute(db.text("SELECT pg_advisory_unlock(7310515)"))
         db.session.commit()
+    db.session.remove()   # devuelve la conexión del arranque
 
 
 @app.route("/salud")
