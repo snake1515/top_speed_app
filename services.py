@@ -1531,6 +1531,10 @@ def pagar_compra(c, usuario, valor, medio, desde_caja):
         raise ErrorNegocio("El pago debe ser mayor a 0.")
     if valor > c.saldo + 0.5:
         raise ErrorNegocio(f"El pago supera el saldo ({pesos(c.saldo)}).")
+    if desde_caja and medio is not None and not medio.es_efectivo and config().bancos_directo is not False:
+        # lo de bancos (BOLD, Nequi…) no se queda en la caja del día: pasa directo a la caja mayor, así que un pago
+        # con ese medio sale de la caja mayor (si saliera de la caja del día la dejaría en negativo)
+        return pagar_desde_caja_mayor(usuario, "proveedor", valor, medio, compra=c)
     mov = None
     if desde_caja:
         prov = c.proveedor.nombre if c.proveedor else "proveedor"

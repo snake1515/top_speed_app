@@ -1860,7 +1860,7 @@ def caja_movimiento():
                                      categoria=f.get("categoria"), beneficiario=f.get("beneficiario"))
             if sop:
                 poner_soporte(compra.pagos[-1], sop)
-            if m and m.vale:
+            if m is not None and getattr(m, "vale", None):
                 vale = m.id
         db.session.commit()
         flash("Movimiento registrado." + (" Imprime el vale y hazlo firmar." if vale else ""), "ok")
