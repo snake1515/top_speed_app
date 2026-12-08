@@ -83,7 +83,7 @@
       <td>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</td>
       <td>{% if pg._fuente == 'caja' %}Caja del día{% elif pg._fuente == 'mayor' %}Caja mayor{% elif pg._fuente == 'ninguna' %}<span class="badge err">ninguna caja</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="num">{{ pg.valor|pesos }}</td>
-      <td>{% if pg._fuente == 'ninguna' and current_user.puede('admin') %}<button form="f-amayor-{{ pg.id }}" class="btn sm">Descontar de la caja mayor</button>{% endif %}</td>
+      <td>{% if pg._fuente in ('ninguna', 'caja') and current_user.puede('admin') %}<button form="f-amayor-{{ pg.id }}" class="btn sm {{ 'sec' if pg._fuente == 'caja' }}">{{ 'Descontar de la caja mayor' if pg._fuente == 'ninguna' else 'Pasar a caja mayor' }}</button>{% endif %}</td>
     </tr>{% else %}<tr><td colspan="7" class="empty">Sin pagos en los últimos 45 días.</td></tr>{% endfor %}</tbody>
   </table></div>
 </div>
@@ -180,8 +180,8 @@ tr.fila-compra.sel{background:#fff8dc}
 </script>
 {% endif %}
 </form>
-{% for pg in recientes if pg._fuente == 'ninguna' %}
+{% for pg in recientes if pg._fuente in ('ninguna', 'caja') %}
 <form id="f-amayor-{{ pg.id }}" method="post" action="{{ url_for('pago_compra_a_mayor', pid=pg.id) }}" hidden
-      data-confirm="¿Descontar {{ pg.valor|pesos }} de la caja mayor en {{ pg.medio.nombre }} (con su 4x1000 si aplica)? Lo que se le debe al proveedor no cambia.">
+      data-confirm="{{ ('¿Este pago salió de la caja mayor y no de la del día? Los ' ~ (pg.valor|pesos) ~ ' vuelven a la caja del día y se descuentan de la caja mayor en ' ~ pg.medio.nombre ~ '.') if pg._fuente == 'caja' else ('¿Descontar ' ~ (pg.valor|pesos) ~ ' de la caja mayor en ' ~ pg.medio.nombre ~ ' (con su 4x1000 si aplica)? Lo que se le debe al proveedor no cambia.') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>{% endfor %}
 {% endblock %}
