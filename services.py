@@ -24,7 +24,8 @@ class ErrorNegocio(Exception):
 
 
 def pesos(v):
-    return "$ " + f"{round(v or 0):,.0f}".replace(",", ".")
+    v = round(v or 0)
+    return ("-$ " if v < 0 else "$ ") + f"{abs(v):,.0f}".replace(",", ".")
 
 
 def cant(v):

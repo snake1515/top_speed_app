@@ -346,3 +346,85 @@ html.embed body { background: var(--bg, #f5f5f2); }
 
 .buscador { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -6px 0 14px; position: sticky; top: 0; z-index: 5; background: var(--bg, #f5f5f2); padding: 6px 0; }
 .buscador input { max-width: 460px; flex: 1 1 260px; }
+
+/* =====================================================================
+   Pulido visual v2 — "pit lane": negro, amarillo, rojo
+   ===================================================================== */
+@font-face { font-family: "Barlow"; src: url("fonts/barlow-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url("fonts/barlow-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url("fonts/barlow-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url("fonts/barlow-700.woff2") format("woff2"); font-weight: 700 800; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/barlow-condensed-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url("fonts/barlow-condensed-700.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Orbitron"; src: url("fonts/orbitron-900.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
+:root { --bg: #efeee9; --line: #e2e0d8; --shadow: 0 1px 0 rgba(18,20,24,.03), 0 1px 3px rgba(18,20,24,.06); }
+body { font-weight: 500; }
+.ico { width: 18px; height: 18px; flex: none; display: inline-block; vertical-align: -3px; }
+.btn .ico { width: 17px; height: 17px; vertical-align: 0; }
+
+/* menú */
+.sidebar { background-image: linear-gradient(180deg, rgba(255,196,0,.06), transparent 30%); }
+.nav a .ico, .nav .ico { opacity: .62; width: 17px; height: 17px; font-size: inherit; text-align: initial; }
+.nav a:hover .ico, .nav a.on .ico { opacity: 1; }
+.nav a.on .ico { color: var(--accent); }
+.nav-sep { color: #6b6658; margin: 16px 10px 5px; }
+.nav a.pos-link { justify-content: flex-start; gap: 10px; padding: 10px 12px; font-size: 1.15rem; border-radius: 9px; box-shadow: 0 2px 0 #b38900, 0 6px 18px rgba(255,196,0,.18); clip-path: polygon(0 0, 100% 0, 100% 70%, 94% 100%, 0 100%); }
+.nav a.pos-link .ico { opacity: 1; color: var(--accent-ink); width: 20px; height: 20px; }
+.nav .cnt { font-family: var(--cond); font-size: .78rem; line-height: 18px; min-width: 20px; text-align: center; }
+.caja-pill { border: 1px solid rgba(255,255,255,.05); }
+.sidebar .me { display: flex; align-items: center; gap: 10px; padding: 12px 4px 2px; }
+.me-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink) !important; font-family: var(--cond); font-weight: 700; font-size: 1.05rem; flex: none; text-decoration: none !important; }
+.me-txt { min-width: 0; flex: 1; line-height: 1.25; }
+.me-txt b { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-txt span { font-size: .75rem; }
+.sidebar .me a.me-out { color: var(--nav-ink); padding: 6px; border-radius: 8px; display: grid; place-items: center; }
+.sidebar .me a.me-out:hover { background: rgba(255,255,255,.08); color: #fff; }
+
+/* encabezado */
+.page-head h1 { font-size: 2.1rem; letter-spacing: .015em; }
+.page-head p { font-weight: 600; }
+
+/* kpis */
+.kpi { padding: 16px 18px; border-radius: 12px; }
+.kpi .lbl { font-size: .8rem; letter-spacing: .08em; }
+.kpi .val { font-size: 2rem; margin-top: 6px; }
+.kpi .sub { font-weight: 500; }
+.kpi:not(.hl)::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--line); }
+.kpi .val.pos ~ .sub, .kpi .val.neg ~ .sub { }
+.kpi:has(.val.neg)::before { background: var(--red); }
+.kpi:has(.val.pos)::before { background: var(--ok); }
+
+/* tope de facturación compacto */
+.tope { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 260px) auto; align-items: center; gap: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; margin-bottom: 16px; color: var(--ink); text-decoration: none !important; box-shadow: var(--shadow); }
+.tope:hover { border-color: #cfcabd; }
+.tope-txt b { font-family: var(--cond); text-transform: uppercase; letter-spacing: .05em; font-size: .95rem; display: block; }
+.tope-txt span { font-size: .85rem; color: var(--muted); font-weight: 500; }
+.tope-bar { height: 8px; background: #ecebe5; border-radius: 99px; overflow: hidden; }
+.tope-bar span { display: block; height: 100%; background: repeating-linear-gradient(-45deg, var(--accent) 0 8px, #ffd23f 8px 16px); border-radius: 99px; min-width: 6px; }
+.tope-pct { font-family: var(--cond); font-size: 1.3rem; }
+.tope.aviso, .tope.pasado { border-left: 4px solid var(--red); }
+.tope.aviso .tope-bar span, .tope.pasado .tope-bar span { background: var(--red); }
+.tope.pasado .tope-pct, .tope.aviso .tope-pct { color: var(--red); }
+
+/* tarjetas y tablas */
+.card { border-radius: 12px; }
+.card h2 { letter-spacing: .02em; }
+td a { color: var(--ink); font-weight: 600; }
+td a:hover { color: var(--link); }
+td small.mono { color: #9a9a92; }
+th { letter-spacing: .07em; }
+.caja-est { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.caja-est b { display: block; font-family: var(--cond); font-size: 1.05rem; text-transform: uppercase; letter-spacing: .03em; }
+.caja-est small { font-size: .8rem; }
+.sum-row.cero { color: #a4a39b; }
+.sum-row.cero b { color: #a4a39b; font-weight: 500; }
+
+@media (max-width: 640px) {
+  .page-head h1 { font-size: 1.7rem; }
+  .kpi .val { font-size: 1.45rem; }
+  .tope { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 14px; }
+  .tope-bar { grid-column: 1 / -1; grid-row: 2; }
+  .tope-txt span { display: none; }
+}
+.sum-row > a { color: var(--ink); font-weight: 600; }
+.sum-row > a:hover { color: var(--link); }

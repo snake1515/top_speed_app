@@ -4,9 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ cfg.nombre }}{% endblock %} · {{ cfg.nombre }}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/barlow-500.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=STATIC_V) }}">
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon-64.png', v=STATIC_V) }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png', v='la9b') }}">
@@ -21,6 +19,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+{% include "_iconos.html" %}
 {% set ep = request.endpoint or '' %}
 <input type="checkbox" id="menu-toggle">
 <label for="menu-toggle" class="overlay" aria-hidden="true"></label>
@@ -33,75 +32,75 @@
     <div class="brand"><img class="brand-logo" src="{{ url_for('logo', v=cfg.logo_v, f='c') }}" alt=""><div><b>{{ cfg.nombre }}</b><small>{{ cfg.eslogan or 'Repuestos para tu moto' }}</small></div></div>
     <div class="speed-stripe"></div>
     <nav class="nav">
-      <a href="{{ url_for('mensajes') }}" class="{{ 'on' if ep == 'mensajes' }}"><span class="ico">✉</span>Mensajes{% if MENSAJES_PEND %}<span class="cnt">{{ MENSAJES_PEND }}</span>{% endif %}</a>
+      <a href="{{ url_for('mensajes') }}" class="{{ 'on' if ep == 'mensajes' }}"><svg class="ico"><use href="#i-mail"/></svg>Mensajes{% if MENSAJES_PEND %}<span class="cnt">{{ MENSAJES_PEND }}</span>{% endif %}</a>
       {% if current_user.puede('cajero') %}
-      <a href="{{ url_for('pos') }}" class="pos-link">▶ Vender (POS)</a>
+      <a href="{{ url_for('pos') }}" class="pos-link"><svg class="ico"><use href="#i-scan-barcode"/></svg>Vender (POS)</a>
       <div class="caja-pill {{ '' if TURNO else 'off' }}"><span class="dot"></span>{% if TURNO %}Caja #{{ TURNO.numero }} abierta{% else %}Caja cerrada{% endif %}</div>
       {% endif %}
       {% if current_user.puede('admin') %}
       <div class="nav-sep">Negocio</div>
-      <a href="{{ url_for('panel') }}" class="{{ 'on' if ep == 'panel' }}"><span class="ico">◧</span>Resumen</a>
-      <a href="{{ url_for('reportes') }}" class="{{ 'on' if ep.startswith('reportes') }}"><span class="ico">▤</span>Reportes</a>
+      <a href="{{ url_for('panel') }}" class="{{ 'on' if ep == 'panel' }}"><svg class="ico"><use href="#i-layout-dashboard"/></svg>Resumen</a>
+      <a href="{{ url_for('reportes') }}" class="{{ 'on' if ep.startswith('reportes') }}"><svg class="ico"><use href="#i-chart-column"/></svg>Reportes</a>
       {% endif %}
       {% if current_user.puede('cajero') %}
       <div class="nav-sep">Ventas</div>
-      <a href="{{ url_for('caja') }}" class="{{ 'on' if ep in ('caja', 'turnos', 'turno_detalle') }}"><span class="ico">⊟</span>Caja y cuadre</a>
-      {% if current_user.puede('cajero') %}<a href="{{ url_for('caja_mayor') }}" class="{{ 'on' if ep == 'caja_mayor' }}"><span class="ico">⛁</span>Caja mayor</a>{% endif %}
-      <a href="{{ url_for('ventas') }}" class="{{ 'on' if ep in ('ventas', 'venta_detalle') }}"><span class="ico">$</span>Ventas</a>
-      {% if cfg.fe_activa %}<a href="{{ url_for('facturacion_dian') }}" class="{{ 'on' if ep == 'facturacion_dian' }}"><span class="ico">§</span>Factura DIAN{% if FE_PEND %}<span class="cnt">{{ FE_PEND }}</span>{% endif %}</a>{% endif %}
-      <a href="{{ url_for('pedidos') }}" class="{{ 'on' if ep.startswith('pedido') }}"><span class="ico">🛒</span>Pedidos (web y ruta){% if PEDIDOS_PEND %}<span class="cnt">{{ PEDIDOS_PEND }}</span>{% endif %}</a>
-      <a href="{{ url_for('cotizaciones') }}" class="{{ 'on' if ep.startswith('cotizacion') }}"><span class="ico">✎</span>Cotizaciones</a>
-      <a href="{{ url_for('cartera') }}" class="{{ 'on' if ep == 'cartera' }}"><span class="ico">⏳</span>Cartera (crédito)</a>
-      <a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><span class="ico">🧾</span>Cuentas por pagar</a>
-      {% if current_user.corrige %}<a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}"><span class="ico">⇥</span>Egresos de caja</a>{% endif %}
-      <a href="{{ url_for('tienda') }}" target="_blank"><span class="ico">↗</span>Tienda online</a>
+      <a href="{{ url_for('caja') }}" class="{{ 'on' if ep in ('caja', 'turnos', 'turno_detalle') }}"><svg class="ico"><use href="#i-calculator"/></svg>Caja y cuadre</a>
+      {% if current_user.puede('cajero') %}<a href="{{ url_for('caja_mayor') }}" class="{{ 'on' if ep == 'caja_mayor' }}"><svg class="ico"><use href="#i-vault"/></svg>Caja mayor</a>{% endif %}
+      <a href="{{ url_for('ventas') }}" class="{{ 'on' if ep in ('ventas', 'venta_detalle') }}"><svg class="ico"><use href="#i-receipt"/></svg>Ventas</a>
+      {% if cfg.fe_activa %}<a href="{{ url_for('facturacion_dian') }}" class="{{ 'on' if ep == 'facturacion_dian' }}"><svg class="ico"><use href="#i-file-text"/></svg>Factura DIAN{% if FE_PEND %}<span class="cnt">{{ FE_PEND }}</span>{% endif %}</a>{% endif %}
+      <a href="{{ url_for('pedidos') }}" class="{{ 'on' if ep.startswith('pedido') }}"><svg class="ico"><use href="#i-shopping-cart"/></svg>Pedidos (web y ruta){% if PEDIDOS_PEND %}<span class="cnt">{{ PEDIDOS_PEND }}</span>{% endif %}</a>
+      <a href="{{ url_for('cotizaciones') }}" class="{{ 'on' if ep.startswith('cotizacion') }}"><svg class="ico"><use href="#i-file-pen-line"/></svg>Cotizaciones</a>
+      <a href="{{ url_for('cartera') }}" class="{{ 'on' if ep == 'cartera' }}"><svg class="ico"><use href="#i-wallet"/></svg>Cartera (crédito)</a>
+      <a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><svg class="ico"><use href="#i-hand-coins"/></svg>Cuentas por pagar</a>
+      {% if current_user.corrige %}<a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}"><svg class="ico"><use href="#i-arrow-up-from-line"/></svg>Egresos de caja</a>{% endif %}
+      <a href="{{ url_for('tienda') }}" target="_blank"><svg class="ico"><use href="#i-store"/></svg>Tienda online</a>
       <div class="nav-sep">Clientes y promos</div>
-      <a href="{{ url_for('clientes') }}" class="{{ 'on' if ep.startswith('cliente') }}"><span class="ico">☺</span>Clientes</a>
-      <a href="{{ url_for('recordatorios') }}" class="{{ 'on' if ep.startswith('recordatorio') }}"><span class="ico">⏰</span>Recordatorios{% if RECORDATORIOS_PEND %}<span class="cnt">{{ RECORDATORIOS_PEND }}</span>{% endif %}</a>
-      <a href="{{ url_for('prospectos') }}" class="{{ 'on' if ep.startswith('prospecto') }}"><span class="ico">📣</span>Prospectos de redes</a>
-      <a href="{{ url_for('promos') }}" class="{{ 'on' if ep.startswith('promo') }}"><span class="ico">🎯</span>Promociones</a>
+      <a href="{{ url_for('clientes') }}" class="{{ 'on' if ep.startswith('cliente') }}"><svg class="ico"><use href="#i-users"/></svg>Clientes</a>
+      <a href="{{ url_for('recordatorios') }}" class="{{ 'on' if ep.startswith('recordatorio') }}"><svg class="ico"><use href="#i-bell"/></svg>Recordatorios{% if RECORDATORIOS_PEND %}<span class="cnt">{{ RECORDATORIOS_PEND }}</span>{% endif %}</a>
+      <a href="{{ url_for('prospectos') }}" class="{{ 'on' if ep.startswith('prospecto') }}"><svg class="ico"><use href="#i-megaphone"/></svg>Prospectos de redes</a>
+      <a href="{{ url_for('promos') }}" class="{{ 'on' if ep.startswith('promo') }}"><svg class="ico"><use href="#i-tag"/></svg>Promociones</a>
       {% endif %}
       {% if current_user.es_preventista %}
-      <a href="{{ url_for('mi_ruta') }}" class="pos-link">▶ Mi ruta de hoy</a>
+      <a href="{{ url_for('mi_ruta') }}" class="pos-link"><svg class="ico"><use href="#i-route"/></svg>Mi ruta de hoy</a>
       <div class="nav-sep">Preventa</div>
-      <a href="{{ url_for('mi_ruta') }}" class="{{ 'on' if ep in ('mi_ruta', 'preventa_pedido_form') }}"><span class="ico">⚑</span>Mi ruta</a>
-      <a href="{{ url_for('preventa_mis_pedidos') }}" class="{{ 'on' if ep == 'preventa_mis_pedidos' }}"><span class="ico">✎</span>Mis pedidos</a>
-      <a href="{{ url_for('preventa_cliente_nuevo') }}" class="{{ 'on' if ep == 'preventa_cliente_nuevo' }}"><span class="ico">＋</span>Cliente nuevo</a>
+      <a href="{{ url_for('mi_ruta') }}" class="{{ 'on' if ep in ('mi_ruta', 'preventa_pedido_form') }}"><svg class="ico"><use href="#i-route"/></svg>Mi ruta</a>
+      <a href="{{ url_for('preventa_mis_pedidos') }}" class="{{ 'on' if ep == 'preventa_mis_pedidos' }}"><svg class="ico"><use href="#i-clipboard-list"/></svg>Mis pedidos</a>
+      <a href="{{ url_for('preventa_cliente_nuevo') }}" class="{{ 'on' if ep == 'preventa_cliente_nuevo' }}"><svg class="ico"><use href="#i-user-plus"/></svg>Cliente nuevo</a>
       {% endif %}
       {% if current_user.puede('admin') %}
       <div class="nav-sep">Preventa</div>
-      <a href="{{ url_for('rutas') }}" class="{{ 'on' if ep.startswith('ruta') }}"><span class="ico">⚑</span>Rutas</a>
-      <a href="{{ url_for('mi_ruta') }}" class="{{ 'on' if ep == 'mi_ruta' }}"><span class="ico">⌖</span>Vista del preventista</a>
-      <a href="{{ url_for('preventa_reporte') }}" class="{{ 'on' if ep in ('preventa_reporte', 'preventa_mis_pedidos') }}"><span class="ico">▤</span>Reporte de preventa</a>
+      <a href="{{ url_for('rutas') }}" class="{{ 'on' if ep.startswith('ruta') }}"><svg class="ico"><use href="#i-map"/></svg>Rutas</a>
+      <a href="{{ url_for('mi_ruta') }}" class="{{ 'on' if ep == 'mi_ruta' }}"><svg class="ico"><use href="#i-map-pin"/></svg>Vista del preventista</a>
+      <a href="{{ url_for('preventa_reporte') }}" class="{{ 'on' if ep in ('preventa_reporte', 'preventa_mis_pedidos') }}"><svg class="ico"><use href="#i-clipboard-check"/></svg>Reporte de preventa</a>
       {% endif %}
       {% if current_user.puede('cajero', 'bodega') %}
       <div class="nav-sep">Inventario</div>
-      <a href="{{ url_for('productos') }}" class="{{ 'on' if ep.startswith('producto') }}"><span class="ico">⚙</span>Repuestos</a>
-      <a href="{{ url_for('por_surtir') }}" class="{{ 'on' if ep == 'por_surtir' }}"><span class="ico">◌</span>Por surtir (virtual)</a>
+      <a href="{{ url_for('productos') }}" class="{{ 'on' if ep.startswith('producto') }}"><svg class="ico"><use href="#i-cog"/></svg>Repuestos</a>
+      <a href="{{ url_for('por_surtir') }}" class="{{ 'on' if ep == 'por_surtir' }}"><svg class="ico"><use href="#i-package-open"/></svg>Por surtir (virtual)</a>
       {% endif %}
       {% if current_user.puede('bodega') %}
-      <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}"><span class="ico">⇣</span>Compras</a>
-      {% if current_user.rol == 'bodega' %}<a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><span class="ico">🧾</span>Cuentas por pagar</a>{% endif %}
-      <a href="{{ url_for('proveedores') }}" class="{{ 'on' if ep.startswith('proveedor') }}"><span class="ico">⛟</span>Proveedores</a>
-      <a href="{{ url_for('ajustes') }}" class="{{ 'on' if ep.startswith('ajuste') }}"><span class="ico">±</span>Ajustes</a>
-      <a href="{{ url_for('kardex') }}" class="{{ 'on' if ep == 'kardex' }}"><span class="ico">≡</span>Kardex</a>
-      {% if current_user.puede('bodega') %}<a href="{{ url_for('indicadores_inventario') }}" class="{{ 'on' if ep == 'indicadores_inventario' }}"><span class="ico">↻</span>Indicadores</a>{% endif %}
+      <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}"><svg class="ico"><use href="#i-shopping-bag"/></svg>Compras</a>
+      {% if current_user.rol == 'bodega' %}<a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><svg class="ico"><use href="#i-hand-coins"/></svg>Cuentas por pagar</a>{% endif %}
+      <a href="{{ url_for('proveedores') }}" class="{{ 'on' if ep.startswith('proveedor') }}"><svg class="ico"><use href="#i-truck"/></svg>Proveedores</a>
+      <a href="{{ url_for('ajustes') }}" class="{{ 'on' if ep.startswith('ajuste') }}"><svg class="ico"><use href="#i-sliders-horizontal"/></svg>Ajustes</a>
+      <a href="{{ url_for('kardex') }}" class="{{ 'on' if ep == 'kardex' }}"><svg class="ico"><use href="#i-list"/></svg>Kardex</a>
+      {% if current_user.puede('bodega') %}<a href="{{ url_for('indicadores_inventario') }}" class="{{ 'on' if ep == 'indicadores_inventario' }}"><svg class="ico"><use href="#i-gauge"/></svg>Indicadores</a>{% endif %}
       {% endif %}
       {% if current_user.puede('admin') %}
       <div class="nav-sep">Administración</div>
-      <a href="{{ url_for('empleados') }}" class="{{ 'on' if ep.startswith('empleado') }}"><span class="ico">♟</span>Empleados</a>
-      <a href="{{ url_for('nominas') }}" class="{{ 'on' if ep.startswith('nomina') }}"><span class="ico">✉</span>Nómina</a>
-      <a href="{{ url_for('gastos') }}" class="{{ 'on' if ep.startswith('gasto') }}"><span class="ico">↯</span>Gastos{% if GASTOS_PEND %}<span class="cnt" title="Gastos por aprobar">{{ GASTOS_PEND }}</span>{% endif %}</a>
-      <a href="{{ url_for('inversion') }}" class="{{ 'on' if ep.startswith('inversion') }}"><span class="ico">◆</span>Inversión inicial</a>
-      <a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}"><span class="ico">⇥</span>Egresos de caja</a>
-      <a href="{{ url_for('usuarios') }}" class="{{ 'on' if ep.startswith('usuario') }}"><span class="ico">⚿</span>Usuarios</a>
-      <a href="{{ url_for('configuracion') }}" class="{{ 'on' if ep == 'configuracion' }}"><span class="ico">⚒</span>Configuración</a>
+      <a href="{{ url_for('empleados') }}" class="{{ 'on' if ep.startswith('empleado') }}"><svg class="ico"><use href="#i-id-card"/></svg>Empleados</a>
+      <a href="{{ url_for('nominas') }}" class="{{ 'on' if ep.startswith('nomina') }}"><svg class="ico"><use href="#i-banknote"/></svg>Nómina</a>
+      <a href="{{ url_for('gastos') }}" class="{{ 'on' if ep.startswith('gasto') }}"><svg class="ico"><use href="#i-receipt-text"/></svg>Gastos{% if GASTOS_PEND %}<span class="cnt" title="Gastos por aprobar">{{ GASTOS_PEND }}</span>{% endif %}</a>
+      <a href="{{ url_for('inversion') }}" class="{{ 'on' if ep.startswith('inversion') }}"><svg class="ico"><use href="#i-piggy-bank"/></svg>Inversión inicial</a>
+      <a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}"><svg class="ico"><use href="#i-arrow-up-from-line"/></svg>Egresos de caja</a>
+      <a href="{{ url_for('usuarios') }}" class="{{ 'on' if ep.startswith('usuario') }}"><svg class="ico"><use href="#i-key-round"/></svg>Usuarios</a>
+      <a href="{{ url_for('configuracion') }}" class="{{ 'on' if ep == 'configuracion' }}"><svg class="ico"><use href="#i-settings"/></svg>Configuración</a>
       {% endif %}
     </nav>
     <div class="me">
-      <b>{{ current_user.nombre }}</b>
-      <span>{{ current_user.rol_nombre }}</span><br>
-      <a href="{{ url_for('cuenta') }}">Mi clave</a> · <a href="{{ url_for('logout') }}">Salir</a>
+      <a class="me-av" href="{{ url_for('cuenta') }}" title="Mi clave">{{ current_user.nombre[:1]|upper }}</a>
+      <div class="me-txt"><b>{{ current_user.nombre }}</b><span>{{ current_user.rol_nombre }}</span></div>
+      <a class="me-out" href="{{ url_for('logout') }}" title="Salir" aria-label="Salir"><svg class="ico"><use href="#i-log-out"/></svg></a>
     </div>
   </aside>
   <main class="main">

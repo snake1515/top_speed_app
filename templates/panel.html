@@ -2,16 +2,16 @@
 {% block title %}Resumen{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Resumen</h1><p>{{ cfg.nombre }} · hoy {{ hoy|f }}</p></div>
+  <div><h1>Resumen</h1><p>{{ hoy|fecha_larga }}</p></div>
   <div class="actions">
     <a class="btn sec" href="{{ url_for('reportes') }}">Reporte del mes</a>
-    <a class="btn" href="{{ url_for('pos') }}">▶ Vender</a>
+    <a class="btn" href="{{ url_for('pos') }}"><svg class="ico"><use href="#i-scan-barcode"/></svg>Vender</a>
   </div>
 </div>
 
 {% if pedidos %}
 <div class="flash info" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-  <span>🛒 Tienes <b>{{ PEDIDOS_PEND }}</b> pedido(s) web pendiente(s) por confirmar.</span>
+  <span><svg class="ico"><use href="#i-shopping-cart"/></svg> Tienes <b>{{ PEDIDOS_PEND }}</b> pedido(s) web pendiente(s) por confirmar.</span>
   <a class="btn sm dark" href="{{ url_for('pedidos') }}">Ver pedidos</a>
 </div>
 {% endif %}
@@ -25,19 +25,16 @@
 
 {% if fijos_pend %}
 <div class="flash warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-  <span>📅 Gastos fijos por pagar: {% for x in fijos_pend %}<b>{{ x.fijo.nombre }}</b> {{ x.fijo.valor|pesos }}{{ ' (vencido)' if x.atraso > 0 else (' (hoy)' if x.atraso == 0 else ' (día ' ~ x.fijo.dia ~ ')') }}{{ ', ' if not loop.last }}{% endfor %}</span>
+  <span><svg class="ico"><use href="#i-calendar"/></svg> Gastos fijos por pagar: {% for x in fijos_pend %}<b>{{ x.fijo.nombre }}</b> {{ x.fijo.valor|pesos }}{{ ' (vencido)' if x.atraso > 0 else (' (hoy)' if x.atraso == 0 else ' (día ' ~ x.fijo.dia ~ ')') }}{{ ', ' if not loop.last }}{% endfor %}</span>
   <a class="btn sm dark" href="{{ url_for('gastos') }}#fijos">Pagar</a>
 </div>
 {% endif %}
 {% if tope and tope.tope %}
-<div class="card" style="margin-bottom:16px;{{ 'border-left:4px solid var(--red)' if tope.nivel != 'ok' else '' }}">
-  <div class="card-head"><h2>Tope de facturación electrónica {{ tope.anio }}</h2><a href="{{ url_for('configuracion') }}#fe">Configurar</a></div>
-  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span>Vendido en el año <b>{{ tope.ingresos|pesos }}</b> de {{ tope.tope|pesos }} ({{ tope.tope_uvt|round|int }} UVT)</span><b class="{{ 'neg' if tope.nivel != 'ok' else '' }}">{{ tope.pct|round(1) }} %</b></div>
-  <div style="height:10px;background:#eee;border-radius:6px;overflow:hidden;margin:8px 0"><div style="height:100%;width:{{ [tope.pct, 100]|min }}%;background:{{ 'var(--red)' if tope.nivel != 'ok' else 'var(--accent)' }}"></div></div>
-  {% if tope.nivel == 'pasado' %}<p class="flash err" style="margin:0">Pasaste el tope: ya estás <b>obligado a facturar electrónicamente</b>. Habilítate en la DIAN y activa la facturación en Configuración. Consulta con tu contador.</p>
-  {% elif tope.nivel == 'aviso' %}<p class="flash warn" style="margin:0">Vas en el {{ tope.pct|round|int }} % del tope. Te faltan {{ tope.falta|pesos }}: prepárate para habilitarte como facturador electrónico.</p>
-  {% else %}<small class="muted">{% if tope.proyeccion > tope.ingresos %}A este ritmo cerrarías el año en {{ tope.proyeccion|pesos }}. {% endif %}Si pasas el tope, quedas obligado a facturar electrónicamente.</small>{% endif %}
-</div>
+<a class="tope {{ tope.nivel }}" href="{{ url_for('configuracion') }}#fe">
+  <div class="tope-txt"><b>Tope de facturación electrónica {{ tope.anio }}</b><span>{{ tope.ingresos|pesos }} de {{ tope.tope|pesos }} · {% if tope.nivel == 'pasado' %}ya estás obligado a facturar electrónicamente{% elif tope.nivel == 'aviso' %}te faltan {{ tope.falta|pesos }}{% elif tope.proyeccion > tope.ingresos %}a este ritmo cierras el año en {{ tope.proyeccion|pesos }}{% else %}vas bien{% endif %}</span></div>
+  <div class="tope-bar"><span style="width:{{ [tope.pct, 100]|min }}%"></span></div>
+  <b class="tope-pct">{{ tope.pct|round(1) }} %</b>
+</a>
 {% endif %}
 
 <div class="grid g-main">
@@ -60,9 +57,9 @@
     <div class="card">
       <div class="card-head"><h2>Caja</h2><a href="{{ url_for('caja') }}">Ir a caja</a></div>
       {% if turno %}
-        <p style="margin-top:0"><span class="badge ok">Abierta</span> #{{ turno.numero }} por {{ turno.usuario.nombre }} · {{ turno.apertura|fh }}</p>
+        <div class="caja-est"><span class="badge ok">Abierta</span><div><b>Caja #{{ turno.numero }}</b><small>{{ turno.usuario.nombre }} · desde {{ turno.apertura|fh }}</small></div></div>
         <div class="sum-row"><span>Base</span><b>{{ turno.base|pesos }}</b></div>
-        {% for d in caja.medios %}<div class="sum-row"><span>{{ d.medio.nombre }}</span><b>{{ d.neto|pesos }}</b></div>{% endfor %}
+        {% for d in caja.medios %}<div class="sum-row {{ 'cero' if d.neto|abs < 1 }}"><span>{{ d.medio.nombre }}</span><b>{{ d.neto|pesos }}</b></div>{% endfor %}
         <div class="sum-row big"><span>Efectivo en caja</span><span>{{ caja.efectivo_esperado|pesos }}</span></div>
       {% else %}
         <p class="muted">La caja está cerrada.</p>
@@ -93,10 +90,10 @@
   new Chart(document.getElementById('graf'), {
     data: { labels: serie.map(s => s[0]),
       datasets: [
-        { type: 'bar', label: 'Ventas', data: serie.map(s => Math.round(s[1])), backgroundColor: '#0b0a07', borderRadius: 4 },
-        { type: 'line', label: 'Utilidad bruta', data: serie.map(s => Math.round(s[2])), borderColor: '#ffc400', backgroundColor: '#ffc400', borderWidth: 3, tension: .3, pointRadius: 2 }] },
-    options: { maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: c => c.dataset.label + ': ' + COP(c.raw) } } },
-      scales: { y: { ticks: { callback: v => COP(v) } }, x: { grid: { display: false } } } }
+        { type: 'bar', label: 'Ventas', data: serie.map(s => Math.round(s[1])), backgroundColor: '#1c1b18', hoverBackgroundColor: '#ffc400', borderRadius: 5, maxBarThickness: 22 },
+        { type: 'line', label: 'Utilidad bruta', data: serie.map(s => Math.round(s[2])), borderColor: '#e8243c', backgroundColor: '#e8243c', borderWidth: 2.5, tension: .25, cubicInterpolationMode: 'monotone', pointRadius: 0, pointHoverRadius: 4 }] },
+    options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, font: { family: 'Barlow', weight: 600 } } }, tooltip: { callbacks: { label: c => c.dataset.label + ': ' + COP(c.raw) } } },
+      scales: { y: { border: { display: false }, grid: { color: '#ecebe6' }, ticks: { callback: v => COP(v), font: { family: 'Barlow' } } }, x: { border: { display: false }, grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14, font: { family: 'Barlow' } } } } }
   });
 </script>
 {% endblock %}

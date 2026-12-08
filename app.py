@@ -365,6 +365,19 @@ def contexto():
     return extra
 
 
+DIAS_SEM = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+MESES_L = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+           "noviembre", "diciembre"]
+
+
+@app.template_filter("fecha_larga")
+def f_fecha_larga(d):
+    """date → 'Martes 8 de diciembre'."""
+    if not d:
+        return ""
+    return f"{DIAS_SEM[d.weekday()].capitalize()} {d.day} de {MESES_L[d.month - 1]}"
+
+
 @app.template_filter("pesos")
 def f_pesos(v):
     return pesos(v)
