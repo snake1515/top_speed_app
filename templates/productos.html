@@ -63,7 +63,8 @@
 <style>.refrap{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center}.refrap .input{padding:6px 8px;font-size:.9rem}
 tr.referenciado{background:#eefaf2}tr.referenciado .refok{color:#178a4c;font-weight:600}
 .foto-rap{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}.foto-rap .btn{white-space:nowrap}
-.foto-rap.subiendo{opacity:.5;pointer-events:none}</style>
+.foto-rap.subiendo{opacity:.5;pointer-events:none}
+tr.saliendo{opacity:0;transition:opacity .4s}</style>
 <script>
 // achica la foto del celular antes de subirla (más rápido con datos); el servidor la optimiza igual que en la ficha
 function achicar(file, lado){
@@ -109,6 +110,8 @@ async function guardarRef(f){
     }
     tr.classList.add('referenciado'); ok.textContent = '✔ referenciado'; ok.style.color = '';
     if (!ya) { const q = document.getElementById('ref-quedan'); q.textContent = Math.max(0, (+q.textContent || 0) - 1); }
+    // ya quedó referenciado: sale de la lista (se ve el ✔ un momento y desaparece)
+    setTimeout(() => { tr.classList.add('saliendo'); setTimeout(() => tr.remove(), 400); }, 900);
     const bus = document.querySelector('form.filters input[name=q]'); if (bus) { bus.focus(); bus.select(); }
   } catch (e) { ok.textContent = '⚠ ' + e.message; ok.style.color = '#c0392b'; }
   finally { b.disabled = false; }
