@@ -1641,6 +1641,44 @@ def pagar_compras(usuario, selecciones, pagos, soporte=None):
     return f"{len(plan)} compra(s) pagadas por {pesos(total)}: " + " · ".join(detalle)
 
 
+def aplicar_a_favor(origen, destino, usuario, valor=None):
+    """Lo que se le pagó de más a un proveedor en una compra (saldo a favor) se pasa a otra compra suya con saldo:
+    el pago se divide y la parte sobrante queda como pago de la otra compra (mismo medio, caja y fecha). No mueve plata."""
+    if origen.anulada or destino.anulada:
+        raise ErrorNegocio("Una de las compras está anulada.")
+    if origen.id == destino.id:
+        raise ErrorNegocio("Elige otra compra.")
+    if (origen.proveedor_id or 0) != (destino.proveedor_id or 0) or origen.socio_id != destino.socio_id:
+        raise ErrorNegocio("Las dos compras deben ser del mismo proveedor.")
+    disp = round(origen.a_favor)
+    valor = round(valor) if valor else min(disp, round(destino.saldo))
+    if disp <= 0:
+        raise ErrorNegocio(f"La compra C-{origen.numero:05d} no tiene saldo a favor.")
+    if valor <= 0 or valor > disp or valor > round(destino.saldo) + 0.5:
+        raise ErrorNegocio(f"Se pueden pasar hasta {pesos(min(disp, round(destino.saldo)))}.")
+    falta = valor
+    for pg in sorted(origen.pagos, key=lambda p: (p.fecha or ahora(), p.id or 0), reverse=True):
+        if falta <= 0:
+            break
+        x = min(round(pg.valor or 0), falta)
+        if x <= 0:
+            continue
+        destino.pagos.append(PagoCompra(fecha=pg.fecha, valor=x, medio=pg.medio, desde_caja=pg.desde_caja,
+                                        mov_caja_id=pg.mov_caja_id, mov_mayor_id=pg.mov_mayor_id, usuario_id=usuario.id,
+                                        concepto=pg.concepto))
+        if x >= round(pg.valor or 0):
+            origen.pagos.remove(pg)
+            db.session.delete(pg)
+        else:
+            pg.valor = round(pg.valor) - x
+        falta -= x
+    origen.pagado = max((origen.pagado or 0) - valor, 0)
+    destino.pagado = (destino.pagado or 0) + valor
+    _asignar_a_items(destino, valor)
+    return (f"{pesos(valor)} a favor de la compra C-{origen.numero:05d} aplicados a la C-{destino.numero:05d}"
+            + (f" (queda debiendo {pesos(destino.saldo)})." if destino.saldo > 0.5 else " (queda pagada)."))
+
+
 def compra_pagada_por_socio(c, socio, medio_txt):
     """La compra se pagó de contado al proveedor, pero con plata de un socio: el saldo queda como deuda con él."""
     if socio is None:

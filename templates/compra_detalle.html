@@ -44,7 +44,16 @@
       {% if c.devuelto %}<div class="sum-row"><span>− Devuelto al proveedor</span><b>{{ c.devuelto|pesos }}</b></div>{% endif %}
       <div class="sum-row"><span>Pagado</span><b>{{ c.pagado|pesos }}</b></div>
       <div class="sum-row big"><span>Saldo</span><span class="{{ 'neg' if c.saldo }}">{{ c.saldo|pesos }}</span></div>
-      {% if c.a_favor %}<p class="flash info" style="margin:8px 0 0">El proveedor te debe <b>{{ c.a_favor|pesos }}</b> por devoluciones ya pagadas (cruzar en la próxima compra o pedir el reembolso).</p>{% endif %}
+      {% if c.a_favor %}<p class="flash info" style="margin:8px 0 0">El proveedor te debe <b>{{ c.a_favor|pesos }}</b> (se le pagó de más o hubo devoluciones ya pagadas): crúzalo con otra compra suya o pide el reembolso.</p>
+      {% if otras_prov and current_user.puede('admin') %}
+      <form method="post" action="{{ url_for('compra_aplicar_a_favor', cid=c.id) }}" style="margin-top:8px" data-confirm="¿Pasar el saldo a favor a esa compra? No mueve plata, solo cruza lo que ya se pagó.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-row" style="grid-template-columns:2fr 1fr">
+          <select class="input" name="destino">{% for x in otras_prov %}<option value="{{ x.id }}">C-{{ '%05d'|format(x.numero) }} · {{ x.fecha|f }} · debe {{ x.saldo|pesos }}</option>{% endfor %}</select>
+          <input class="input" name="valor" placeholder="Valor (todo)" inputmode="numeric">
+        </div>
+        <button class="btn sec sm" style="margin-top:6px">Aplicar saldo a favor</button>
+      </form>{% endif %}{% endif %}
       {% if c.vence and c.saldo %}<p class="muted">Vence {{ c.vence|f }}</p>{% endif %}
       {% for pg in c.pagos %}<div class="sum-row"><small>{{ pg.fecha|f }} · {{ pg.medio.nombre if pg.medio else '' }}{{ ' · caja' if pg.desde_caja }}{% if pg.concepto %}{{ pg.concepto }}{% elif c.socio %} · a {{ c.socio.nombre }}{% endif %}
           {% if pg.soporte_mime %} · <a href="{{ url_for('compra_pago_soporte', pid=pg.id) }}" target="_blank">📎 Ver soporte</a>{% endif %}</small><small>{{ pg.valor|pesos }}</small></div>

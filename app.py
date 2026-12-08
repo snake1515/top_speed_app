@@ -3459,7 +3459,12 @@ def compra_detalle(cid):
         venta_arr = Venta.query.filter_by(numero=int(m.group(1))).first()
     if venta_arr is None and c.nota:
         otras.append(c.nota)
-    return render_template("compra_detalle.html", c=c, venta_arr=venta_arr, notas_otras=otras, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
+    otras_prov = []
+    if c.a_favor > 0.5:
+        otras_prov = [x for x in Compra.query.filter(Compra.anulada.is_(False), Compra.id != c.id,
+                                                     Compra.proveedor_id == c.proveedor_id).order_by(Compra.fecha).all()
+                      if x.saldo > 0.5 and x.socio_id == c.socio_id]
+    return render_template("compra_detalle.html", c=c, venta_arr=venta_arr, notas_otras=otras, otras_prov=otras_prov, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
                            turno=turno_abierto(), motivos_dev=MOTIVOS_DEV_COMPRA,
                            socios=Socio.query.filter_by(activo=True).order_by(Socio.nombre).all())
 
@@ -3528,6 +3533,24 @@ def venta_devuelta(vid):
                                       + (f" Nota: {v.devuelta_nota}" if v.devuelta_nota else ""))[:500]))
     db.session.commit()
     return jsonify(ok=True)
+
+
+@app.route("/compras/<int:cid>/aplicar-a-favor", methods=["POST"])
+@requiere("admin")
+def compra_aplicar_a_favor(cid):
+    c = get_or_404(Compra, cid)
+    try:
+        dest = db.session.get(Compra, int(request.form.get("destino") or 0))
+        if dest is None:
+            raise ErrorNegocio("Elige la compra a la que pasas el saldo a favor.")
+        res = services.aplicar_a_favor(c, dest, current_user, n(request.form.get("valor")) or None)
+        avisar_cambio("Compras", "Saldo a favor aplicado", res, url_for("compra_detalle", cid=dest.id))
+        db.session.commit()
+        flash(res, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("compra_detalle", cid=cid))
 
 
 @app.route("/compras/<int:cid>/pago-socio", methods=["POST"])
