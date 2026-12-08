@@ -1544,6 +1544,99 @@ def pagar_compra(c, usuario, valor, medio, desde_caja):
     return mov
 
 
+def sincronizar_items_pagados(c):
+    """Reparte lo pagado de la compra entre sus líneas cuando no cuadra (compras viejas o pagos sin elegir ítems):
+    primero las líneas de contado, luego las de crédito, en orden. Lo que ya estaba asignado a una línea se respeta."""
+    asignado = sum(it.pagado or 0 for it in c.items)
+    falta = round((c.pagado or 0) - asignado)
+    if falta <= 0:
+        return
+    for it in sorted(c.items, key=lambda i: (bool(i.credito), i.id or 0)):
+        if falta <= 0:
+            break
+        x = min(it.por_pagar, falta)
+        if x > 0:
+            it.pagado = (it.pagado or 0) + x
+            falta -= x
+
+
+def _asignar_a_items(c, valor, item_ids=None):
+    """Marca como pagadas las líneas elegidas (o, sin elegir, en orden) hasta cubrir `valor`."""
+    lineas = [it for it in c.items if item_ids is None or it.id in item_ids]
+    for it in sorted(lineas, key=lambda i: (bool(i.credito), i.id or 0)):
+        if valor <= 0:
+            break
+        x = min(it.por_pagar, valor)
+        if x > 0:
+            it.pagado = (it.pagado or 0) + x
+            valor -= x
+    if valor > 0.5 and item_ids is not None:   # sobra (la compra vale distinto a la suma de sus líneas): al resto
+        _asignar_a_items(c, valor, None)
+
+
+def valor_items_compra(c, item_ids):
+    """Lo que falta por pagar de las líneas elegidas, sin pasar del saldo de la compra."""
+    sincronizar_items_pagados(c)
+    return min(round(sum(it.por_pagar for it in c.items if it.id in item_ids)), round(c.saldo))
+
+
+def pagar_compras(usuario, selecciones, pagos, soporte=None):
+    """Pago de varias compras a la vez, con uno o varios medios (ej. 350.000 por BOLD y 350.000 en efectivo).
+    selecciones: [(compra, item_ids o None)] — None = todo el saldo; con ítems = solo lo que falta de esas líneas.
+    pagos: [(medio, fuente, valor)] — fuente «mayor» (caja mayor), «caja» (caja del día) o «sin» (solo se registra).
+    Los medios se reparten entre las compras en orden. Devuelve un resumen."""
+    errores = []
+    plan = []   # (compra, item_ids, valor)
+    for c, ids in selecciones:
+        if c.anulada or c.saldo <= 0.5:
+            errores.append(f"La compra C-{c.numero:05d} ya no tiene saldo.")
+            continue
+        sincronizar_items_pagados(c)
+        v = valor_items_compra(c, set(ids)) if ids else round(c.saldo)
+        if v <= 0:
+            errores.append(f"En la compra C-{c.numero:05d} los ítems elegidos ya están pagados.")
+            continue
+        plan.append((c, set(ids) if ids else None, v))
+    if not plan and not errores:
+        errores.append("Selecciona al menos una compra para pagar.")
+    lineas = [(m, f, round(v or 0)) for m, f, v in pagos if round(v or 0) > 0]
+    if not lineas:
+        errores.append("Escribe cuánto pagas y con qué medio.")
+    for m, f, v in lineas:
+        if m is None:
+            errores.append("Elige el medio de cada pago.")
+        if f not in ("mayor", "caja", "sin"):
+            errores.append("Elige de dónde sale cada pago (caja mayor, caja del día o solo registrar).")
+    total = sum(v for _, _, v in plan)
+    pagado = sum(v for _, _, v in lineas)
+    if not errores and pagado != total:
+        errores.append(f"Los pagos suman {pesos(pagado)} y lo seleccionado suma {pesos(total)}: deben ser iguales.")
+    if errores:
+        raise ErrorNegocio(errores)
+    # se reparten los medios entre las compras, en orden
+    pendientes = [[m, f, v] for m, f, v in lineas]
+    detalle = []
+    for c, ids, v in plan:
+        falta = v
+        while falta > 0:
+            m, f, disp = pendientes[0]
+            x = min(falta, disp)
+            if f == "mayor":
+                pagar_desde_caja_mayor(usuario, "proveedor", x, m, compra=c)
+            else:
+                pagar_compra(c, usuario, x, m, f == "caja")
+            pg = c.pagos[-1]
+            if soporte:
+                pg.soporte, pg.soporte_mime, pg.soporte_nombre = soporte
+            detalle.append(f"C-{c.numero:05d} {pesos(x)} {m.nombre}")
+            falta -= x
+            pendientes[0][2] -= x
+            if pendientes[0][2] <= 0:
+                pendientes.pop(0)
+        _asignar_a_items(c, v, ids)
+    return f"{len(plan)} compra(s) pagadas por {pesos(total)}: " + " · ".join(detalle)
+
+
 def compra_pagada_por_socio(c, socio, medio_txt):
     """La compra se pagó de contado al proveedor, pero con plata de un socio: el saldo queda como deuda con él."""
     if socio is None:

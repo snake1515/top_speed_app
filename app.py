@@ -1632,7 +1632,15 @@ def cuentas_por_pagar():
     hoy = ahora().date()
     solo_vencidas = request.args.get("f") == "vencidas"
     filas = _cxp_filas(hoy, solo_vencidas)
+    for d in filas:
+        for c in d["compras"]:
+            services.sincronizar_items_pagados(c)
+    saldos_mayor = services.saldos_caja_mayor()
     return render_template("cuentas_por_pagar.html", filas=filas, hoy=hoy, solo_vencidas=solo_vencidas,
+                           medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(), turno=turno_abierto(),
+                           saldos_mayor={k: v["saldo"] for k, v in saldos_mayor.items()},
+                           proveedores_pago=Proveedor.query.order_by(Proveedor.nombre).all(),
+                           socios_pago=Socio.query.order_by(Socio.nombre).all(), mes_ini=hoy.replace(day=1),
                            total=sum(d["saldo"] for d in filas), vencido=sum(d["vencido"] for d in filas),
                            pronto=sum(d["pronto"] for d in filas), num_compras=sum(len(d["compras"]) for d in filas))
 
@@ -1658,6 +1666,81 @@ def _cxp_filas(hoy, solo_vencidas=False):
             d["proximo"] = c.vence
         d["clave"] = f"s{c.socio_id}" if c.socio_id else str(c.proveedor_id or 0)
     return sorted(por_prov.values(), key=lambda d: (bool(d.get("socio")), -d["vencido"], -d["saldo"]))
+
+
+@app.route("/cuentas-por-pagar/pagar", methods=["POST"])
+@requiere("bodega")
+def cuentas_por_pagar_pagar():
+    """Pago de varias compras a la vez (con ítems elegidos) y con varios medios / cajas."""
+    f = request.form
+    try:
+        selecciones = []
+        for cid in f.getlist("compra"):
+            c = db.session.get(Compra, int(cid)) if cid.isdigit() else None
+            if c is None:
+                continue
+            ids = [int(x) for x in f.getlist(f"items_{c.id}") if x.isdigit()]
+            todos = {it.id for it in c.items}
+            selecciones.append((c, ids if ids and set(ids) != todos else None))
+        pagos = []
+        for i in range(int(f.get("n_pagos") or 0)):
+            mid = f.get(f"p{i}_medio") or ""
+            pagos.append((db.session.get(MedioPago, int(mid)) if mid.isdigit() else None, f.get(f"p{i}_fuente"), n(f.get(f"p{i}_valor"))))
+        if any(fu == "caja" for _, fu, v in pagos if v) and turno_abierto() is None:
+            raise ErrorNegocio("No hay caja abierta: elige la caja mayor o abre la caja.")
+        sop = leer_soporte(request.files.get("soporte"))
+        res = services.pagar_compras(current_user, selecciones, pagos, sop)
+        avisar_cambio("Compras", "Pago a proveedores", res, url_for("cuentas_por_pagar"))
+        db.session.commit()
+        flash(res, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("cuentas_por_pagar"))
+
+
+@app.route("/cuentas-por-pagar/pagos.<fmt>")
+@requiere("cajero", "bodega")
+def cuentas_por_pagar_pagos(fmt):
+    """Reporte de los pagos ya hechos a proveedores (todos o uno), en PDF o Excel, por rango de fechas."""
+    import exportar
+    from models import MovCajaMayor
+    hoy = ahora().date()
+    desde = _fecha(request.args.get("desde"), hoy.replace(day=1))
+    hasta = _fecha(request.args.get("hasta"), hoy)
+    ini, fin = rango_dt(desde, hasta)
+    q = (PagoCompra.query.join(Compra).filter(Compra.anulada.is_(False), PagoCompra.fecha >= ini, PagoCompra.fecha < fin)
+         .order_by(PagoCompra.fecha, PagoCompra.id))
+    clave = request.args.get("p") or ""
+    if clave.startswith("s") and clave[1:].isdigit():
+        q = q.filter(Compra.socio_id == int(clave[1:]))
+    elif clave.isdigit():
+        q = q.filter(Compra.proveedor_id == int(clave), Compra.socio_id.is_(None))
+    from models import Usuario
+    usuarios = {u.id: u.nombre for u in Usuario.query.all()}
+    mayor = {(mm.ref_id, round(mm.valor), mm.medio_id) for mm in MovCajaMayor.query.filter_by(origen="pago_compra", anulado=False).all()}
+    grupos = {}
+    for pg in q.all():
+        c = pg.compra
+        pg._fuente = "Caja del día" if pg.desde_caja else ("Caja mayor" if (c.id, round(pg.valor or 0), pg.medio_id) in mayor else ("" if pg.concepto else "Solo registrado"))
+        pg._usuario = usuarios.get(pg.usuario_id, "")
+        if c.socio_id:
+            k, nombre, nit = f"s{c.socio_id}", f"{c.socio.nombre} (socio)", ""
+        else:
+            k = str(c.proveedor_id or 0)
+            nombre, nit = (c.proveedor.nombre, c.proveedor.nit) if c.proveedor else ("Sin proveedor", "")
+        grupos.setdefault(k, [nombre, nit, []])[2].append(pg)
+    lista = sorted((tuple(v) for v in grupos.values()), key=lambda g: -sum(p.valor or 0 for p in g[2]))
+    nombre = lista[0][0] if clave and lista else "todos"
+    titulo = f"Pagos hechos · {nombre}" if clave and lista else "Pagos hechos a proveedores"
+    archivo = re.sub(r"[^A-Za-z0-9]+", "_", normalizar(f"Pagos {nombre}")).strip("_") + f"_{desde:%Y%m%d}_{hasta:%Y%m%d}"
+    if fmt == "xlsx":
+        return send_file(exportar.pagos_prov_excel(lista, desde, hasta, config(), titulo), as_attachment=True, download_name=archivo + ".xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if fmt == "pdf":
+        buf = exportar.pagos_prov_pdf(lista, desde, hasta, config(), os.path.join(app.root_path, "static", "logo.webp"), titulo, current_user.nombre)
+        return send_file(buf, as_attachment=False, download_name=archivo + ".pdf", mimetype="application/pdf")
+    abort(404)
 
 
 @app.route("/cuentas-por-pagar/reporte.<fmt>")

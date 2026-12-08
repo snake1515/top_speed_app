@@ -16,6 +16,21 @@
   <div class="kpi"><div class="lbl">Vence en 7 días</div><div class="val">{{ pronto|pesos }}</div></div>
   <div class="kpi"><div class="lbl">Compras a crédito</div><div class="val">{{ num_compras }}</div><div class="sub">{{ filas|length }} proveedor(es)</div></div>
 </div>
+<details class="card" style="margin-bottom:12px"><summary><b>⤓ Reporte de pagos hechos</b> <small class="muted">— lo que ya se les ha pagado, por proveedor</small></summary>
+  <form method="get" action="{{ url_for('cuentas_por_pagar_pagos', fmt='pdf') }}" target="_blank" id="f-rep-pagos" style="margin-top:10px">
+    <div class="form-row" style="grid-template-columns:2fr 1fr 1fr">
+      <select class="input" name="p"><option value="">Todos los proveedores</option>{% for pv in proveedores_pago %}<option value="{{ pv.id }}">{{ pv.nombre }}</option>{% endfor %}{% for so in socios_pago %}<option value="s{{ so.id }}">{{ so.nombre }} (socio)</option>{% endfor %}</select>
+      <input class="input" type="date" name="desde" value="{{ mes_ini.isoformat() }}">
+      <input class="input" type="date" name="hasta" value="{{ hoy.isoformat() }}">
+    </div>
+    <div class="row" style="gap:6px;margin-top:8px">
+      <button class="btn sec sm">⤓ PDF</button>
+      <button class="btn sec sm" formaction="{{ url_for('cuentas_por_pagar_pagos', fmt='xlsx') }}" formtarget="_self">⤓ Excel</button>
+    </div>
+  </form>
+</details>
+<form id="fpagar" method="post" action="{{ url_for('cuentas_por_pagar_pagar') }}" enctype="multipart/form-data">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 {% for d in filas %}
 <div class="card">
   <div class="card-head">
@@ -28,17 +43,120 @@
       <a class="btn sm sec" href="{{ url_for('cuentas_por_pagar_reporte', fmt='xlsx', p=d.clave, f='vencidas' if solo_vencidas else none) }}" title="Estado de cuenta de este proveedor en Excel">⤓ Excel</a></div>
   </div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Compra</th><th>Factura</th><th>Fecha</th><th>Vence</th><th class="num">Total</th><th class="num">Pagado</th><th class="num">Saldo</th><th></th></tr></thead>
+    <thead><tr>{% if current_user.puede('bodega') %}<th style="width:34px"><input type="checkbox" class="sel-prov" title="Seleccionar todas las de este proveedor"></th>{% endif %}<th>Compra</th><th>Factura</th><th>Fecha</th><th>Vence</th><th class="num">Total</th><th class="num">Pagado</th><th class="num">Saldo</th><th></th></tr></thead>
     <tbody>{% for c in d.compras %}{% set dias = (c.vence - hoy).days if c.vence else none %}
-      <tr><td><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a>{% if d.socio %}<br><small class="muted">{{ c.proveedor.nombre if c.proveedor else '' }}{% if c.socio_medio %} · {{ c.socio_medio }}{% endif %}</small>{% endif %}</td>
+      <tr class="fila-compra" data-cid="{{ c.id }}" data-saldo="{{ c.saldo|round|int }}">{% if current_user.puede('bodega') %}<td><input type="checkbox" name="compra" value="{{ c.id }}" class="sel-compra"></td>{% endif %}<td><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a>{% if d.socio %}<br><small class="muted">{{ c.proveedor.nombre if c.proveedor else '' }}{% if c.socio_medio %} · {{ c.socio_medio }}{% endif %}</small>{% endif %}</td>
         <td>{{ c.factura or '—' }}</td><td>{{ c.fecha|f }}</td>
         <td>{% if c.vence %}{{ c.vence|f }}<br>{% if dias < 0 %}<span class="badge err">vencida hace {{ -dias }} d</span>{% elif dias == 0 %}<span class="badge warn">vence hoy</span>{% elif dias <= 7 %}<span class="badge warn">en {{ dias }} d</span>{% else %}<small class="muted">en {{ dias }} d</small>{% endif %}{% else %}<small class="muted">sin fecha</small>{% endif %}</td>
         <td class="num">{{ c.total|pesos }}</td><td class="num">{{ c.pagado|pesos }}</td><td class="num"><b>{{ c.saldo|pesos }}</b></td>
-        <td>{% if current_user.puede('bodega') %}<a class="btn sm sec" href="{{ url_for('compra_detalle', cid=c.id) }}#pago" data-modal="Pagar compra C-{{ '%05d'|format(c.numero) }}">Pagar</a>{% endif %}</td></tr>
+        <td>{% if current_user.puede('bodega') and c.items %}<button type="button" class="btn sm ghost ver-items" data-cid="{{ c.id }}">Ítems ▾</button>{% endif %}</td></tr>
+      {% if current_user.puede('bodega') and c.items %}
+      <tr class="items-compra" id="items-{{ c.id }}" hidden><td></td><td colspan="8">
+        <div class="hint" style="margin:0 0 6px">Marca solo lo que vas a pagar de esta factura. Lo que no marques sigue debiéndose.</div>
+        {% for it in c.items %}{% set pp = it.por_pagar %}
+        <label class="check" style="display:flex;justify-content:space-between;gap:8px;{{ 'opacity:.5' if pp <= 0.5 }}">
+          <span><input type="checkbox" name="items_{{ c.id }}" value="{{ it.id }}" data-valor="{{ pp|round|int }}" class="sel-item" {{ 'disabled' if pp <= 0.5 else 'checked' }}>
+            {{ (it.cantidad - (it.devuelto or 0))|cant }} × {{ it.producto.nombre }}{% if pp <= 0.5 %} <span class="badge ok">pagado</span>{% elif it.pagado %} <small class="muted">(abonado {{ it.pagado|pesos }})</small>{% endif %}</span>
+          <b>{{ pp|pesos }}</b></label>
+        {% endfor %}
+      </td></tr>{% endif %}
     {% endfor %}</tbody>
   </table></div>
 </div>
 {% else %}
 <div class="card"><p class="empty">{{ 'No hay compras vencidas. 👌' if solo_vencidas else 'No le debemos nada a ningún proveedor. 👌' }}</p></div>
 {% endfor %}
+{% if filas and current_user.puede('bodega') %}
+<div class="barra-pago" id="barra-pago" hidden>
+  <div><b id="bp-n">0</b> compra(s) seleccionada(s) · <span class="muted">total</span> <b id="bp-total" style="font-size:1.25rem">$ 0</b></div>
+  <div class="row" style="gap:6px"><button type="button" class="btn sec sm" id="bp-limpiar">Quitar selección</button>
+    <button type="button" class="btn ok" id="bp-pagar">Pagar seleccionadas</button></div>
+</div>
+<div class="modal-bg" id="m-pagar"><div class="modal" style="max-width:640px">
+  <h2 style="margin-top:0">Pagar <span id="mp-total"></span></h2>
+  <p class="hint" style="margin-top:0" id="mp-detalle"></p>
+  <div id="mp-lineas"></div>
+  <button type="button" class="btn sec sm" id="mp-agregar">＋ Agregar otro medio o caja</button>
+  <p style="margin:10px 0" id="mp-falta"></p>
+  <input type="hidden" name="n_pagos" id="mp-n" value="0">
+  <div class="field"><label>Soporte del pago (opcional)</label>
+    <input class="input" type="file" name="soporte" accept="image/*,application/pdf">
+    <div class="hint">Comprobante de la transferencia o recibo. Queda en cada compra pagada.</div></div>
+  <div class="row" style="gap:8px;justify-content:flex-end;margin-top:12px">
+    <button type="button" class="btn sec" id="mp-cancelar">Cancelar</button>
+    <button class="btn ok" id="mp-ok" disabled>Registrar pago</button></div>
+</div></div>
+<template id="tpl-linea"><div class="mp-linea" style="display:grid;grid-template-columns:1.2fr 1.3fr 1fr auto;gap:6px;margin-bottom:6px;align-items:center">
+  <select class="input mp-medio">{% for m in medios %}<option value="{{ m.id }}" data-mayor="{{ saldos_mayor.get(m.id, 0)|round|int }}" data-ef="{{ 1 if m.es_efectivo else 0 }}">{{ m.nombre }}</option>{% endfor %}</select>
+  <select class="input mp-fuente"><option value="mayor">De la caja mayor</option><option value="caja" {{ 'disabled' if not turno }}>De la caja del día{{ ' (cerrada)' if not turno }}</option><option value="sin">Solo registrar (no mueve caja)</option></select>
+  <input class="input mp-valor" inputmode="numeric" placeholder="Valor" style="text-align:right">
+  <button type="button" class="btn ghost sm mp-quitar" title="Quitar">✕</button>
+  <small class="muted mp-saldo" style="grid-column:1/-1;margin-top:-2px"></small>
+</div></template>
+<style>
+.barra-pago{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#0b0a07;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 18px;box-shadow:0 -6px 20px rgba(0,0,0,.25)}
+.barra-pago .muted{color:#bbb}
+@media (min-width:900px){.barra-pago{left:var(--sidebar-w,250px)}}
+tr.fila-compra.sel{background:#fff8dc}
+</style>
+<script>
+(function(){
+  const fmt = v => '$ ' + Math.round(v).toLocaleString('es-CO');
+  const num = s => +String(s || '').replace(/[^0-9]/g, '') || 0;
+  const filas = [...document.querySelectorAll('tr.fila-compra')];
+  function valorCompra(tr){
+    const cid = tr.dataset.cid, saldo = +tr.dataset.saldo;
+    const its = [...document.querySelectorAll('input.sel-item[name="items_' + cid + '"]')].filter(i => !i.disabled);
+    if (!its.length || its.every(i => i.checked)) return saldo;
+    return Math.min(saldo, its.filter(i => i.checked).reduce((a, i) => a + (+i.dataset.valor), 0));
+  }
+  function total(){ let t = 0, n = 0;
+    filas.forEach(tr => { const on = tr.querySelector('.sel-compra').checked; tr.classList.toggle('sel', on); if (on) { t += valorCompra(tr); n++; } });
+    return [t, n]; }
+  function pintar(){ const [t, n] = total(); const b = document.getElementById('barra-pago');
+    b.hidden = !n; document.getElementById('bp-n').textContent = n; document.getElementById('bp-total').textContent = fmt(t);
+    document.body.style.paddingBottom = n ? '80px' : ''; }
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (el.classList.contains('sel-prov')) el.closest('table').querySelectorAll('.sel-compra').forEach(c => c.checked = el.checked);
+    if (el.classList.contains('sel-item')) { const tr = document.querySelector('tr.fila-compra[data-cid="' + el.name.slice(6) + '"]');
+      const algun = [...document.querySelectorAll('input.sel-item[name="' + el.name + '"]')].some(i => i.checked);
+      tr.querySelector('.sel-compra').checked = algun; }
+    pintar(); });
+  document.querySelectorAll('.ver-items').forEach(b => b.onclick = () => { const r = document.getElementById('items-' + b.dataset.cid);
+    r.hidden = !r.hidden; b.textContent = r.hidden ? 'Ítems ▾' : 'Ítems ▴'; });
+  document.getElementById('bp-limpiar').onclick = () => { document.querySelectorAll('.sel-compra,.sel-prov').forEach(c => c.checked = false); pintar(); };
+  // ---- modal de pago con varios medios
+  const M = document.getElementById('m-pagar'), L = document.getElementById('mp-lineas');
+  let TOTAL = 0;
+  function lineas(){ return [...L.querySelectorAll('.mp-linea')]; }
+  function renombrar(){ lineas().forEach((d, i) => { d.querySelector('.mp-medio').name = 'p' + i + '_medio'; d.querySelector('.mp-fuente').name = 'p' + i + '_fuente';
+    d.querySelector('.mp-valor').name = 'p' + i + '_valor'; }); document.getElementById('mp-n').value = lineas().length; }
+  function revisar(){ let suma = 0, ok = true;
+    lineas().forEach(d => { const v = num(d.querySelector('.mp-valor').value); suma += v; const o = d.querySelector('.mp-medio').selectedOptions[0];
+      const f = d.querySelector('.mp-fuente').value, s = d.querySelector('.mp-saldo');
+      if (f === 'mayor') { const disp = +o.dataset.mayor; s.textContent = 'En la caja mayor hay ' + fmt(disp) + ' en ' + o.textContent + (v > disp ? ' ⚠ no alcanza' : '');
+        s.style.color = v > disp ? '#c0392b' : ''; if (v > disp) ok = false; }
+      else { s.textContent = f === 'caja' ? 'Sale del cajón / caja abierta de hoy.' : 'No mueve ninguna caja (ya se pagó por fuera).'; s.style.color = ''; } });
+    const falta = TOTAL - suma, p = document.getElementById('mp-falta');
+    p.innerHTML = falta === 0 ? '<b style="color:#178a4c">✔ Cuadra: ' + fmt(suma) + '</b>' : (falta > 0 ? 'Falta repartir <b>' + fmt(falta) + '</b>' : '<b style="color:#c0392b">Te pasaste por ' + fmt(-falta) + '</b>');
+    document.getElementById('mp-ok').disabled = !(falta === 0 && ok && suma > 0); }
+  function agregar(valor){ const d = document.getElementById('tpl-linea').content.firstElementChild.cloneNode(true);
+    L.appendChild(d); d.querySelector('.mp-valor').value = valor ? Math.round(valor).toLocaleString('es-CO') : '';
+    d.querySelector('.mp-quitar').onclick = () => { if (lineas().length > 1) { d.remove(); renombrar(); revisar(); } };
+    d.addEventListener('input', revisar); d.addEventListener('change', revisar); renombrar(); revisar(); return d; }
+  document.getElementById('bp-pagar').onclick = () => { const [t, n] = total(); TOTAL = t; L.innerHTML = '';
+    document.getElementById('mp-total').textContent = fmt(t); document.getElementById('mp-detalle').textContent = n + ' compra(s). Reparte el valor entre los medios y cajas que quieras.';
+    agregar(t); M.classList.add('on'); };
+  document.getElementById('mp-agregar').onclick = () => { const suma = lineas().reduce((a, d) => a + num(d.querySelector('.mp-valor').value), 0);
+    agregar(Math.max(TOTAL - suma, 0)).querySelector('.mp-valor').focus(); };
+  document.getElementById('mp-cancelar').onclick = () => M.classList.remove('on');
+  L.addEventListener('blur', e => { if (e.target.classList.contains('mp-valor') && num(e.target.value)) e.target.value = num(e.target.value).toLocaleString('es-CO'); }, true);
+  document.getElementById('fpagar').addEventListener('submit', e => {
+    lineas().forEach(d => d.querySelector('.mp-valor').value = num(d.querySelector('.mp-valor').value));
+    document.getElementById('mp-ok').disabled = true; document.getElementById('mp-ok').textContent = 'Registrando…'; });
+})();
+</script>
+{% endif %}
+</form>
 {% endblock %}

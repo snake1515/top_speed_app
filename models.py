@@ -817,6 +817,16 @@ class CompraItem(db.Model):
     costo_unitario = db.Column(db.Float, nullable=False)
     devuelto = db.Column(db.Float, nullable=False, default=0)
     credito = db.Column(db.Boolean, default=False)   # esta línea se compró a crédito (cuenta por pagar)
+    pagado = db.Column(db.Float, nullable=False, default=0)   # cuánto de esta línea ya se le pagó al proveedor
+
+    @property
+    def neto(self):
+        """Valor de la línea descontando lo devuelto al proveedor."""
+        return max((self.cantidad - (self.devuelto or 0)) * self.costo_unitario, 0)
+
+    @property
+    def por_pagar(self):
+        return max(self.neto - (self.pagado or 0), 0)
 
     @property
     def subtotal(self):
