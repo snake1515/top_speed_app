@@ -2465,12 +2465,40 @@ def productos():
         lista = [p for p in lista if p.imagen_lote == "generica"]
     elif filtro == "sinprecio":
         lista = [p for p in lista if not (p.precio_detal or 0) > 0]
+    elif filtro == "sinref":   # sin referencia ni motos donde sirve
+        lista = [p for p in lista if sin_referencia(p)]
     total_valor = sum(p.valor_inventario for p in lista)
     n_genericas = Producto.query.filter(Producto.activo.is_(True), Producto.imagen_lote == "generica").count()
+    vacio = lambda col: db.or_(col.is_(None), db.func.trim(col) == "")
+    n_sinref = Producto.query.filter(Producto.activo.is_(True), vacio(Producto.referencia), vacio(Producto.compatibilidad),
+                                     vacio(Producto.equivalencias)).count()
     return render_template("productos.html", productos=lista[:600], total=len(lista), q=q, cat=cat, filtro=filtro,
-                           n_genericas=n_genericas,
+                           n_genericas=n_genericas, n_sinref=n_sinref,
                            categorias=Categoria.query.order_by(Categoria.nombre).all(), total_valor=total_valor,
                            reservado=reservado_por_producto())
+
+
+def sin_referencia(p):
+    return not any((x or "").strip() for x in (p.referencia, p.compatibilidad, p.equivalencias))
+
+
+@app.route("/api/productos/<int:pid>/referencia", methods=["POST"])
+@requiere("bodega")
+def producto_referencia(pid):
+    """Referenciación rápida desde el listado: guarda la referencia y las motos donde sirve sin abrir el repuesto."""
+    p = get_or_404(Producto, pid)
+    d = request.get_json(silent=True) or {}
+    ref = (d.get("referencia") or "").strip()[:80]
+    comp = (d.get("compatibilidad") or "").strip()[:400]
+    if not ref and not comp:
+        return jsonify(ok=False, error="Escribe la referencia o las motos donde sirve."), 400
+    if ref:
+        p.referencia = ref
+    if comp:
+        p.compatibilidad = comp
+    p.actualizar_busqueda()
+    db.session.commit()
+    return jsonify(ok=True, referencia=p.referencia or "", compatibilidad=p.compatibilidad or "")
 
 
 @app.route("/productos/excel")
