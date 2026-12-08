@@ -126,13 +126,17 @@ def efectivo():
     return m
 
 
-def abrir_turno(usuario, base, nota=""):
+def abrir_turno(usuario, base, nota="", uid=None):
+    if uid:
+        ya = Turno.query.filter_by(uid=uid).first()
+        if ya is not None:
+            return ya
     if turno_abierto():
         raise ErrorNegocio("Ya hay una caja abierta. Ciérrala antes de abrir otra.")
     if base < 0:
         raise ErrorNegocio("La base no puede ser negativa.")
     t = Turno(numero=siguiente("sig_turno"), usuario_id=usuario.id, base=round(base),
-              nota_apertura=(nota or "").strip()[:255] or None)
+              nota_apertura=(nota or "").strip()[:255] or None, uid=uid)
     db.session.add(t)
     db.session.flush()
     return t
@@ -537,8 +541,11 @@ def _resincronizar_traslado(t, usuario):
 
 # =================================================================== ventas
 def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="",
-                    lista="detal", descuento=0.0, credito=False, nota="", pedido=None, cotizacion=None, moto=""):
-    """items: [{producto_id, cantidad, precio}] · pagos: [{medio_id, valor, referencia}]"""
+                    lista="detal", descuento=0.0, credito=False, nota="", pedido=None, cotizacion=None, moto="",
+                    sin_conexion=False):
+    """items: [{producto_id, cantidad, precio}] · pagos: [{medio_id, valor, referencia}]
+    sin_conexion: venta que se cobró en el POS sin internet y llega después: se registra tal como se cobró
+    (aunque el stock quede en negativo o el precio quede bajo el costo; eso se avisa al administrador)."""
     cfg = config()
     errores = []
     turno = turno_abierto()
@@ -581,7 +588,7 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
     if descuento > bruto:
         raise ErrorNegocio("El descuento no puede ser mayor que el total.")
     total = round(bruto - descuento)
-    if not usuario.puede("admin"):
+    if not usuario.puede("admin") and not sin_conexion:
         for (pid, pr), q in agrupado.items():
             p = prods[pid]
             factor = (1 - descuento / bruto) if bruto else 1
@@ -671,7 +678,7 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
             costo = p.costo_virtual or 0
             pend = q
         else:
-            costo = salida(p, q, "venta", doc, "venta", v.id, usuario.id, permitir_negativo=cfg.permitir_sin_stock)
+            costo = salida(p, q, "venta", doc, "venta", v.id, usuario.id, permitir_negativo=cfg.permitir_sin_stock or sin_conexion)
             pend = 0
         costo_total += costo * q
         db.session.add(VentaItem(venta_id=v.id, producto=p, codigo=p.codigo, nombre=p.nombre, cantidad=q,

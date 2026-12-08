@@ -505,6 +505,7 @@ class Turno(db.Model):
     """Un turno de caja: apertura con base, movimientos y cierre con arqueo."""
     __tablename__ = "ts_turnos"
     id = db.Column(db.Integer, primary_key=True)
+    uid = db.Column(db.String(40))   # apertura hecha en el POS sin conexión (para no abrir dos veces)
     numero = db.Column(db.Integer, nullable=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"), nullable=False)
     usuario = db.relationship("Usuario", foreign_keys=[usuario_id])

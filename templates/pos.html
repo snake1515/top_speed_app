@@ -16,13 +16,14 @@
 <div class="pos-wrap">
   <section>
     <div class="page-head" style="margin-bottom:10px">
-      <div><h1>Punto de venta</h1><p>Caja #{{ turno.numero }} · {{ turno.usuario.nombre }} · <span class="kbd">F1</span> buscar <span class="kbd">F2</span> cobrar <span class="kbd">↑↓</span> elegir <span class="kbd">Enter</span> agregar <span class="kbd">F9</span> cajón</p></div>
+      <div><h1>Punto de venta</h1><p><span id="pos-caja">Caja #{{ turno.numero }} · {{ turno.usuario.nombre }}</span> · <span class="kbd">F1</span> buscar <span class="kbd">F2</span> cobrar <span class="kbd">↑↓</span> elegir <span class="kbd">Enter</span> agregar <span class="kbd">F9</span> cajón</p></div>
       <div class="actions" style="flex-shrink:0">
         <button type="button" class="btn sm" id="btn-arrastre" title="Vender un repuesto que no tenemos: se compra afuera y queda en la bodega virtual">＋ Venta de arrastre</button>
         <button type="button" class="btn sec sm" onclick="abrirCajon()" title="Abrir cajón monedero (F9)">🔓 Cajón</button>
       </div>
       {% if precarga %}<span class="badge {{ 'blue' if precarga.tipo == 'pedido' else 'warn' }}" style="font-size:.9rem">{{ 'Pedido web' if precarga.tipo == 'pedido' else 'Cotización' }} {{ precarga.folio }}</span>{% endif %}
     </div>
+    <div id="pos-off" class="pos-off" style="display:none"></div>
     <div class="pos-search"><input id="buscar" class="input" placeholder="Código, código de barras, nombre, marca o moto (ej. pastillas pulsar)" autocomplete="off" autofocus></div>
     <div id="resultados" class="res-list"></div>
   </section>
@@ -192,6 +193,13 @@
     <button class="btn" type="button" id="nc-guardar">Guardar y usar</button>
   </div>
 </div>
+<div class="modal-bg" id="m-abrir-off"><div class="modal" style="max-width:460px">
+  <div class="card-head"><h2>🔓 Abrir caja sin conexión</h2></div>
+  <p>No hay internet y la caja está cerrada. Puedes abrirla aquí para empezar a vender: se registrará sola en el sistema cuando vuelva la conexión, con la hora de ahora.</p>
+  <div class="field"><label>Base en efectivo</label><input class="input" id="ao-base" inputmode="numeric" value="{{ '{:,.0f}'.format(cfg.caja_base_meta or 0).replace(',', '.') if cfg.caja_base_meta else '' }}"></div>
+  <div id="ao-err"></div>
+  <button class="btn lg ok" type="button" id="ao-abrir" style="width:100%">Abrir caja y vender</button>
+</div></div>
 {% endif %}
 {% endblock %}
 
@@ -203,7 +211,50 @@ const ES_ADMIN = {{ 'true' if current_user.puede('admin') else 'false' }};
 const PRECARGA = {{ precarga|tojson }};
 const DESTACADOS = {{ destacados|tojson }};
 const MARGEN_DETAL = {{ (cfg.margen_detal or 0)|float }};
+const PAGINA_OFFLINE = {{ 'true' if pagina_offline else 'false' }};   // copia guardada del POS (se abrió sin internet)
 const $ = id => document.getElementById(id);
+// ---------- modo sin conexión
+const OFF = { activo: !!window.MS_OFFLINE_ON, sinRed: PAGINA_OFFLINE, cat: null };
+const normaliza = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function pendientePorProducto() {   // lo que ya se vendió sin conexión y todavía no llega al servidor
+  const m = {};
+  (window.MSCola ? MSCola.leer() : []).forEach(x => { if ((x.tipo || 'venta') === 'venta' && !x.error) (x.datos.items || []).forEach(it => { m[it.producto_id] = (m[it.producto_id] || 0) + Number(it.cantidad || 0); }); });
+  return m;
+}
+async function catalogoLocal() { if (!OFF.cat && window.MSCopia) OFF.cat = await MSCopia.leerCatalogo(); return OFF.cat; }
+async function buscarLocal(q) {
+  const cat = await catalogoLocal(); if (!cat) return [];
+  const pend = pendientePorProducto(), qq = normaliza(q).trim(), pal = qq.split(/\s+/).filter(Boolean).slice(0, 6);
+  const exacto = cat.productos.filter(p => p.codigo.toLowerCase() === qq || p.barras === q || p.interno === q);
+  const res = exacto.concat(cat.productos.filter(p => !exacto.includes(p) && pal.every(w => normaliza(p.bus).includes(w)))).slice(0, 30);
+  return res.map(p => ({ ...p, stock: p.virtual ? p.stock : (p.stock || 0) - (pend[p.id] || 0) }));
+}
+function hayRed() { return !OFF.sinRed && navigator.onLine; }
+function pintarOff() {
+  const b = $('pos-off'); if (!b) return;
+  const cat = OFF.cat;
+  if (!OFF.activo || (hayRed() && !PAGINA_OFFLINE)) { b.style.display = 'none'; return; }
+  const ts = cat ? new Date(cat.ts).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  b.style.display = '';
+  if (PAGINA_OFFLINE && navigator.onLine && OFF.volvio) {
+    b.className = 'pos-off ok';
+    b.innerHTML = `✅ <b>Volvió la conexión.</b> ${MSCola.pendientes() ? 'Las ventas pendientes se están enviando…' : 'Todo quedó enviado.'} <a class="btn sm" href="{{ url_for('pos') }}">Ir al POS normal</a>`;
+    return;
+  }
+  b.className = 'pos-off';
+  b.innerHTML = cat ? `📴 <b>Sin conexión</b> · vendiendo con los precios y el stock del <b>${ts}</b> · las ventas se guardan en este computador y se envían solas al volver el internet. <small>Arrastre, contraentrega, Wompi, crédito y clientes nuevos necesitan conexión.</small>`
+    : '📴 <b>Sin conexión y sin copia guardada.</b> Este computador necesita abrir el POS una vez con internet para poder vender sin conexión.';
+}
+function pillCaja(txt, abierta) { const el = document.querySelector('.caja-pill'); if (el) { el.classList.toggle('off', !abierta); el.innerHTML = '<span class="dot"></span>' + esc(txt); } }
+async function estadoCaja() {
+  const cat = await catalogoLocal();
+  if (!PAGINA_OFFLINE || !cat) return;
+  const t = cat.turno || {};
+  if (MSCola.aperturaPendiente()) pillCaja('Caja abierta sin conexión', true); else if (t.abierto) pillCaja(`Caja #${t.numero} abierta`, true); else pillCaja('Caja cerrada', false);
+  if (MSCola.aperturaPendiente()) { const ap = MSCola.leer().find(x => x.tipo === 'apertura'); $('pos-caja').textContent = `Caja abierta sin conexión (${ap.hora}) · {{ current_user.nombre }}`; return; }
+  if (t.abierto) { $('pos-caja').textContent = `Caja #${t.numero} · ${t.usuario}`; return; }
+  $('pos-caja').textContent = 'Caja cerrada'; abrir('m-abrir-off'); setTimeout(() => $('ao-base').focus(), 50);
+}
 let carrito = [];        // {p, cantidad, precio, manual}
 let cliente = null;
 let resultados = [], selIdx = 0, pagos = [];
@@ -298,8 +349,17 @@ function pintarResultados(lista, titulo = '') {
     : '<p class="empty">Escribe el código, el nombre del repuesto o la moto, o pasa el lector de código de barras.<br><small>Marca repuestos como «Destacado» para verlos aquí siempre.</small></p>'));
 }
 async function buscar(q) {
-  const r = await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(q));
-  return r.json();
+  if (OFF.activo && !hayRed()) return buscarLocal(q);
+  try {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 7000);
+    const r = await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(q), { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!r.ok || r.redirected) throw new Error('red');
+    return await r.json();
+  } catch (e) {
+    if (!OFF.activo) return [];
+    OFF.sinRed = true; pintarOff(); return buscarLocal(q);
+  }
 }
 $('buscar').addEventListener('input', () => {
   clearTimeout(tBusca);
@@ -410,7 +470,7 @@ function pintarArrastre() {
   const precio = num($('ar-precio').value), q = num($('ar-cant').value) || 1;
   $('ar-ganancia').innerHTML = costo && precio ? `<span>Ganancia de esta venta</span><b class="${precio < costo ? 'neg' : ''}">${COP((precio - costo) * q)}</b>` : '';
 }
-$('btn-arrastre').addEventListener('click', () => abrirArrastre(null));
+$('btn-arrastre').addEventListener('click', () => { if (OFF.activo && !hayRed()) { alert('La venta de arrastre necesita conexión (crea el repuesto en el sistema). Anótala y regístrala cuando vuelva el internet.'); return; } abrirArrastre(null); });
 $('ar-costo').addEventListener('input', () => { pintarArrastre(); arMxInfo(); });
 $('ar-cant').addEventListener('input', pintarArrastre);
 $('ar-precio').addEventListener('input', () => { arPrecioManual = !!$('ar-precio').value.trim(); pintarArrastre(); });
@@ -478,14 +538,16 @@ $('cli-q').addEventListener('input', () => {
   const q = $('cli-q').value.trim();
   if (q.length < 2) { $('cli-res').innerHTML = ''; return; }
   tCli = setTimeout(async () => {
-    const lista = await (await fetch('{{ url_for('api_clientes') }}?q=' + encodeURIComponent(q))).json();
+    let lista = [];
+    try { if (OFF.activo && !hayRed()) throw new Error('off'); const r = await fetch('{{ url_for('api_clientes') }}?q=' + encodeURIComponent(q)); if (!r.ok || r.redirected) throw new Error('red'); lista = await r.json(); }
+    catch (e) { const cat = await catalogoLocal(); const qq = normaliza(q); lista = cat ? cat.clientes.filter(c => normaliza(c.nombre + ' ' + c.documento + ' ' + c.telefono).includes(qq)).slice(0, 15) : []; }
     $('cli-res').innerHTML = lista.map((c, i) => `<div class="res" style="grid-template-columns:1fr auto" data-c='${esc(JSON.stringify(c))}'><div><div class="nm">${esc(c.nombre)}</div><div class="meta">${esc(c.documento)} ${esc(c.telefono)}</div></div><span class="badge">${esc(c.lista)}</span></div>`).join('')
       + `<div class="res" style="grid-template-columns:1fr" id="cli-nuevo"><div class="nm">＋ Crear cliente «${esc(q)}»</div></div>`;
   }, 200);
 });
 $('cli-res').addEventListener('click', e => {
   const el = e.target.closest('.res'); if (!el) return;
-  if (el.id === 'cli-nuevo') { $('nc-nombre').value = $('cli-q').value; abrir('m-cli'); $('nc-nombre').focus(); return; }
+  if (el.id === 'cli-nuevo') { if (OFF.activo && !hayRed()) { alert('Sin conexión no se pueden crear clientes. Deja el nombre escrito (venta a «' + $('cli-q').value + '») o crea el cliente cuando vuelva el internet.'); return; } $('nc-nombre').value = $('cli-q').value; abrir('m-cli'); $('nc-nombre').focus(); return; }
   usarCliente(JSON.parse(el.dataset.c));
 });
 $('nc-guardar').addEventListener('click', async () => {
@@ -706,21 +768,34 @@ $('c-confirmar').addEventListener('click', async () => {
     d.envio = { ciudad: $('e-ciudad').value, direccion: $('e-dir').value, nota: $('e-nota').value, transportadora: $('e-transp').value, mas_envio: $('e-mas').checked };
   }
   d.uid = uidVenta || (uidVenta = (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2))));
-  let j, sinRed = false;
-  try {
+  let j, sinRed = OFF.activo && !hayRed();
+  if (!sinRed) try {
     const r = await fetch('{{ url_for('pos_venta') }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) });
     if (r.status >= 500) sinRed = true;
     else { try { j = await r.json(); } catch (e) { sinRed = true; } }
   } catch (e) { sinRed = true; }
   enviando = false; $('c-confirmar').disabled = false;
   if (sinRed) {
-    if (window.MSCola && !d.envio && !pagos.some(p => p.wompi)) {
-      d.hecha_en = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+    if (OFF.activo) { OFF.sinRed = true; pintarOff(); }
+    const motivo = !OFF.activo ? '' : d.envio ? 'La contraentrega necesita conexión.' : pagos.some(p => p.wompi) ? 'El pago con Wompi necesita conexión.'
+      : d.credito || carrito.some(it => it.fiado) ? 'Las ventas a crédito necesitan conexión (hay que revisar el cupo del cliente).'
+      : carrito.some(it => it.arrastre) ? 'La venta de arrastre necesita conexión.' : (PAGINA_OFFLINE && !(OFF.cat && OFF.cat.turno && OFF.cat.turno.abierto) && !MSCola.aperturaPendiente()) ? 'Primero abre la caja.' : '';
+    let bajo = '';
+    if (OFF.activo && !motivo && !ES_ADMIN) {
+      const t0 = totales(), factor = t0.sub ? (1 - t0.desc / t0.sub) : 1;
+      const m = carrito.find(it => (it.p.min || 0) > 0 && it.precio * factor + 0.5 < it.p.min);
+      if (m) bajo = `«${m.p.nombre}» quedaría por debajo del costo. Sin conexión no se puede vender así; solo un administrador.`;
+    }
+    if (motivo || bajo) { $('c-err').innerHTML = `<div class="flash err">📴 Sin conexión. ${esc(motivo || bajo)}</div>`; return; }
+    if (OFF.activo) {
+      d.hecha_en = MSCola.ahoraISO();
       const total = totales().total;
       if (!MSCola.encolar(d, total)) { $('c-err').innerHTML = '<div class="flash err">No hay conexión y no se pudo guardar la venta en este equipo. Anótala a mano.</div>'; return; }
       cerrar('m-cobro'); limpiar(true);
       $('ok-folio').textContent = '⏳ Venta guardada SIN CONEXIÓN';
-      $('ok-cambio').innerHTML = 'Total ' + COP(total) + '<br><small>Se enviará sola cuando vuelva el internet. Todavía no tiene número de venta ni descontó el inventario.</small>';
+      const recibido = d.pagos.reduce((a, p) => a + (p.valor || 0), 0), cambio = Math.max(recibido - total, 0);
+      $('ok-cambio').innerHTML = 'Total ' + COP(total) + (cambio > 0 ? `<div style="font-size:2rem;font-weight:800;margin:6px 0">Devuelta: ${COP(cambio)}</div>` : '')
+        + '<div style="font-size:.95rem;font-weight:400;line-height:1.4;margin-top:8px;color:#6e6a60">Se enviará sola cuando vuelva el internet. Todavía no tiene número de venta; el ticket se imprime desde la venta cuando llegue al sistema.</div>';
       devueltaPendiente({ cambio: 0 }); $('ok-saldo').textContent = '';
       ['ok-ticket', 'ok-guia', 'ok-guia-h', 'ok-detalle', 'ok-wa'].forEach(k => { const el = $(k); if (el) el.style.display = 'none'; });
       abrir('m-ok'); $('ok-nueva').focus();
@@ -779,6 +854,7 @@ $('ok-nueva').addEventListener('click', () => { cerrar('m-ok'); if (PRECARGA) lo
 $('btn-cobrar').addEventListener('click', abrirCobro);
 $('btn-cotizar').addEventListener('click', async () => {
   if (!carrito.length) return;
+  if (OFF.activo && !hayRed()) { alert('Las cotizaciones necesitan conexión.'); return; }
   const j = await postJSON('{{ url_for('pos_cotizacion') }}', { ...datosVenta(), nota: '' });
   if (!j.ok) { alert(j.errores.join('\n')); return; }
   limpiar(true); location.href = j.url;
@@ -796,6 +872,19 @@ document.addEventListener('keydown', e => {
   if (e.key === 'F9') { e.preventDefault(); abrirCajon(); }
   if (e.key === 'Escape') document.querySelectorAll('.modal-bg.on').forEach(m => { if (!(m.id === 'm-ok' && DEV)) m.classList.remove('on'); });
 });
+
+// ---------- abrir caja sin conexión (mañanas sin internet)
+$('ao-abrir').addEventListener('click', () => {
+  const base = num($('ao-base').value);
+  if (!(base >= 0) || $('ao-base').value.trim() === '') { $('ao-err').innerHTML = '<div class="flash err">Escribe la base en efectivo (puede ser 0).</div>'; return; }
+  if (!MSCola.encolarApertura(base)) { $('ao-err').innerHTML = '<div class="flash err">No se pudo guardar en este computador.</div>'; return; }
+  cerrar('m-abrir-off'); estadoCaja(); $('buscar').focus();
+  aviso('🔓 Caja abierta sin conexión. Ya puedes vender: se registra sola en el sistema cuando vuelva el internet.');
+});
+document.addEventListener('ms-copia', e => { OFF.cat = e.detail; if (PAGINA_OFFLINE) { OFF.volvio = true; } pintarOff(); });
+document.addEventListener('ms-cola-enviada', () => pintarOff());
+window.addEventListener('online', () => { if (!PAGINA_OFFLINE) { OFF.sinRed = false; pintarOff(); } else { MSCopia.guardar(true); } });
+window.addEventListener('offline', () => { if (OFF.activo) { OFF.sinRed = true; pintarOff(); } });
 
 // ---------- arranque
 (function inicio() {
@@ -819,6 +908,14 @@ document.addEventListener('keydown', e => {
   }
   pintarCarrito();
   pintarResultados(DESTACADOS, DESTACADOS.length ? 'Destacados' : '');
+  if (OFF.activo) catalogoLocal().then(cat => {
+    if (PAGINA_OFFLINE && cat) {
+      const pend = pendientePorProducto();
+      const ds = cat.destacados.map(id => cat.productos.find(p => p.id === id)).filter(Boolean).map(p => ({ ...p, stock: (p.stock || 0) - (pend[p.id] || 0) }));
+      DESTACADOS.splice(0, DESTACADOS.length, ...ds); pintarResultados(DESTACADOS, DESTACADOS.length ? 'Destacados' : '');
+    }
+    pintarOff(); estadoCaja();
+  });
 })();
 </script>
 {% endif %}

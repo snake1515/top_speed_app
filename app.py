@@ -768,6 +768,62 @@ def pos():
                                        Producto.query.filter_by(activo=True, destacado=True).limit(12).all()])
 
 
+class _TurnoOffline:
+    """Para la copia del POS que se guarda en el navegador: siempre muestra el POS (el estado real lo pone el JS)."""
+    numero = "—"
+    def __init__(self, usuario):
+        self.usuario = usuario
+
+
+@app.route("/pos/offline")
+@requiere("cajero")
+def pos_offline():
+    """Copia del POS para abrir sin internet (la guarda el service worker). Busca, vende y abre caja con lo guardado."""
+    medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden, MedioPago.id).all()
+    return render_template("pos.html", medios=medios, turno=_TurnoOffline(current_user), precarga=None, wompi_activo=False,
+                           motos=crm.motos_conocidas(), categorias=[], proveedores=[], destacados=[], pagina_offline=True)
+
+
+@app.route("/pos/catalogo.json")
+@requiere("cajero")
+def pos_catalogo():
+    """Lo que el POS guarda en el computador para vender sin conexión: repuestos, precios, stock, clientes y la caja."""
+    reservado = reservado_por_producto()
+    prods = []
+    for p in Producto.query.filter(Producto.activo.is_(True)).all():
+        d = producto_json(p, reservado, current_user.ve_costos)
+        d["min"] = round(p.costo_ref or 0)   # para no dejar vender bajo el costo sin conexión (no se muestra)
+        d["bus"] = p.busqueda or normalizar(f"{p.codigo_interno or ''} {p.codigo} {p.codigo_barras or ''} {p.nombre} {p.marca or ''}")
+        d["img"] = ""
+        prods.append(d)
+    clis = [cliente_json(c) for c in Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).limit(3000).all()]
+    t = turno_abierto()
+    return jsonify(ts=ahora().strftime("%Y-%m-%dT%H:%M:%S"), productos=prods, clientes=clis,
+                   destacados=[p.id for p in Producto.query.filter_by(activo=True, destacado=True).limit(12).all()],
+                   turno={"abierto": bool(t), "numero": t.numero if t else None, "desde": t.apertura.strftime("%d/%m %I:%M %p") if t else "",
+                          "usuario": t.usuario.nombre if t else ""},
+                   admin=current_user.puede("admin"), activo=bool(config().pos_sin_conexion))
+
+
+@app.route("/pos/abrir-caja", methods=["POST"])
+@requiere("cajero")
+def pos_abrir_caja_offline():
+    """Apertura de caja que se hizo en el POS sin conexión: llega con la cola. Si ya hay una caja abierta, se usa esa."""
+    d = request.get_json(silent=True) or {}
+    uid = str(d.get("uid") or "")[:40] or None
+    ya = turno_abierto()
+    if ya is not None and (not uid or ya.uid != uid):
+        return jsonify(ok=True, numero=ya.numero, ya_estaba=True)
+    hora = str(d.get("hecha_en") or "")[:19]
+    try:
+        t = services.abrir_turno(current_user, n(d.get("base")), f"Abierta en el POS sin conexión el {hora.replace('T', ' ')}", uid=uid)
+        db.session.commit()
+    except ErrorNegocio as e:
+        db.session.rollback()
+        return jsonify(ok=False, errores=e.errores), 400
+    return jsonify(ok=True, numero=t.numero)
+
+
 @app.route("/api/productos")
 @login_required
 def api_productos():
@@ -841,7 +897,7 @@ def pos_venta():
                             cliente_tel=d.get("cliente_tel", ""), lista=d.get("lista", "detal"),
                             descuento=n(d.get("descuento")), credito=bool(d.get("credito")), nota=d.get("nota", ""),
                             pedido=pedido, cotizacion=cot if cot and cot.estado == "abierta" else None,
-                            moto=d.get("moto", ""))
+                            moto=d.get("moto", ""), sin_conexion=bool(d.get("hecha_en")))
         compras = services.compras_de_arrastre(v, current_user, d.get("items"))
         if d.get("envio"):
             services.marcar_contraentrega(v, d.get("envio"), current_user)
@@ -863,6 +919,25 @@ def pos_venta():
         if ya is None:
             raise
         return _respuesta_venta(ya, repetida=True)   # llegaron dos envíos de la misma venta al mismo tiempo
+    if d.get("hecha_en"):
+        try:   # venta cobrada sin conexión: avisar si quedó sin stock, bajo el costo o con otro precio
+            notas = []
+            lista_v = d.get("lista", "detal")
+            for it in v.items:
+                p = it.producto
+                if not p.virtual and (p.stock or 0) < 0:
+                    notas.append(f"{p.nombre[:45]}: quedó con stock {cant(p.stock)} (revisar conteo o mercancía)")
+                lista_p = {"mayor": p.precio_mayor, "taller": p.precio_taller}.get(lista_v) or p.precio_detal or 0
+                if lista_p and abs((it.precio or 0) - lista_p) >= 1:
+                    notas.append(f"{p.nombre[:45]}: se cobró {pesos(it.precio)} y el precio actual es {pesos(lista_p)}")
+                if p.costo_ref and (it.precio or 0) + 0.5 < p.costo_ref:
+                    notas.append(f"{p.nombre[:45]}: se vendió por debajo del costo ({pesos(p.costo_ref)})")
+            if notas:
+                avisar_cambio("Ventas", f"Venta sin conexión {v.folio} por revisar", "\n".join(notas[:12]),
+                              url_for("venta_detalle", vid=v.id))
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
     if compras:
         try:   # aviso al admin: compras hechas afuera para ventas de arrastre
             for c in compras:
@@ -4975,6 +5050,15 @@ def pos_wompi_qr(cid):
     buf = BytesIO()
     img.save(buf)
     return Response(buf.getvalue(), mimetype="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@app.route("/csrf.json")
+@login_required
+def csrf_json():
+    """Token fresco para la cola sin conexión (la copia guardada del POS puede tener uno viejo)."""
+    r = jsonify(csrf=csrf_token())
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 @app.route("/sw.js")

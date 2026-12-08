@@ -69,7 +69,7 @@
 </div>
 
 <script>
-const CSRF = "{{ csrf_token() }}", LOTE = {{ tam_lote }};
+const LOTE = {{ tam_lote }};
 const $ = id => document.getElementById(id);
 const zona = $('zona'), input = $('archivo'), btn = $('subir');
 function elegir() { const f = input.files[0]; $('elegido').textContent = f ? '📄 ' + f.name : ''; btn.disabled = !f; $('resultado').innerHTML = ''; }

@@ -111,7 +111,7 @@
   </main>
 </div>
 <script>
-  const CSRF = document.querySelector('meta[name=csrf]').content;
+  var CSRF = document.querySelector('meta[name=csrf]').content;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const COP = v => (v < -0.5 ? '-$ ' : '$ ') + Math.round(Math.abs(v || 0)).toLocaleString('es-CO');
   const NUM = (v, d = 2) => (v || 0).toLocaleString('es-CO', { maximumFractionDigits: d });
@@ -170,61 +170,126 @@
 {% if IMPRIMIR_AUTO %}<script>window.addEventListener('load', () => imprimirEnIframe({{ IMPRIMIR_AUTO|tojson }}));</script>
 {% elif CAJON_AUTO %}<script>window.addEventListener('load', () => abrirCajon());</script>{% endif %}
 <script src="{{ url_for('static', filename='formato.js', v=STATIC_V) }}"></script>
-{% if cfg.pos_sin_conexion and current_user.is_authenticated %}
+{% if current_user.is_authenticated %}
 <div id="cola-banda" class="cola-banda no-print" style="display:none"></div>
 <script>
-  // 📦 cola sin conexión: ventas del POS que no pudieron enviarse; se reintentan solas cada 15 s y al volver el internet
+  // 📦 cola sin conexión: aperturas de caja y ventas del POS que no pudieron enviarse.
+  // Se envían solas cada 15 s y al volver el internet, en orden (primero la apertura), aunque el modo esté apagado.
   window.MSCola = (() => {
-    const K = 'ms_cola_ventas', URL_VENTA = '{{ url_for('pos_venta') }}';
+    const K = 'ms_cola_ventas', URLS = { venta: '{{ url_for('pos_venta') }}', apertura: '{{ url_for('pos_abrir_caja_offline') }}' };
     const leer = () => { try { return JSON.parse(localStorage.getItem(K) || '[]'); } catch (e) { return []; } };
     const guardar = c => { try { localStorage.setItem(K, JSON.stringify(c)); return true; } catch (e) { return false; } };
-    let enCurso = false;
+    let enCurso = false, estado = '';   // '' | 'red' | 'login'
+    const ventas = c => c.filter(x => (x.tipo || 'venta') === 'venta');
     function pintar() {
       const c = leer(), b = document.getElementById('cola-banda'); if (!b) return;
-      const err = c.filter(x => x.error), pend = c.length - err.length;
+      const err = c.filter(x => x.error), pend = ventas(c).filter(x => !x.error), ap = c.find(x => x.tipo === 'apertura' && !x.error);
+      document.documentElement.classList.toggle('con-cola', !!c.length);
       if (!c.length) { b.style.display = 'none'; return; }
       b.style.display = '';
       b.className = 'cola-banda no-print' + (err.length ? ' mal' : '');
-      b.innerHTML = (pend ? `⏳ <b>${pend} venta${pend > 1 ? 's' : ''} sin enviar</b> (${COP(c.filter(x => !x.error).reduce((a, x) => a + (x.total || 0), 0))}) · se envían solas al volver la conexión. <b>No cierres ni borres este navegador.</b> ` : '')
-        + err.map(x => `<div>⚠ Venta de ${COP(x.total || 0)} (${x.hora}) no se pudo registrar: ${esc((x.error || []).join(' '))} <button type="button" class="btn sm ghost" data-cola-reint="${x.uid}">Reintentar</button> <button type="button" class="btn sm ghost" data-cola-quitar="${x.uid}">Descartar</button></div>`).join('')
-        + (pend ? ' <button type="button" class="btn sm sec" data-cola-ya>Enviar ahora</button>' : '');
+      const sum = COP(pend.reduce((a, x) => a + (x.total || 0), 0));
+      b.innerHTML = (estado === 'login' ? '🔒 <b>Inicia sesión otra vez para enviar lo pendiente.</b> <a class="btn sm" href="/login">Iniciar sesión</a> ' : '')
+        + (ap ? `🔓 Caja abierta sin conexión (base ${COP(ap.base || 0)}, ${ap.hora}) · ` : '')
+        + (pend.length ? `⏳ <b>${pend.length} venta${pend.length > 1 ? 's' : ''} sin enviar</b> (${sum}) · se envían solas cuando vuelva el internet. <b>No borres este navegador.</b> ` : (ap ? 'se registra sola cuando vuelva el internet. ' : ''))
+        + err.map(x => `<div>⚠ ${x.tipo === 'apertura' ? 'Apertura de caja' : 'Venta de ' + COP(x.total || 0)} (${x.hora}) no se pudo registrar: ${esc((x.error || []).join(' '))} <button type="button" class="btn sm ghost" data-cola-reint="${x.uid}">Reintentar</button> <button type="button" class="btn sm ghost" data-cola-quitar="${x.uid}">Descartar</button></div>`).join('')
+        + ((pend.length || ap) && estado !== 'login' ? ' <button type="button" class="btn sm sec" data-cola-ya>Enviar ahora</button>' : '');
+    }
+    async function tokenFresco() {
+      try { const r = await fetch('{{ url_for('csrf_json') }}', { cache: 'no-store' }); if (r.redirected || !r.ok) return null; const j = await r.json(); if (j.csrf) window.CSRF = j.csrf; return j.csrf; }
+      catch (e) { return undefined; }
     }
     async function enviarUna(x) {
       let r;
-      try { r = await fetch(URL_VENTA, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(x.datos) }); }
+      try { r = await fetch(URLS[x.tipo || 'venta'], { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF }, body: JSON.stringify(x.datos) }); }
       catch (e) { return 'red'; }
+      if (r.redirected && /\/login/.test(r.url)) return 'login';
       if (r.status >= 500 || r.status === 0) return 'red';
-      let j = null; try { j = await r.json(); } catch (e) { return r.ok ? 'red' : 'red'; }
+      let j = null; try { j = await r.json(); } catch (e) { return 'red'; }
       if (j && j.ok) return j;
       return { error: (j && j.errores) || ['Error ' + r.status] };
     }
     async function sincronizar() {
-      if (enCurso) return; enCurso = true;
+      if (enCurso || !leer().some(x => !x.error)) return; enCurso = true;
       try {
-        for (const x of leer().filter(x => !x.error)) {
+        const tk = await tokenFresco();
+        if (tk === undefined) { estado = 'red'; return; }
+        if (tk === null) { estado = 'login'; return; }
+        estado = '';
+        for (const x of leer()) {
+          if (x.error) { if (x.tipo === 'apertura') break; continue; }   // sin apertura no se mandan las ventas
           const res = await enviarUna(x);
-          if (res === 'red') break;
+          if (res === 'red' || res === 'login') { estado = res; break; }
           const c = leer(), i = c.findIndex(y => y.uid === x.uid); if (i < 0) continue;
-          if (res.error) { c[i].error = res.error; guardar(c); }
-          else { c.splice(i, 1); guardar(c); if (window.aviso) aviso(`✓ Venta sin conexión enviada: <b>${esc(res.folio)}</b> por ${COP(res.total)}${res.repetida ? ' (ya estaba registrada)' : ''}.`); }
+          if (res.error) { c[i].error = res.error; guardar(c); if (x.tipo === 'apertura') break; }
+          else {
+            c.splice(i, 1); guardar(c);
+            if (window.aviso) aviso(x.tipo === 'apertura' ? `✓ Caja #${res.numero} ${res.ya_estaba ? 'ya estaba abierta' : 'abierta'} en el sistema.`
+              : `✓ Venta sin conexión enviada: <b>${esc(res.folio)}</b> por ${COP(res.total)}${res.repetida ? ' (ya estaba registrada)' : ''}.`);
+            document.dispatchEvent(new CustomEvent('ms-cola-enviada', { detail: { item: x, res } }));
+          }
         }
       } finally { enCurso = false; pintar(); }
     }
+    const hora = () => new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+    const ahoraISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
     function encolar(datos, total) {
-      const uid = datos.uid; const c = leer();
-      if (!c.some(x => x.uid === uid)) c.push({ uid, datos, total, hora: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) });
+      const c = leer();
+      if (!c.some(x => x.uid === datos.uid)) c.push({ tipo: 'venta', uid: datos.uid, datos, total, hora: hora() });
+      const ok = guardar(c); pintar(); return ok;
+    }
+    function encolarApertura(base) {
+      const uid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+      const c = leer(); c.unshift({ tipo: 'apertura', uid, base, hora: hora(), datos: { uid, base, hecha_en: ahoraISO() } });
       const ok = guardar(c); pintar(); return ok;
     }
     document.addEventListener('click', e => {
       const t = e.target;
       if (t.matches('[data-cola-ya]')) sincronizar();
       if (t.matches('[data-cola-reint]')) { const c = leer(); const x = c.find(y => y.uid === t.dataset.colaReint); if (x) { delete x.error; guardar(c); sincronizar(); } }
-      if (t.matches('[data-cola-quitar]') && confirm('¿Descartar esta venta? No quedará registrada.')) { guardar(leer().filter(y => y.uid !== t.dataset.colaQuitar)); pintar(); }
+      if (t.matches('[data-cola-quitar]') && confirm('¿Descartar? No quedará registrada en el sistema.')) { guardar(leer().filter(y => y.uid !== t.dataset.colaQuitar)); pintar(); }
     });
     window.addEventListener('online', sincronizar);
     setInterval(sincronizar, 15000);
     pintar(); setTimeout(sincronizar, 1500);
-    return { leer, encolar, sincronizar, pendientes: () => leer().length };
+    return { leer, encolar, encolarApertura, sincronizar, ahoraISO, pendientes: () => leer().length,
+             aperturaPendiente: () => leer().some(x => x.tipo === 'apertura') };
+  })();
+  // 💾 copia del POS para abrir sin internet (solo si el negocio activó «POS sin conexión»)
+  window.MS_OFFLINE_ON = {{ 'true' if cfg.pos_sin_conexion and current_user.puede('cajero') else 'false' }};
+  window.MSCopia = (() => {
+    const C = 'motospeed-pos', TS = 'ms_copia_ts';
+    let memo = null;
+    async function leerCatalogo() {
+      if (memo) return memo;
+      try { const r = await caches.open(C).then(c => c.match('{{ url_for('pos_catalogo') }}')); if (r) memo = await r.json(); } catch (e) {}
+      return memo;
+    }
+    async function guardar(forzar) {
+      if (!window.MS_OFFLINE_ON || !('caches' in window)) return false;
+      const ultimo = +(localStorage.getItem(TS) || 0);
+      if (!forzar && Date.now() - ultimo < 5 * 60 * 1000) return false;
+      try {
+        const r = await fetch('{{ url_for('pos_catalogo') }}', { cache: 'no-store' });
+        if (!r.ok || r.redirected) return false;
+        const copia = r.clone(), j = await r.json();
+        const c = await caches.open(C);
+        await c.put('{{ url_for('pos_catalogo') }}', copia);
+        memo = j;
+        const pag = await fetch('{{ url_for('pos_offline') }}', { cache: 'no-store' });
+        if (pag.ok && !pag.redirected) await c.put('{{ url_for('pos_offline') }}', pag);
+        const recursos = new Set(['{{ url_for('static', filename='sin-foto.svg') }}', '/static/logo-192.png', '/static/offline.html']);
+        document.querySelectorAll('link[rel=stylesheet][href^="/static"], link[rel=preload][href^="/static"], link[rel=icon][href^="/static"], script[src^="/static"], img[src^="/static"], img.brand-logo')
+          .forEach(e => recursos.add(e.getAttribute('href') || e.getAttribute('src')));
+        await Promise.all([...recursos].map(u => c.match(u).then(ya => ya ? null : c.add(u)).catch(() => null)));
+        localStorage.setItem(TS, String(Date.now()));
+        document.dispatchEvent(new CustomEvent('ms-copia', { detail: j }));
+        return true;
+      } catch (e) { return false; }
+    }
+    if (window.MS_OFFLINE_ON) { setTimeout(() => guardar(false), 2500); setInterval(() => guardar(true), 5 * 60 * 1000); }
+    else if ('caches' in window && navigator.onLine) { caches.delete(C).catch(() => {}); try { localStorage.removeItem(TS); } catch (e) {} }
+    return { guardar, leerCatalogo };
   })();
 </script>{% endif %}
 <div class="vmodal" id="vmodal" aria-hidden="true"><div class="vmodal-caja">
