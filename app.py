@@ -2559,15 +2559,19 @@ def producto_referencia(pid):
     d = request.get_json(silent=True) or {}
     ref = (d.get("referencia") or "").strip()[:80]
     comp = (d.get("compatibilidad") or "").strip()[:400]
-    if not ref and not comp:
-        return jsonify(ok=False, error="Escribe la referencia o las motos donde sirve."), 400
+    equiv = "\n".join(separar_equivalencias(d.get("equivalencias") or ""))
+    if not ref and not comp and not equiv:
+        return jsonify(ok=False, error="Escribe la referencia, las motos donde sirve o las equivalencias."), 400
     if ref:
         p.referencia = ref
     if comp:
         p.compatibilidad = comp
+    if equiv:
+        p.equivalencias = equiv
     p.actualizar_busqueda()
     db.session.commit()
-    return jsonify(ok=True, referencia=p.referencia or "", compatibilidad=p.compatibilidad or "")
+    return jsonify(ok=True, referencia=p.referencia or "", compatibilidad=p.compatibilidad or "",
+                   equivalencias=", ".join(p.lista_equivalencias))
 
 
 @app.route("/productos/referencias/historial")

@@ -31,7 +31,7 @@
 {% if filtro == 'sinref' %}
 <div class="card" style="border-left:4px solid #1d6fd8;background:#eef5ff;padding:12px 16px;margin-bottom:12px">
   🏍 <b>Referenciación:</b> busca arriba el repuesto que tienes en la mano (por código, nombre o escaneando el código de barras),
-  escribe su referencia y/o las motos donde sirve y dale <b>Guardar</b> (o Enter). La búsqueda se queda dentro de este filtro.
+  escribe su referencia, las motos donde sirve y/o sus equivalencias y dale <b>Guardar</b> (o Enter). La búsqueda se queda dentro de este filtro.
   Quedan <b id="ref-quedan">{{ n_sinref }}</b> sin referenciar. Cada cambio queda en el <a href="{{ url_for('referencias_historial') }}">historial de referencias</a>.
 </div>
 {% endif %}
@@ -45,6 +45,7 @@
     <form class="refrap" data-pid="{{ p.id }}" onclick="event.stopPropagation()" onsubmit="guardarRef(this);return false">
       <input class="input" name="referencia" placeholder="Referencia" maxlength="80" style="max-width:150px">
       <input class="input" name="compatibilidad" placeholder="Motos donde sirve (ej. Boxer 100, CT 100)" maxlength="400" style="flex:1;min-width:200px">
+      <input class="input" name="equivalencias" placeholder="Equivalencias: modelos separados por coma (salen aparte en la tienda)" style="flex:1 1 100%;min-width:200px">
       <button class="btn sm">Guardar</button><span class="refok"></span>
     </form>{% endif %}</td>
     <td>{{ p.ubicacion or '' }}</td>
@@ -60,8 +61,8 @@ tr.referenciado{background:#eefaf2}tr.referenciado .refok{color:#178a4c;font-wei
 <script>
 async function guardarRef(f){
   const b = f.querySelector('button'), ok = f.querySelector('.refok');
-  const datos = {referencia: f.referencia.value.trim(), compatibilidad: f.compatibilidad.value.trim()};
-  if (!datos.referencia && !datos.compatibilidad) { f.compatibilidad.focus(); return false; }
+  const datos = {referencia: f.referencia.value.trim(), compatibilidad: f.compatibilidad.value.trim(), equivalencias: f.equivalencias.value.trim()};
+  if (!datos.referencia && !datos.compatibilidad && !datos.equivalencias) { f.compatibilidad.focus(); return false; }
   b.disabled = true;
   try {
     const r = await fetch('/api/productos/' + f.dataset.pid + '/referencia', {method: 'POST',
