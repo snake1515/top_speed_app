@@ -811,10 +811,25 @@ def api_cliente_nuevo():
     return jsonify(ok=True, cliente=cliente_json(c))
 
 
+def _respuesta_venta(v, repetida=False):
+    return jsonify(ok=True, id=v.id, folio=v.folio, total=v.total, cambio=v.cambio, saldo=v.saldo, repetida=repetida,
+                   recibido_ef=sum((p.recibido or 0) for p in v.pagos if p.recibido),
+                   billetes=[[d, k] for d, k in billetes_para(v.cambio or 0)],
+                   devuelta_url=url_for("venta_devuelta", vid=v.id),
+                   ticket=url_for("venta_ticket", vid=v.id), detalle=url_for("venta_detalle", vid=v.id),
+                   guia=url_for("venta_guia", vid=v.id) if v.contraentrega else "",
+                   whatsapp=wa_link(v.cliente_tel, texto_recibo(v)) if v.cliente_tel else "")
+
+
 @app.route("/pos/venta", methods=["POST"])
 @requiere("cajero")
 def pos_venta():
     d = request.get_json(silent=True) or {}
+    uid = str(d.get("uid") or "").strip()[:40] or None
+    if uid:   # la misma venta enviada otra vez (se cortó la respuesta o venía de la cola sin conexión): no se registra doble
+        ya = Venta.query.filter_by(uid=uid).first()
+        if ya is not None:
+            return _respuesta_venta(ya, repetida=True)
     cliente = db.session.get(Cliente, int(d["cliente_id"])) if d.get("cliente_id") else None
     pedido = db.session.get(Pedido, int(d["pedido_id"])) if d.get("pedido_id") else None
     if pedido and pedido.estado != "pendiente":
@@ -830,10 +845,24 @@ def pos_venta():
         compras = services.compras_de_arrastre(v, current_user, d.get("items"))
         if d.get("envio"):
             services.marcar_contraentrega(v, d.get("envio"), current_user)
+        if uid:
+            v.uid = uid
+        if d.get("hecha_en"):
+            try:
+                v.hecha_sin_conexion = datetime.fromisoformat(str(d["hecha_en"])[:19])
+                v.nota = ((v.nota or "") + f" · Cobrada sin conexión el {v.hecha_sin_conexion:%d/%m %I:%M %p}; llegó después").strip(" ·")[:300]
+            except ValueError:
+                pass
         db.session.commit()
     except ErrorNegocio as e:
         db.session.rollback()
         return jsonify(ok=False, errores=e.errores), 400
+    except IntegrityError:
+        db.session.rollback()
+        ya = Venta.query.filter_by(uid=uid).first() if uid else None
+        if ya is None:
+            raise
+        return _respuesta_venta(ya, repetida=True)   # llegaron dos envíos de la misma venta al mismo tiempo
     if compras:
         try:   # aviso al admin: compras hechas afuera para ventas de arrastre
             for c in compras:
@@ -857,13 +886,7 @@ def pos_venta():
             db.session.commit()
         except Exception:
             db.session.rollback()
-    return jsonify(ok=True, id=v.id, folio=v.folio, total=v.total, cambio=v.cambio, saldo=v.saldo,
-                   recibido_ef=sum((p.recibido or 0) for p in v.pagos if p.recibido),
-                   billetes=[[d, k] for d, k in billetes_para(v.cambio or 0)],
-                   devuelta_url=url_for("venta_devuelta", vid=v.id),
-                   ticket=url_for("venta_ticket", vid=v.id), detalle=url_for("venta_detalle", vid=v.id),
-                   guia=url_for("venta_guia", vid=v.id) if v.contraentrega else "",
-                   whatsapp=wa_link(v.cliente_tel, texto_recibo(v)) if v.cliente_tel else "")
+    return _respuesta_venta(v)
 
 
 @app.route("/pos/arrastre", methods=["POST"])
@@ -1679,6 +1702,7 @@ def caja_mayor_base():
     cfg.caja_base_meta = max(round(n(request.form.get("base"))), 0)
     cfg.caja_mayor_auto = bool(request.form.get("auto"))
     cfg.bancos_directo = bool(request.form.get("directo"))
+    cfg.pos_sin_conexion = bool(request.form.get("sin_conexion"))
     db.session.commit()
     flash(f"Base que se deja en la caja diaria: {pesos(cfg.caja_base_meta)}. "
           + ("Al cerrar la caja, lo demás pasa solo a la caja mayor." if cfg.caja_mayor_auto else "El traslado a la caja mayor es manual."), "ok")

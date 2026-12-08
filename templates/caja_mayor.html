@@ -110,6 +110,8 @@
       <p class="hint">Al cerrar, el efectivo contado que pase de la base y todo lo de Nequi, transferencias y tarjeta pasa solo a la caja mayor.</p>
       <label class="check" style="margin-top:6px"><input type="checkbox" name="directo" {{ 'checked' if cfg.bancos_directo is not false }}> Bancos directo a la caja mayor</label>
       <p class="hint">Las ventas y abonos que se pagan por BOLD, Nequi, Daviplata, transferencia o tarjeta pasan a la caja mayor en el mismo momento, sin esperar el cierre.</p>
+      <label class="check" style="margin-top:6px"><input type="checkbox" name="sin_conexion" {{ 'checked' if cfg.pos_sin_conexion }}> POS sin conexión (prueba)</label>
+      <p class="hint">Si se cae el internet al cobrar, la venta queda guardada en ese computador y se envía sola cuando vuelve la conexión. No se puede cerrar la caja mientras haya ventas sin enviar.</p>
     </form>
     {% else %}
     <div class="card">

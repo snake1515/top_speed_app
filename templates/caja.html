@@ -205,4 +205,10 @@
 </script>
 {% endif %}
 {% include '_mov_modal.html' %}
+<script>
+  // no se cierra la caja si este equipo tiene ventas del POS guardadas sin conexión
+  (() => { const f = document.getElementById('f-cierre'); if (!f) return;
+    f.addEventListener('submit', e => { if (window.MSCola && MSCola.pendientes()) { e.preventDefault(); e.stopImmediatePropagation();
+      alert('Hay ' + MSCola.pendientes() + ' venta(s) del POS guardadas sin conexión en este equipo. Espera a que se envíen (o revísalas en la franja de arriba) antes de cerrar la caja.'); } }, true); })();
+</script>
 {% endblock %}

@@ -170,6 +170,63 @@
 {% if IMPRIMIR_AUTO %}<script>window.addEventListener('load', () => imprimirEnIframe({{ IMPRIMIR_AUTO|tojson }}));</script>
 {% elif CAJON_AUTO %}<script>window.addEventListener('load', () => abrirCajon());</script>{% endif %}
 <script src="{{ url_for('static', filename='formato.js', v=STATIC_V) }}"></script>
+{% if cfg.pos_sin_conexion and current_user.is_authenticated %}
+<div id="cola-banda" class="cola-banda no-print" style="display:none"></div>
+<script>
+  // 📦 cola sin conexión: ventas del POS que no pudieron enviarse; se reintentan solas cada 15 s y al volver el internet
+  window.MSCola = (() => {
+    const K = 'ms_cola_ventas', URL_VENTA = '{{ url_for('pos_venta') }}';
+    const leer = () => { try { return JSON.parse(localStorage.getItem(K) || '[]'); } catch (e) { return []; } };
+    const guardar = c => { try { localStorage.setItem(K, JSON.stringify(c)); return true; } catch (e) { return false; } };
+    let enCurso = false;
+    function pintar() {
+      const c = leer(), b = document.getElementById('cola-banda'); if (!b) return;
+      const err = c.filter(x => x.error), pend = c.length - err.length;
+      if (!c.length) { b.style.display = 'none'; return; }
+      b.style.display = '';
+      b.className = 'cola-banda no-print' + (err.length ? ' mal' : '');
+      b.innerHTML = (pend ? `⏳ <b>${pend} venta${pend > 1 ? 's' : ''} sin enviar</b> (${COP(c.filter(x => !x.error).reduce((a, x) => a + (x.total || 0), 0))}) · se envían solas al volver la conexión. <b>No cierres ni borres este navegador.</b> ` : '')
+        + err.map(x => `<div>⚠ Venta de ${COP(x.total || 0)} (${x.hora}) no se pudo registrar: ${esc((x.error || []).join(' '))} <button type="button" class="btn sm ghost" data-cola-reint="${x.uid}">Reintentar</button> <button type="button" class="btn sm ghost" data-cola-quitar="${x.uid}">Descartar</button></div>`).join('')
+        + (pend ? ' <button type="button" class="btn sm sec" data-cola-ya>Enviar ahora</button>' : '');
+    }
+    async function enviarUna(x) {
+      let r;
+      try { r = await fetch(URL_VENTA, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(x.datos) }); }
+      catch (e) { return 'red'; }
+      if (r.status >= 500 || r.status === 0) return 'red';
+      let j = null; try { j = await r.json(); } catch (e) { return r.ok ? 'red' : 'red'; }
+      if (j && j.ok) return j;
+      return { error: (j && j.errores) || ['Error ' + r.status] };
+    }
+    async function sincronizar() {
+      if (enCurso) return; enCurso = true;
+      try {
+        for (const x of leer().filter(x => !x.error)) {
+          const res = await enviarUna(x);
+          if (res === 'red') break;
+          const c = leer(), i = c.findIndex(y => y.uid === x.uid); if (i < 0) continue;
+          if (res.error) { c[i].error = res.error; guardar(c); }
+          else { c.splice(i, 1); guardar(c); if (window.aviso) aviso(`✓ Venta sin conexión enviada: <b>${esc(res.folio)}</b> por ${COP(res.total)}${res.repetida ? ' (ya estaba registrada)' : ''}.`); }
+        }
+      } finally { enCurso = false; pintar(); }
+    }
+    function encolar(datos, total) {
+      const uid = datos.uid; const c = leer();
+      if (!c.some(x => x.uid === uid)) c.push({ uid, datos, total, hora: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) });
+      const ok = guardar(c); pintar(); return ok;
+    }
+    document.addEventListener('click', e => {
+      const t = e.target;
+      if (t.matches('[data-cola-ya]')) sincronizar();
+      if (t.matches('[data-cola-reint]')) { const c = leer(); const x = c.find(y => y.uid === t.dataset.colaReint); if (x) { delete x.error; guardar(c); sincronizar(); } }
+      if (t.matches('[data-cola-quitar]') && confirm('¿Descartar esta venta? No quedará registrada.')) { guardar(leer().filter(y => y.uid !== t.dataset.colaQuitar)); pintar(); }
+    });
+    window.addEventListener('online', sincronizar);
+    setInterval(sincronizar, 15000);
+    pintar(); setTimeout(sincronizar, 1500);
+    return { leer, encolar, sincronizar, pendientes: () => leer().length };
+  })();
+</script>{% endif %}
 <div class="vmodal" id="vmodal" aria-hidden="true"><div class="vmodal-caja">
   <div class="vmodal-bar"><b id="vmodal-tit"></b><a class="btn sm ghost" id="vmodal-abrir" href="#" title="Abrir en la página completa">↗ Abrir</a><button type="button" class="btn sm sec" id="vmodal-x">✕ Cerrar</button></div>
   <iframe id="vmodal-fr" title="Detalle"></iframe></div></div>

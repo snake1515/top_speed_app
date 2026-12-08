@@ -690,7 +690,7 @@ function datosVenta() {
     cotizacion_id: PRECARGA && PRECARGA.tipo === 'cotizacion' ? PRECARGA.id : null,
   };
 }
-let enviando = false;
+let enviando = false, uidVenta = null;
 $('c-confirmar').addEventListener('click', async () => {
   if (enviando) return;
   const recibidoYa = pagos.reduce((a, p) => a + p.valor, 0), contadoReq = fiadoNeto() ? contadoObjetivo() : 0;
@@ -705,9 +705,32 @@ $('c-confirmar').addEventListener('click', async () => {
     if (!cliente) { $('c-err').innerHTML = '<div class="flash err">Para contraentrega elige un cliente registrado (con teléfono).</div>'; enviando = false; $('c-confirmar').disabled = false; return; }
     d.envio = { ciudad: $('e-ciudad').value, direccion: $('e-dir').value, nota: $('e-nota').value, transportadora: $('e-transp').value, mas_envio: $('e-mas').checked };
   }
-  const j = await postJSON('{{ url_for('pos_venta') }}', d);
+  d.uid = uidVenta || (uidVenta = (crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2))));
+  let j, sinRed = false;
+  try {
+    const r = await fetch('{{ url_for('pos_venta') }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) });
+    if (r.status >= 500) sinRed = true;
+    else { try { j = await r.json(); } catch (e) { sinRed = true; } }
+  } catch (e) { sinRed = true; }
   enviando = false; $('c-confirmar').disabled = false;
+  if (sinRed) {
+    if (window.MSCola && !d.envio && !pagos.some(p => p.wompi)) {
+      d.hecha_en = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+      const total = totales().total;
+      if (!MSCola.encolar(d, total)) { $('c-err').innerHTML = '<div class="flash err">No hay conexión y no se pudo guardar la venta en este equipo. Anótala a mano.</div>'; return; }
+      cerrar('m-cobro'); limpiar(true);
+      $('ok-folio').textContent = '⏳ Venta guardada SIN CONEXIÓN';
+      $('ok-cambio').innerHTML = 'Total ' + COP(total) + '<br><small>Se enviará sola cuando vuelva el internet. Todavía no tiene número de venta ni descontó el inventario.</small>';
+      devueltaPendiente({ cambio: 0 }); $('ok-saldo').textContent = '';
+      ['ok-ticket', 'ok-guia', 'ok-guia-h', 'ok-detalle', 'ok-wa'].forEach(k => { const el = $(k); if (el) el.style.display = 'none'; });
+      abrir('m-ok'); $('ok-nueva').focus();
+      return;
+    }
+    $('c-err').innerHTML = '<div class="flash err">No hubo conexión con el servidor. Revisa el internet y toca Confirmar otra vez (no se registra doble).</div>';
+    return;   // se conserva uidVenta: si la primera sí llegó, el servidor no la registra otra vez
+  }
   if (!j.ok) { $('c-err').innerHTML = j.errores.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+  ['ok-ticket', 'ok-detalle'].forEach(k => { const el = $(k); if (el) el.style.display = ''; });
   cerrar('m-cobro');
   $('ok-folio').textContent = 'Venta ' + j.folio;
   $('ok-cambio').innerHTML = j.cambio > 0 ? 'Total ' + COP(j.total) : 'Total ' + COP(j.total);
@@ -760,7 +783,7 @@ $('btn-cotizar').addEventListener('click', async () => {
   if (!j.ok) { alert(j.errores.join('\n')); return; }
   limpiar(true); location.href = j.url;
 });
-function limpiar(silencioso) {
+function limpiar(silencioso) { uidVenta = null;
   carrito = []; cliente = null; usarCliente(null); $('cli-q').value = ''; $('cli-tel').value = ''; $('cli-doc').value = ''; $('cli-moto').value = '';
   $('descuento').value = ''; $('lista').value = 'detal'; $('c-nota').value = '';
   ['e-ciudad', 'e-dir', 'e-nota'].forEach(k => { $(k).value = ''; }); envioOn(false);

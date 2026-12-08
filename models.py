@@ -177,6 +177,7 @@ class Config(db.Model):
     guia_rem_tel = db.Column(db.String(40))
     guia_rem_ciudad = db.Column(db.String(80))
     guia_rem_dir = db.Column(db.String(200))
+    pos_sin_conexion = db.Column(db.Boolean, default=False)  # el POS guarda las ventas si se cae la conexión y las envía después
     bancos_directo = db.Column(db.Boolean, default=True)    # lo que entra por bancos (BOLD, Nequi…) en ventas y abonos pasa de una vez a la caja mayor
     caja_mayor_auto = db.Column(db.Boolean, default=True)   # al cerrar la caja, lo que pase de la base va solo a la caja mayor
     socios_activo = db.Column(db.Boolean, nullable=False, default=False)
@@ -946,6 +947,8 @@ class Venta(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     numero = db.Column(db.Integer, nullable=False, index=True)
     token = db.Column(db.String(40), unique=True)  # para el recibo público por WhatsApp
+    uid = db.Column(db.String(40), unique=True)    # código único que manda el POS: si llega dos veces, no se registra doble
+    hecha_sin_conexion = db.Column(db.DateTime)    # hora en que se cobró en el POS si se guardó sin conexión y llegó después
     fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
     cliente_id = db.Column(db.Integer, db.ForeignKey("ts_clientes.id"))
     cliente = db.relationship("Cliente", backref=db.backref("ventas", lazy="dynamic"))
@@ -1807,3 +1810,12 @@ def migrar():
                     print(f"migrar: {tabla.name} ocupada ({e.orig.__class__.__name__}), reintento {intento}", flush=True)
                     time.sleep(3)
     db.session.commit()
+    # índice único del código de venta del POS (las bases que ya existían no lo traen)
+    try:
+        if pg:
+            db.session.execute(text("SET LOCAL lock_timeout = '8s'"))
+        db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_ts_ventas_uid ON ts_ventas (uid)"))
+        db.session.commit()
+    except DBAPIError as e:
+        db.session.rollback()
+        print(f"migrar: no se creó el índice de uid ({e.orig.__class__.__name__})", flush=True)
