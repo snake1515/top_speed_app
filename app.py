@@ -429,43 +429,67 @@ def error_500(e):
 with app.app_context():
     # Render arranca varios procesos a la vez: un candado evita crear dos veces los datos iniciales
     es_pg = db.engine.dialect.name == "postgresql"
+    CANDADO = 73105151   # número propio de Moto Speed (la base la comparten otras apps)
     if es_pg:
-        # si la base está llena de conexiones (la versión anterior sigue viva durante el deploy), esperar y reintentar
-        # en vez de caerse: Supabase en modo sesión permite máximo 15 clientes
         import time as _t
-        from sqlalchemy.exc import OperationalError as _OpErr
-        for _i in range(40):   # hasta ~3 minutos
-            try:
-                db.session.execute(db.text("SELECT pg_advisory_lock(7310515)"))
-                break
-            except _OpErr as _e:
-                db.session.rollback()
-                if _i == 39:
-                    raise
-                print(f"arranque: la base no acepta más conexiones ({str(_e.orig).strip()[:90]}), reintento en 5 s", flush=True)
-                _t.sleep(5)
-    db.create_all()
-    migrar()
-    semilla()
+        from sqlalchemy.exc import OperationalError as _OpErr, DBAPIError as _DbErr
+
+        def _tomar_candado():
+            """Espera el candado de arranque. Si la base está llena reintenta; si el candado lo tiene una conexión
+            olvidada (dormida hace más de 1 minuto, p. ej. de un arranque que se cayó), la cierra y sigue."""
+            for _i in range(40):
+                try:
+                    for _j in range(12):   # hasta 1 minuto esperando a que otro proceso termine su arranque
+                        if db.session.execute(db.text("SELECT pg_try_advisory_lock(:k)"), {"k": CANDADO}).scalar():
+                            db.session.commit()
+                            return
+                        db.session.commit()
+                        _t.sleep(5)
+                    try:
+                        n = db.session.execute(db.text(
+                            "SELECT count(pg_terminate_backend(a.pid)) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+                            "WHERE l.locktype = 'advisory' AND l.objid = :k AND l.granted AND a.pid <> pg_backend_pid() "
+                            "AND a.state = 'idle' AND a.state_change < now() - interval '60 seconds'"), {"k": CANDADO}).scalar()
+                        db.session.commit()
+                        print(f"arranque: candado ocupado; conexiones olvidadas cerradas: {n}", flush=True)
+                    except _DbErr as _e:
+                        db.session.rollback()
+                        print(f"arranque: no se pudo liberar el candado ({str(_e.orig).strip()[:90]})", flush=True)
+                except _OpErr as _e:
+                    db.session.rollback()
+                    print(f"arranque: la base no acepta más conexiones ({str(_e.orig).strip()[:90]}), reintento en 5 s", flush=True)
+                    _t.sleep(5)
+            raise RuntimeError("arranque: no se pudo tomar el candado de la base")
+
+        _tomar_candado()
     try:
-        import fotos_catalogo
-        fotos_catalogo.aplicar()
-    except Exception as e:   # una foto dañada no debe tumbar la app
-        db.session.rollback()
-        print(f"AVISO fotos de catálogo: {e}", flush=True)
-    if not Usuario.query.first():
-        clave = os.getenv("ADMIN_PASSWORD")
-        if clave:
-            u = Usuario(usuario=(os.getenv("ADMIN_USER") or "admin").strip().lower(), nombre="Administrador", rol="admin")
-            u.set_password(clave)
-            db.session.add(u)
-            db.session.commit()
-            print("Usuario administrador creado.", flush=True)
-        else:
-            print("AVISO: no hay usuarios. Define ADMIN_PASSWORD para crear el administrador.", flush=True)
-    if es_pg:
-        db.session.execute(db.text("SELECT pg_advisory_unlock(7310515)"))
-        db.session.commit()
+        db.create_all()
+        migrar()
+        semilla()
+        try:
+            import fotos_catalogo
+            fotos_catalogo.aplicar()
+        except Exception as e:   # una foto dañada no debe tumbar la app
+            db.session.rollback()
+            print(f"AVISO fotos de catálogo: {e}", flush=True)
+        if not Usuario.query.first():
+            clave = os.getenv("ADMIN_PASSWORD")
+            if clave:
+                u = Usuario(usuario=(os.getenv("ADMIN_USER") or "admin").strip().lower(), nombre="Administrador", rol="admin")
+                u.set_password(clave)
+                db.session.add(u)
+                db.session.commit()
+                print("Usuario administrador creado.", flush=True)
+            else:
+                print("AVISO: no hay usuarios. Define ADMIN_PASSWORD para crear el administrador.", flush=True)
+    finally:
+        if es_pg:   # soltar siempre el candado, aunque el arranque falle, para no trancar la próxima publicación
+            try:
+                db.session.rollback()
+                db.session.execute(db.text("SELECT pg_advisory_unlock(:k)"), {"k": CANDADO})
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
     db.session.remove()   # devuelve la conexión del arranque
 
 
