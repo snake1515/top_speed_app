@@ -1631,6 +1631,13 @@ def cuentas_por_pagar():
     """Lo que se le debe a cada proveedor: compras a crédito con saldo, agrupadas por proveedor."""
     hoy = ahora().date()
     solo_vencidas = request.args.get("f") == "vencidas"
+    filas = _cxp_filas(hoy, solo_vencidas)
+    return render_template("cuentas_por_pagar.html", filas=filas, hoy=hoy, solo_vencidas=solo_vencidas,
+                           total=sum(d["saldo"] for d in filas), vencido=sum(d["vencido"] for d in filas),
+                           pronto=sum(d["pronto"] for d in filas), num_compras=sum(len(d["compras"]) for d in filas))
+
+
+def _cxp_filas(hoy, solo_vencidas=False):
     compras = [c for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
                .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
     por_prov = defaultdict(lambda: {"saldo": 0.0, "vencido": 0.0, "pronto": 0.0, "compras": [], "proximo": None})
@@ -1649,10 +1656,37 @@ def cuentas_por_pagar():
             d["pronto"] += c.saldo
         if c.vence and (d["proximo"] is None or c.vence < d["proximo"]):
             d["proximo"] = c.vence
-    filas = sorted(por_prov.values(), key=lambda d: (bool(d.get("socio")), -d["vencido"], -d["saldo"]))
-    return render_template("cuentas_por_pagar.html", filas=filas, hoy=hoy, solo_vencidas=solo_vencidas,
-                           total=sum(d["saldo"] for d in filas), vencido=sum(d["vencido"] for d in filas),
-                           pronto=sum(d["pronto"] for d in filas), num_compras=sum(len(d["compras"]) for d in filas))
+        d["clave"] = f"s{c.socio_id}" if c.socio_id else str(c.proveedor_id or 0)
+    return sorted(por_prov.values(), key=lambda d: (bool(d.get("socio")), -d["vencido"], -d["saldo"]))
+
+
+@app.route("/cuentas-por-pagar/reporte.<fmt>")
+@requiere("cajero", "bodega")
+def cuentas_por_pagar_reporte(fmt):
+    """Reporte de cuentas por pagar en PDF o Excel: todos los proveedores o uno (?p=<id> · ?p=s<socio>)."""
+    import exportar
+    hoy = ahora().date()
+    solo_vencidas = request.args.get("f") == "vencidas"
+    filas = _cxp_filas(hoy, solo_vencidas)
+    clave = request.args.get("p")
+    if clave:
+        filas = [d for d in filas if d["clave"] == clave]
+        if not filas:
+            flash("Ese proveedor no tiene saldo pendiente.", "warn")
+            return redirect(url_for("cuentas_por_pagar"))
+        nombre = exportar._cxp_nombre(filas[0])
+        titulo = f"Estado de cuenta · {nombre}"
+    else:
+        nombre = "todos"
+        titulo = "Cuentas por pagar" + (" · solo vencidas" if solo_vencidas else "")
+    archivo = re.sub(r"[^A-Za-z0-9]+", "_", normalizar(f"CxP {nombre}")).strip("_") + f"_{hoy:%Y%m%d}"
+    if fmt == "xlsx":
+        return send_file(exportar.cxp_excel(filas, hoy, config(), titulo), as_attachment=True, download_name=archivo + ".xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if fmt == "pdf":
+        buf = exportar.cxp_pdf(filas, hoy, config(), os.path.join(app.root_path, "static", "logo.webp"), titulo, current_user.nombre)
+        return send_file(buf, as_attachment=False, download_name=archivo + ".pdf", mimetype="application/pdf")
+    abort(404)
 
 
 # =================================================================== caja

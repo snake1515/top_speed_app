@@ -1161,3 +1161,202 @@ def indicadores_pdf(r, desde, hasta, cfg, logo_path, usuario=""):
     doc.build(story, onFirstPage=pie, onLaterPages=pie)
     buf.seek(0)
     return buf
+
+
+# ================================================================ cuentas por pagar (por proveedor)
+def _cxp_nombre(d):
+    if d.get("socio"):
+        return f"{d['socio'].nombre} (socio)"
+    return d["proveedor"].nombre if d.get("proveedor") else "Sin proveedor"
+
+
+def _cxp_pagos(c):
+    return sorted([pg for pg in c.pagos], key=lambda pg: pg.fecha or datetime.min)
+
+
+def cxp_excel(filas, hoy, cfg, titulo):
+    """Cuentas por pagar en Excel: Resumen por proveedor, Compras pendientes y Pagos hechos a esas compras."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Resumen"
+    _titulo(ws, titulo, f"{cfg.nombre or 'Moto Speed'} · corte {hoy:%d/%m/%Y} · generado {ahora():%d/%m/%Y %I:%M %p}", 8)
+    cab = ["Proveedor", "NIT", "Teléfono", "Compras", "Saldo por pagar", "Vencido", "Vence en 7 días", "Próximo vencimiento"]
+    _encabezado(ws, cab, [34, 16, 16, 10, 16, 14, 14, 14])
+    f = 4
+    for d in filas:
+        pv = d.get("proveedor")
+        ws.cell(row=f, column=1, value=_cxp_nombre(d))
+        ws.cell(row=f, column=2, value=(pv.nit if pv else "") or "")
+        ws.cell(row=f, column=3, value=(pv.telefono if pv else "") or "")
+        ws.cell(row=f, column=4, value=len(d["compras"]))
+        for col, k in ((5, "saldo"), (6, "vencido"), (7, "pronto")):
+            ws.cell(row=f, column=col, value=round(d[k])).number_format = PESOS
+        if d.get("proximo"):
+            ws.cell(row=f, column=8, value=d["proximo"]).number_format = "dd/mm/yyyy"
+        f += 1
+    ws.cell(row=f, column=1, value="TOTAL").font = Font(name=F, bold=True)
+    for col, k in ((4, None), (5, "saldo"), (6, "vencido"), (7, "pronto")):
+        L = get_column_letter(col)
+        val = sum(len(d["compras"]) for d in filas) if k is None else round(sum(d[k] for d in filas))
+        c = _fx(ws, f, col, f"=SUM({L}4:{L}{f - 1})" if f > 4 else "=0", val)
+        c.font = Font(name=F, bold=True)
+        if k:
+            c.number_format = PESOS
+    ws.freeze_panes = "A4"
+
+    w2 = wb.create_sheet("Compras pendientes")
+    _titulo(w2, "Compras con saldo", "Saldo = Total − Devuelto − Pagado. Días: negativos = días de vencida.", 10)
+    _encabezado(w2, ["Proveedor", "Compra", "Factura", "Fecha", "Vence", "Días para vencer", "Total", "Devuelto", "Pagado", "Saldo"],
+                [32, 11, 16, 12, 12, 12, 14, 12, 14, 14])
+    f = 4
+    for d in filas:
+        for c in d["compras"]:
+            w2.cell(row=f, column=1, value=_cxp_nombre(d))
+            w2.cell(row=f, column=2, value=f"C-{c.numero:05d}")
+            w2.cell(row=f, column=3, value=c.factura or "")
+            w2.cell(row=f, column=4, value=c.fecha.date() if c.fecha else None).number_format = "dd/mm/yyyy"
+            if c.vence:
+                w2.cell(row=f, column=5, value=c.vence).number_format = "dd/mm/yyyy"
+                w2.cell(row=f, column=6, value=(c.vence - hoy).days)
+            w2.cell(row=f, column=7, value=round(c.total or 0)).number_format = PESOS
+            w2.cell(row=f, column=8, value=round(c.devuelto or 0)).number_format = PESOS
+            w2.cell(row=f, column=9, value=round(c.pagado or 0)).number_format = PESOS
+            _fx(w2, f, 10, f"=G{f}-H{f}-I{f}", round(c.saldo)).number_format = PESOS
+            f += 1
+    w2.cell(row=f, column=1, value="TOTAL").font = Font(name=F, bold=True)
+    for col in (7, 8, 9, 10):
+        L = get_column_letter(col)
+        val = round(sum(((c.total or 0), (c.devuelto or 0), (c.pagado or 0), c.saldo)[col - 7] for d in filas for c in d["compras"]))
+        c_ = _fx(w2, f, col, f"=SUM({L}4:{L}{f - 1})" if f > 4 else "=0", val)
+        c_.number_format, c_.font = PESOS, Font(name=F, bold=True)
+    w2.freeze_panes = "A4"
+    w2.auto_filter.ref = f"A3:J{max(f - 1, 3)}"
+
+    w3 = wb.create_sheet("Pagos hechos")
+    _titulo(w3, "Pagos y abonos a esas compras", "Lo que ya se les ha pagado (por eso el saldo es menor que el total).", 6)
+    _encabezado(w3, ["Proveedor", "Compra", "Factura", "Fecha del pago", "Medio", "Valor"], [32, 11, 16, 14, 26, 14])
+    f = 4
+    for d in filas:
+        for c in d["compras"]:
+            for pg in _cxp_pagos(c):
+                w3.cell(row=f, column=1, value=_cxp_nombre(d))
+                w3.cell(row=f, column=2, value=f"C-{c.numero:05d}")
+                w3.cell(row=f, column=3, value=c.factura or "")
+                w3.cell(row=f, column=4, value=pg.fecha.date() if pg.fecha else None).number_format = "dd/mm/yyyy"
+                w3.cell(row=f, column=5, value=pg.concepto or (pg.medio.nombre if pg.medio else ""))
+                w3.cell(row=f, column=6, value=round(pg.valor or 0)).number_format = PESOS
+                f += 1
+    if f == 4:
+        w3.cell(row=4, column=1, value="Sin pagos registrados a estas compras.").font = Font(name=F, italic=True, color="666666")
+    w3.freeze_panes = "A4"
+    for hoja in wb.worksheets:
+        for fila in hoja.iter_rows(min_row=4):
+            for c in fila:
+                if c.font is None or not c.font.b:
+                    c.font = Font(name=F, bold=bool(c.font and c.font.b))
+    return _guardar(wb)
+
+
+def cxp_pdf(filas, hoy, cfg, logo_path, titulo, usuario=""):
+    """Estado de cuenta de cuentas por pagar (uno o varios proveedores), carta vertical."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Image as RLImage, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from PIL import Image as PILImage
+
+    def p(v):
+        v = round(v or 0)
+        return ("-$ " if v < 0 else "$ ") + f"{abs(v):,.0f}".replace(",", ".")
+    NEG, AMA, ROJO, GRIS, LIN = (colors.HexColor("#0B0A07"), colors.HexColor("#FFC400"), colors.HexColor("#E8243C"),
+                                 colors.HexColor("#6E6A60"), colors.HexColor("#DDD8CC"))
+    st = {
+        "t": ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=15, leading=18, textColor=NEG),
+        "s": ParagraphStyle("s", fontName="Helvetica", fontSize=8.5, leading=11, textColor=GRIS),
+        "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11, leading=13, textColor=NEG),
+        "c": ParagraphStyle("c", fontName="Helvetica", fontSize=8, leading=10),
+        "cr": ParagraphStyle("cr", fontName="Helvetica", fontSize=8, leading=10, alignment=2),
+        "cb": ParagraphStyle("cb", fontName="Helvetica-Bold", fontSize=8, leading=10),
+        "cbr": ParagraphStyle("cbr", fontName="Helvetica-Bold", fontSize=8, leading=10, alignment=2),
+        "pg": ParagraphStyle("pg", fontName="Helvetica", fontSize=7.3, leading=9, textColor=GRIS),
+        "k": ParagraphStyle("k", fontName="Helvetica", fontSize=7.5, leading=9, textColor=GRIS),
+        "kv": ParagraphStyle("kv", fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=NEG),
+    }
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=1.4 * cm, rightMargin=1.4 * cm, topMargin=1.2 * cm,
+                            bottomMargin=1.4 * cm, title=titulo, author=cfg.nombre or "Moto Speed")
+    story = []
+    try:
+        im = PILImage.open(logo_path).convert("RGBA")
+        fondo = PILImage.new("RGBA", im.size, (255, 255, 255, 255)); fondo.alpha_composite(im)
+        lb = BytesIO(); fondo.convert("RGB").save(lb, "PNG"); lb.seek(0)
+        logo = RLImage(lb, width=3.8 * cm, height=3.8 * cm * im.height / im.width)
+    except Exception:
+        logo = Paragraph(cfg.nombre or "Moto Speed", st["t"])
+    datos = "<br/>".join(x for x in [f"<b>{(cfg.nombre or 'Moto Speed').upper()}</b>", f"NIT {cfg.nit}" if cfg.nit else "",
+                                     cfg.direccion or "", cfg.ciudad or ""] if x)
+    enc = Table([[logo, Paragraph(datos, ParagraphStyle("d", fontName="Helvetica", fontSize=8.5, leading=11, alignment=2))]], colWidths=[6 * cm, None])
+    enc.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    franja = Table([[""]], colWidths=[doc.width], rowHeights=[4])
+    franja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), AMA), ("LINEBELOW", (0, 0), (-1, -1), 2, ROJO)]))
+    story += [enc, Spacer(1, 5), franja, Spacer(1, 8), Paragraph(titulo.upper(), st["t"]),
+              Paragraph(f"Corte al {hoy:%d/%m/%Y} · generado el {ahora():%d/%m/%Y %I:%M %p}" + (f" por {usuario}" if usuario else ""), st["s"]),
+              Spacer(1, 8)]
+    tot = sum(d["saldo"] for d in filas)
+    kp = [[Paragraph(x, st["k"]) for x in ("Total por pagar", "Vencido", "Vence en 7 días", "Compras con saldo")],
+          [Paragraph(p(tot), st["kv"]), Paragraph(p(sum(d["vencido"] for d in filas)), st["kv"]),
+           Paragraph(p(sum(d["pronto"] for d in filas)), st["kv"]), Paragraph(str(sum(len(d["compras"]) for d in filas)), st["kv"])]]
+    k = Table(kp, colWidths=[doc.width / 4] * 4)
+    k.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .5, LIN), ("INNERGRID", (0, 0), (-1, -1), .5, LIN),
+                           ("BACKGROUND", (0, 0), (0, 1), colors.HexColor("#FFF3C4")), ("TOPPADDING", (0, 0), (-1, -1), 5),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    story += [k, Spacer(1, 12)]
+    anchos = [1.9 * cm, 2.6 * cm, 2 * cm, 2.9 * cm, 2.6 * cm, 2.6 * cm, None]
+    for d in filas:
+        pv = d.get("proveedor")
+        sub = " · ".join(x for x in [f"NIT {pv.nit}" if pv and pv.nit else "", (pv.telefono or "") if pv else "",
+                                     "pagó de su bolsillo: se le debe al socio" if d.get("socio") else ""] if x)
+        cab = [Paragraph(f"{_cxp_nombre(d)}", st["h"]), Paragraph(f"Saldo {p(d['saldo'])}", ParagraphStyle("hs", parent=st["h"], alignment=2))]
+        th = Table([cab], colWidths=[doc.width * .65, doc.width * .35])
+        th.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 1.2, NEG), ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+        bloque = [th]
+        if sub:
+            bloque.append(Paragraph(sub, st["s"]))
+        rows = [[Paragraph(x, st["cb"]) for x in ("Compra", "Factura", "Fecha", "Vence")]
+                + [Paragraph(x, st["cbr"]) for x in ("Total", "Pagado", "Saldo")]]
+        estilo = [("LINEBELOW", (0, 0), (-1, 0), .6, NEG), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                  ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
+        for c in d["compras"]:
+            dias = (c.vence - hoy).days if c.vence else None
+            vence = "sin fecha" if dias is None else (f"{c.vence:%d/%m/%Y}<br/><font color='#E8243C'>vencida hace {-dias} d</font>" if dias < 0
+                                                     else f"{c.vence:%d/%m/%Y}<br/><font color='#6E6A60'>{'hoy' if dias == 0 else f'en {dias} d'}</font>")
+            rows.append([Paragraph(f"C-{c.numero:05d}", st["c"]), Paragraph(c.factura or "—", st["c"]),
+                         Paragraph(f"{c.fecha:%d/%m/%Y}" if c.fecha else "", st["c"]), Paragraph(vence, st["c"]),
+                         Paragraph(p(c.total), st["cr"]), Paragraph(p(c.pagado), st["cr"]), Paragraph(f"<b>{p(c.saldo)}</b>", st["cr"])])
+            estilo.append(("LINEABOVE", (0, len(rows) - 1), (-1, len(rows) - 1), .3, LIN))
+            for pg in _cxp_pagos(c):
+                medio = pg.concepto or (pg.medio.nombre if pg.medio else "")
+                rows.append([Paragraph("", st["pg"]), Paragraph(f"Pago {pg.fecha:%d/%m/%y}" if pg.fecha else "Pago", st["pg"]),
+                             Paragraph(medio, st["pg"]), "", "", Paragraph(p(pg.valor), ParagraphStyle("pgr", parent=st["pg"], alignment=2)), ""])
+                estilo.append(("SPAN", (2, len(rows) - 1), (4, len(rows) - 1)))
+        rows.append([Paragraph("", st["c"])] * 4 + [Paragraph(p(sum(c.total or 0 for c in d["compras"])), st["cbr"]),
+                                                     Paragraph(p(sum(c.pagado or 0 for c in d["compras"])), st["cbr"]),
+                                                     Paragraph(p(d["saldo"]), st["cbr"])])
+        estilo += [("LINEABOVE", (0, len(rows) - 1), (-1, len(rows) - 1), .8, NEG),
+                   ("BACKGROUND", (0, len(rows) - 1), (-1, len(rows) - 1), colors.HexColor("#FFF8DC"))]
+        t = Table(rows, colWidths=anchos, repeatRows=1)
+        t.setStyle(TableStyle(estilo))
+        bloque += [Spacer(1, 4), t, Spacer(1, 14)]
+        story.append(KeepTogether(bloque) if len(rows) < 25 else bloque[0])
+        if len(rows) >= 25:
+            story += bloque[1:]
+
+    def pie(canvas, doc_):
+        canvas.saveState(); canvas.setFont("Helvetica", 7.5); canvas.setFillColor(GRIS)
+        canvas.drawString(doc_.leftMargin, 0.8 * cm, f"{cfg.nombre or 'Moto Speed'} · {titulo}")
+        canvas.drawRightString(letter[0] - doc_.rightMargin, 0.8 * cm, f"Página {doc_.page}")
+        canvas.restoreState()
+    doc.build(story, onFirstPage=pie, onLaterPages=pie)
+    buf.seek(0)
+    return buf
