@@ -429,6 +429,6 @@ th { letter-spacing: .07em; }
 .sum-row > a { color: var(--ink); font-weight: 600; }
 .sum-row > a:hover { color: var(--link); }
 
-.cola-banda { position: sticky; top: 0; z-index: 150; background: #fff4d6; border-bottom: 2px solid #e0a800; padding: 8px 14px; font-size: 14px; }
+.cola-banda { position: fixed; top: 0; left: 0; right: 0; z-index: 150; box-shadow: 0 2px 10px rgba(0,0,0,.15); background: #fff4d6; border-bottom: 2px solid #e0a800; padding: 8px 14px; font-size: 14px; }
 .cola-banda.mal { background: #fdecea; border-color: #c0392b; }
 .cola-banda div { margin-top: 4px; }
