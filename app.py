@@ -3020,6 +3020,38 @@ def por_surtir():
                            total_costo=sum(r["costo"] for r in resumen))
 
 
+@app.route("/productos/<int:pid>/eliminar", methods=["POST"])
+@requiere("admin")
+def producto_eliminar(pid):
+    """Borra un repuesto que nunca tuvo movimientos (ej. creado por error en una venta de arrastre que no se guardó).
+    Si ya tiene compras, ventas, ajustes o kardex no se puede borrar: queda inactivo."""
+    import models as M
+    p = get_or_404(Producto, pid)
+    usos = sum(q.filter_by(producto_id=p.id).count() for q in (M.Movimiento.query, M.CompraItem.query, M.VentaItem.query,
+                                                                M.AjusteItem.query, M.CotizacionItem.query, M.PedidoItem.query,
+                                                                M.DevolucionCompraItem.query))
+    nombre = f"{p.codigo_interno or p.codigo} · {p.nombre}"
+    if usos or (p.stock or 0) > 0:
+        p.activo = False
+        db.session.commit()
+        flash(f"«{nombre}» tiene movimientos o stock: no se puede borrar, quedó inactivo (Repuestos → Inactivos).", "warn")
+        return redirect(url_for("producto_detalle", pid=p.id))
+    try:
+        M.CambioReferencia.query.filter_by(producto_id=p.id).delete()
+        db.session.delete(p)
+        avisar_cambio("Repuestos", f"Repuesto borrado: {nombre}", "No tenía movimientos.", url_for("productos"))
+        db.session.commit()
+        flash(f"Repuesto «{nombre}» borrado.", "ok")
+    except IntegrityError:
+        db.session.rollback()
+        p = get_or_404(Producto, pid)
+        p.activo = False
+        db.session.commit()
+        flash(f"«{nombre}» está usado en otros registros: quedó inactivo en vez de borrarse.", "warn")
+        return redirect(url_for("producto_detalle", pid=pid))
+    return redirect(url_for("productos"))
+
+
 @app.route("/productos/<int:pid>/foto/borrar", methods=["POST"])
 @requiere("bodega")
 def producto_foto_borrar(pid):
