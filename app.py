@@ -318,6 +318,75 @@ def avisar_cambio(modulo, titulo, texto="", url=None, usuario=None):
                            url=(url or None) and url[:200], autor_id=u.id))
 
 
+# ---------------------------------------- historial y avisos de cambios en la referencia de los repuestos
+def _quien_recibe_referencias():
+    """Usuario al que le llegan los avisos de referenciación: Roldán (por nombre o usuario)."""
+    from models import Usuario
+    for u in Usuario.query.filter(Usuario.activo.is_(True)).all():
+        if "roldan" in normalizar(f"{u.nombre} {u.usuario}"):
+            return u
+    return None
+
+
+def _registrar_cambios_referencia(session, flush_context, instances):
+    from sqlalchemy.orm.attributes import get_history
+    from flask import has_request_context
+    from models import CambioReferencia, CAMPOS_REFERENCIA
+    if session.info.get("_en_ref"):
+        return
+    autor = current_user if has_request_context() and current_user and current_user.is_authenticated else None
+    limpio = lambda v: (v or "").strip()
+    cambios = []   # (producto, [(campo, antes, despues)])
+    for p in list(session.new) + list(session.dirty):
+        if not isinstance(p, Producto):
+            continue
+        filas = []
+        for campo in CAMPOS_REFERENCIA:
+            h = get_history(p, campo)
+            if not h.has_changes():
+                continue
+            antes = limpio((h.deleted or [None])[0]) if h.deleted else ""
+            despues = limpio((h.added or [None])[0])
+            if antes != despues:
+                filas.append((campo, antes, despues))
+        if filas:
+            cambios.append((p, filas))
+    if not cambios:
+        return
+    session.info["_en_ref"] = True
+    try:
+        for p, filas in cambios:
+            for campo, antes, despues in filas:
+                session.add(CambioReferencia(producto=p, campo=campo, antes=antes or None, despues=despues or None,
+                                             usuario_id=autor.id if autor else None))
+        dest = _quien_recibe_referencias()
+        if dest is None or (autor is not None and autor.id == dest.id):
+            return   # lo hizo Roldán (o no hay a quién avisar): queda solo en el historial
+        quien = autor.nombre if autor else "el sistema"
+        txt = lambda v: v[:120] if v else "(vacío)"
+        if len(cambios) <= 5:
+            for p, filas in cambios:
+                cuerpo = "\n".join(f"{CAMPOS_REFERENCIA[c]}: {txt(a)} → {txt(d)}" for c, a, d in filas)
+                session.add(Mensaje(tipo="referencia", para=f"u:{dest.id}",
+                                    titulo=f"Referencia · {p.codigo_interno or p.codigo} {p.nombre}"[:160],
+                                    texto=f"Hecho por {quien}\n{cuerpo}"[:600],
+                                    url=f"/productos/{p.id}" if p.id else f"/productos?q={p.codigo}"[:200],
+                                    autor_id=autor.id if autor else None))
+        else:
+            lineas = [f"{p.codigo_interno or p.codigo} {p.nombre[:40]}" for p, _ in cambios]
+            session.add(Mensaje(tipo="referencia", para=f"u:{dest.id}",
+                                titulo=f"Referencia · {len(cambios)} repuestos cambiados por {quien}"[:160],
+                                texto=("Ver el detalle (antes y después) en el historial de referencias.\n" + "\n".join(lineas))[:600],
+                                url="/productos/referencias/historial", autor_id=autor.id if autor else None))
+    finally:
+        session.info.pop("_en_ref", None)
+
+
+from sqlalchemy import event as _sa_event   # noqa: E402
+from sqlalchemy.orm import Session as _SaSession   # noqa: E402
+_sa_event.listen(_SaSession, "before_flush", _registrar_cambios_referencia)
+
+
 @app.before_request
 def _contar_flashes():
     g.flashes_antes = len(session.get("_flashes", []))
@@ -2501,6 +2570,19 @@ def producto_referencia(pid):
     return jsonify(ok=True, referencia=p.referencia or "", compatibilidad=p.compatibilidad or "")
 
 
+@app.route("/productos/referencias/historial")
+@requiere("cajero", "bodega")
+def referencias_historial():
+    from models import CambioReferencia, CAMPOS_REFERENCIA
+    q = (request.args.get("q") or "").strip()
+    query = CambioReferencia.query.join(Producto)
+    if q:
+        for palabra in normalizar(q).split()[:6]:
+            query = query.filter(Producto.busqueda.like(f"%{palabra}%"))
+    filas = query.order_by(CambioReferencia.fecha.desc(), CambioReferencia.id.desc()).limit(500).all()
+    return render_template("referencias_historial.html", filas=filas, q=q, campos=CAMPOS_REFERENCIA)
+
+
 @app.route("/productos/excel")
 @requiere("cajero", "bodega")
 def productos_excel():
@@ -2734,6 +2816,10 @@ def producto_form(pid=None):
 @requiere("cajero", "bodega")
 def producto_detalle(pid):
     p = get_or_404(Producto, pid)
+    from models import CambioReferencia, CAMPOS_REFERENCIA
+    g.hist_ref = (CambioReferencia.query.filter_by(producto_id=p.id)
+                  .order_by(CambioReferencia.fecha.desc(), CambioReferencia.id.desc()).limit(50).all())
+    g.campos_ref = CAMPOS_REFERENCIA
     movs = Movimiento.query.filter_by(producto_id=p.id).order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).limit(300).all()
     hoy = ahora().date()
     ini, fin = rango_dt(hoy - timedelta(days=89), hoy)

@@ -53,5 +53,15 @@
     {% if p.descripcion %}<p class="muted">{{ p.descripcion }}</p>{% endif %}
     {% if p.en_tienda and p.activo %}<a href="{{ url_for('tienda_producto', pid=p.id) }}" target="_blank">Ver en la tienda ↗</a>{% endif %}
   </div>
+  {% if g.hist_ref %}
+  <div class="card">
+    <h2 style="margin-bottom:10px">Historial de referencia</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Fecha</th><th>Usuario</th><th>Casilla</th><th>Antes</th><th>Después</th></tr></thead>
+      <tbody>{% for c in g.hist_ref %}<tr><td>{{ c.fecha|fh }}</td><td>{{ c.usuario.nombre if c.usuario else 'Sistema' }}</td><td>{{ g.campos_ref.get(c.campo, c.campo) }}</td>
+        <td class="muted">{{ c.antes or '(vacío)' }}</td><td><b>{{ c.despues or '(vacío)' }}</b></td></tr>{% endfor %}</tbody>
+    </table></div>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}

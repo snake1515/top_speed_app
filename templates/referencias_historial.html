@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Historial de referencias{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Historial de referencias</h1><p>Cada cambio en Referencia, Compatible con (motos) y Equivalencias: quién, cuándo, antes y después.</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('productos', f='sinref') }}">🏍 Sin referenciar</a></div>
+</div>
+<form class="filters">
+  <input class="input" name="q" value="{{ q }}" placeholder="Buscar repuesto: código, nombre, moto…" style="max-width:340px">
+  <button class="btn dark">Buscar</button>
+</form>
+<div class="card"><div class="table-wrap"><table>
+  <thead><tr><th>Fecha</th><th>Usuario</th><th>Repuesto</th><th>Casilla</th><th>Antes</th><th>Después</th></tr></thead>
+  <tbody>{% for c in filas %}<tr>
+    <td>{{ c.fecha|fh }}</td><td>{{ c.usuario.nombre if c.usuario else 'Sistema' }}</td>
+    <td><a href="{{ url_for('producto_detalle', pid=c.producto_id) }}"><b class="mono">{{ c.producto.codigo_interno or c.producto.codigo }}</b> {{ c.producto.nombre }}</a></td>
+    <td>{{ campos.get(c.campo, c.campo) }}</td><td class="muted">{{ c.antes or '(vacío)' }}</td><td><b>{{ c.despues or '(vacío)' }}</b></td>
+  </tr>{% else %}<tr><td colspan="6" class="empty">Todavía no hay cambios registrados.</td></tr>{% endfor %}</tbody>
+</table></div>{% if filas|length == 500 %}<p class="muted">Mostrando los últimos 500. Usa la búsqueda para ver los de un repuesto.</p>{% endif %}</div>
+{% endblock %}

@@ -32,7 +32,7 @@
 <div class="card" style="border-left:4px solid #1d6fd8;background:#eef5ff;padding:12px 16px;margin-bottom:12px">
   🏍 <b>Referenciación:</b> busca arriba el repuesto que tienes en la mano (por código, nombre o escaneando el código de barras),
   escribe su referencia y/o las motos donde sirve y dale <b>Guardar</b> (o Enter). La búsqueda se queda dentro de este filtro.
-  Quedan <b id="ref-quedan">{{ n_sinref }}</b> sin referenciar.
+  Quedan <b id="ref-quedan">{{ n_sinref }}</b> sin referenciar. Cada cambio queda en el <a href="{{ url_for('referencias_historial') }}">historial de referencias</a>.
 </div>
 {% endif %}
 <div class="card"><div class="table-wrap"><table>

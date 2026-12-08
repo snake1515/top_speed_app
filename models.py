@@ -688,12 +688,30 @@ class MensajeLectura(db.Model):
     __table_args__ = (db.UniqueConstraint("mensaje_id", "usuario_id"),)
 
 
+class CambioReferencia(db.Model):
+    """Historial de cada cambio en la referencia / motos donde sirve de un repuesto (quién, cuándo, antes y después)."""
+    __tablename__ = "ts_cambios_referencia"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
+    producto_id = db.Column(db.Integer, db.ForeignKey("ts_productos.id"), nullable=False, index=True)
+    producto = db.relationship("Producto")
+    campo = db.Column(db.String(20), nullable=False)    # referencia / compatibilidad / equivalencias
+    antes = db.Column(db.Text)
+    despues = db.Column(db.Text)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    usuario = db.relationship("Usuario")
+
+
+CAMPOS_REFERENCIA = {"referencia": "Referencia", "compatibilidad": "Compatible con (motos)", "equivalencias": "Equivalencias"}
+
+
 def mensajes_de(usuario):
     """Mensajes que puede ver el usuario: el admin ve todos; los demás, los enviados a todos."""
     q = Mensaje.query
+    personal = or_(~Mensaje.para.like("u:%"), Mensaje.para == f"u:{usuario.id}")   # "u:<id>": solo para ese usuario
     if usuario.rol != "admin":
-        q = q.filter(Mensaje.para == "todos")
-    return q
+        return q.filter(or_(Mensaje.para == "todos", Mensaje.para == f"u:{usuario.id}"))
+    return q.filter(personal)
 
 
 def mensajes_sin_leer(usuario):
@@ -705,7 +723,7 @@ def mensajes_sin_leer(usuario):
 
 
 def marcar_leido(m, usuario):
-    if m.para == "admin" and not m.leido:
+    if (m.para == "admin" or (m.para or "").startswith("u:")) and not m.leido:
         m.leido, m.leido_por_id, m.leido_fecha = True, usuario.id, ahora()
     if not MensajeLectura.query.filter_by(mensaje_id=m.id, usuario_id=usuario.id).first():
         db.session.add(MensajeLectura(mensaje_id=m.id, usuario_id=usuario.id))
@@ -714,7 +732,7 @@ def marcar_leido(m, usuario):
 def leido_por(m, usuario):
     if m.autor_id == usuario.id:
         return True
-    if m.para == "admin" and m.leido:
+    if (m.para == "admin" or (m.para or "").startswith("u:")) and m.leido:
         return True
     return any(l.usuario_id == usuario.id for l in m.lecturas)
 
