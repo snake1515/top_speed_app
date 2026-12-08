@@ -1347,6 +1347,34 @@ def venta_abono_reversar(vid, pid):
     return redirect(request.form.get("volver") or url_for("venta_detalle", vid=vid))
 
 
+@app.route("/ventas/<int:vid>/pago/<int:pid>/medio", methods=["POST"])
+@requiere("cajero")
+def venta_pago_medio(vid, pid):
+    """Editar el medio de pago de un pago de la venta (efectivo, BOLD, Nequi…)."""
+    v = get_or_404(Venta, vid)
+    from models import PagoVenta
+    p = get_or_404(PagoVenta, pid)
+    if p.venta_id != v.id:
+        abort(404)
+    try:
+        val = request.form.get("medio_id") or ""
+        medio = db.session.get(MedioPago, int(val)) if val.isdigit() else None
+        antes = services.cambiar_medio_pago_venta(p, current_user, medio)
+        avisar_cambio("Ventas", f"Medio de pago cambiado en {v.folio}",
+                      f"{pesos(p.valor)}: {antes} → {medio.nombre}", url_for("venta_detalle", vid=v.id))
+        db.session.commit()
+        msg = f"Pago de {pesos(p.valor)} pasado de {antes} a {medio.nombre}."
+        if antes.lower().startswith("efectivo"):
+            msg += " Ese dinero ya no se cuenta en el cajón."
+        elif medio.es_efectivo:
+            msg += " Ahora ese dinero debe estar en el cajón."
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid))
+
+
 @app.route("/ventas/<int:vid>/anular", methods=["POST"])
 @requiere("cajero")
 def venta_anular(vid):

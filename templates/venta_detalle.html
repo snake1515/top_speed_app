@@ -75,6 +75,13 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input class="input" name="motivo" required minlength="3" placeholder="Motivo (ej. abono duplicado)" style="min-width:200px">
                 <button class="btn danger sm">Reversar abono</button>
+              </form></details>{% endif %}
+            {% if not pg.anulado and not v.anulada and pg.mov_caja_id %}
+            <details class="reverso"><summary class="btn ghost sm">✏️ Editar medio</summary>
+              <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=pg.id) }}" data-confirm="¿Cambiar el medio de este pago de {{ pg.valor|pesos }}?" style="display:flex;gap:6px;margin-top:6px">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <select class="input" name="medio_id" style="width:auto">{% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if m.id == pg.medio_id }}>{{ m.nombre }}</option>{% endfor %}</select>
+                <button class="btn sm">Guardar</button>
               </form></details>{% endif %}</td></tr>
         {% else %}<tr><td colspan="6" class="empty">Sin pagos (venta a crédito).</td></tr>{% endfor %}</tbody>
       </table></div>

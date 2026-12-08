@@ -474,6 +474,50 @@ def cambiar_medio_mov(m, usuario, medio):
     return antes
 
 
+def cambiar_medio_pago_venta(pg, usuario, medio):
+    """Corrige el medio de un pago de venta (ej. se marcó Efectivo y fue BOLD). Con la caja del pago abierta se puede
+    cambiar entre cualquier medio (el efectivo aún no se ha contado) y se mueve también lo que pasó directo a la caja
+    mayor. Con la caja reabierta para ajustes aplica la regla de siempre: solo entre medios distintos al efectivo."""
+    from models import MovCajaMayor
+    if pg.anulado or pg.venta.anulada:
+        raise ErrorNegocio("Ese pago (o la venta) está anulado.")
+    if medio is None:
+        raise ErrorNegocio("Elige el nuevo medio de pago.")
+    if pg.medio_id == medio.id:
+        raise ErrorNegocio(f"Ese pago ya está en {medio.nombre}.")
+    m = db.session.get(MovCaja, pg.mov_caja_id) if pg.mov_caja_id else None
+    if m is None or m.anulado:
+        raise ErrorNegocio("Este pago no tiene un movimiento de caja que se pueda corregir.")
+    t = m.turno
+    if t.en_ajuste:
+        if not usuario.puede("admin"):
+            raise ErrorNegocio("La caja de este pago está reabierta para ajustes: solo el administrador puede cambiarlo.")
+        return cambiar_medio_mov(m, usuario, medio)
+    if not t.abierto:
+        raise ErrorNegocio(f"La caja #{t.numero} de este pago ya se cerró. El administrador puede reabrirla para ajustes "
+                           "(Caja → ver la caja → Reabrir para ajustes) y cambiar el medio allí.")
+    antes = m.medio
+    if antes.es_efectivo:
+        if (pg.recibido or 0) > (pg.valor or 0) + 0.5:
+            raise ErrorNegocio("Ese pago en efectivo tuvo devuelta; no se puede pasar a otro medio. Reversa la venta o el abono y regístralo de nuevo.")
+        disp = resumen_turno(t)["efectivo_esperado"]
+        if m.valor > disp + 0.5:
+            raise ErrorNegocio(f"En el cajón solo debería haber {pesos(disp)} en efectivo; no se pueden quitar {pesos(m.valor)}.")
+    # lo que había pasado directo a la caja mayor (bancos) se devuelve primero
+    mm = MovCajaMayor.query.filter_by(origen="traslado", categoria="directo", ref_id=m.id, anulado=False).first()
+    if mm is not None:
+        anular_caja_mayor(usuario, mm)
+    m.medio = medio
+    pg.medio = medio
+    if not medio.es_efectivo:
+        pg.recibido = None
+    db.session.flush()
+    if not medio.es_efectivo and m.origen in ("venta", "abono") and config().bancos_directo is not False:
+        directo_a_caja_mayor(m, t, usuario.id)
+    _log_turno(t, usuario, f"cambió el medio del pago de {pg.venta.folio} ({pesos(m.valor)}): {antes.nombre} → {medio.nombre}")
+    return antes.nombre
+
+
 def recerrar_turno(t, usuario):
     """Vuelve a cerrar una caja reabierta: recalcula el resumen por medio; el efectivo queda como estaba."""
     _exigir_ajuste(t)
