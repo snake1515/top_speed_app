@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Verificar mercancía{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Verificar mercancía</h1><p>Busca la factura que llegó y cuenta lo que vino contra lo que dice la factura.</p></div>
+  <a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div>
+<form class="card filters" method="get">
+  <div class="field" style="flex:1"><label>Número de factura, compra (C-00025) o proveedor</label>
+    <input class="input" name="q" value="{{ q }}" autofocus placeholder="ej. FE-12345, 848, C-00025, Tiger"></div>
+  <button class="btn dark">Buscar</button>
+</form>
+{% set lista = res if q else recientes %}
+{% if q and not res %}<div class="flash err">No encontré compras con «{{ q }}». Revisa el número o busca por proveedor.</div>{% endif %}
+{% if lista %}
+<div class="card"><h2>{{ 'Resultados' if q else 'Compras recientes' }}</h2><div class="table-wrap"><table>
+  <thead><tr><th>Compra</th><th>Fecha</th><th>Proveedor</th><th>Factura</th><th class="num">Repuestos</th><th class="num">Total</th><th>Verificación</th><th></th></tr></thead>
+  <tbody>{% for c in lista %}<tr>
+    <td class="mono">C-{{ '%05d'|format(c.numero) }}</td><td>{{ c.fecha|fh }}</td><td>{{ c.proveedor.nombre if c.proveedor else '—' }}</td>
+    <td>{{ c.factura or '—' }}</td><td class="num">{{ c.items|length }}</td><td class="num">{{ c.total|pesos }}</td>
+    <td>{% if c.verif_fecha %}{% set d = c.verif_diferencias %}{% if d %}<span class="badge warn">⚠ {{ d|length }} diferencia(s)</span>{% else %}<span class="badge ok">✓ verificada</span>{% endif %}{% else %}<span class="muted">sin verificar</span>{% endif %}</td>
+    <td><a class="btn sm" href="{{ url_for('compra_verificar', cid=c.id) }}">🔍 Verificar</a></td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+{% endblock %}
