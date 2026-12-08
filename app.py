@@ -3960,7 +3960,25 @@ def indicadores_inventario():
     hoy = ahora().date()
     desde = _fecha(request.args.get("desde"), hoy - timedelta(days=89))
     hasta = _fecha(request.args.get("hasta"), hoy)
-    return render_template("indicadores.html", r=rpt.indicadores(desde, hasta), desde=desde, hasta=hasta)
+    return render_template("indicadores.html", r=rpt.indicadores(desde, hasta), desde=desde, hasta=hasta,
+                           abc_texto=exportar.ABC_TEXTO, abc_nota=exportar.ABC_NOTA)
+
+
+@app.route("/reportes/inventario.<fmt>")
+@requiere("bodega")
+def indicadores_inventario_exportar(fmt):
+    hoy = ahora().date()
+    desde = _fecha(request.args.get("desde"), hoy - timedelta(days=89))
+    hasta = _fecha(request.args.get("hasta"), hoy)
+    r = rpt.indicadores(desde, hasta)
+    nombre = f"Indicadores_inventario_{desde:%Y%m%d}_{hasta:%Y%m%d}"
+    if fmt == "xlsx":
+        return send_file(exportar.indicadores_excel(r, desde, hasta, config()), as_attachment=True, download_name=nombre + ".xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if fmt == "pdf":
+        buf = exportar.indicadores_pdf(r, desde, hasta, config(), os.path.join(app.root_path, "static", "logo.webp"), current_user.nombre)
+        return send_file(buf, mimetype="application/pdf", download_name=nombre + ".pdf", as_attachment=request.args.get("descargar") == "1")
+    abort(404)
 
 
 @app.route("/reportes")

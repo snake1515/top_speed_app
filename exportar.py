@@ -917,3 +917,247 @@ def caja_mayor_pdf(desde, hasta, filtros, filas, tot, por_concepto, lista, cfg, 
     doc.build(story, onFirstPage=pie, onLaterPages=pie)
     buf.seek(0)
     return buf
+
+
+ABC_TEXTO = [
+    ("A", "Los que sostienen el negocio",
+     "Pocos repuestos que juntos dejan el 80 % de la utilidad. Nunca deben faltar: revisar su stock seguido, "
+     "negociar mejor precio con el proveedor y tenerlos bien exhibidos."),
+    ("B", "Los de apoyo",
+     "Dejan el siguiente 15 % de la utilidad (del 80 % al 95 %). Se venden con regularidad pero aportan menos: "
+     "mantener stock moderado y vigilar si suben a A o bajan a C."),
+    ("C", "Los de poco aporte",
+     "El último 5 % de la utilidad y los que no se vendieron o dejaron pérdida en el periodo. No conviene "
+     "comprar mucho de ellos: pedir solo bajo demanda, promocionarlos o liquidar el sobrestock."),
+]
+ABC_NOTA = ("La clasificación ABC (principio de Pareto 80/20) ordena los repuestos por la utilidad que dejaron en el "
+            "periodo, de mayor a menor, y va sumando: los primeros hasta completar el 80 % de la utilidad son A, los "
+            "que siguen hasta el 95 % son B y el resto son C.")
+
+
+def _txt_dias(x):
+    return "—" if x is None else (f"{x:,.0f}".replace(",", ".") + " días")
+
+
+def indicadores_excel(r, desde, hasta, cfg):
+    """Excel de indicadores de inventario: resumen, ABC explicado, detalle por repuesto, rankings y alertas."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Resumen"
+    _titulo(ws, f"Indicadores de inventario · {cfg.nombre or 'Moto Speed'}",
+            f"Del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y} ({r['dias']} días) · generado el {ahora():%d/%m/%Y %I:%M %p}", 4)
+    filas = [
+        ("Rotación del inventario (veces en el periodo)", r["rotacion"], '0.00'),
+        ("Rotación anualizada (veces al año)", r["anual"], '0.0'),
+        ("Días de inventario (lo que tarda en venderse lo que hay)", r["dias_inv"], '#,##0'),
+        ("Costo de lo vendido", r["costo_ventas"], PESOS),
+        ("Inventario promedio (al costo)", r["promedio"], PESOS),
+        ("Inventario al inicio", r["inv_ini"], PESOS),
+        ("Inventario al final", r["inv_fin"], PESOS),
+        ("Utilidad total del periodo", r["total_util"], PESOS),
+    ]
+    for i, (k, v, fmt) in enumerate(filas, 4):
+        ws.cell(row=i, column=1, value=k).font = Font(name=F, bold=True)
+        c = ws.cell(row=i, column=2, value=v if v is not None else "—")
+        c.number_format = fmt; c.font = Font(name=F); c.alignment = Alignment(horizontal="right")
+    nota = ws.cell(row=13, column=1, value="Rotación = costo de lo vendido ÷ inventario promedio. En repuestos de moto, entre 3 y 6 veces al año es lo normal; "
+                                          "menos indica mercancía quieta. Con menos de 30 días de historia el indicador todavía no es confiable.")
+    nota.font = Font(name=F, italic=True, color="666666"); nota.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.merge_cells("A13:D14"); ws.row_dimensions[13].height = 30
+    # ABC
+    _encabezado(ws, ["Clase", "Qué significa", "Repuestos", "Utilidad", "% de la utilidad", "Ventas"], [12, 70, 12, 16, 16, 16], fila=16)
+    ws.column_dimensions["A"].width = 52
+    colores = {"A": "D9F2E3", "B": "FFF3C4", "C": "F4E1E1"}
+    tot = r["total_util"] or 0
+    for i, (k, titulo, txt) in enumerate(ABC_TEXTO, 17):
+        d = r["abc"][k]
+        vals = [f"{k} · {titulo}", txt, d["n"], d["utilidad"], (d["utilidad"] / tot * 100) if tot else 0, d["ventas"]]
+        for j, v in enumerate(vals, 1):
+            c = ws.cell(row=i, column=j, value=v); c.font = Font(name=F, bold=(j == 1))
+            c.fill = PatternFill("solid", fgColor=colores[k]); c.alignment = Alignment(wrap_text=True, vertical="top")
+        ws.cell(row=i, column=4).number_format = PESOS; ws.cell(row=i, column=5).number_format = PCT; ws.cell(row=i, column=6).number_format = PESOS
+        ws.row_dimensions[i].height = 48
+    n = ws.cell(row=21, column=1, value=ABC_NOTA); n.font = Font(name=F, italic=True, color="666666")
+    n.alignment = Alignment(wrap_text=True, vertical="top"); ws.merge_cells("A21:F22"); ws.row_dimensions[21].height = 34
+
+    # Detalle
+    d = wb.create_sheet("Detalle por repuesto")
+    _titulo(d, "Detalle por repuesto", f"Del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y} · ordenado por utilidad", 15)
+    cols = [("Código", 12), ("Código proveedor", 18), ("Repuesto", 44), ("Categoría", 18), ("Marca", 14), ("ABC", 7),
+            ("Unidades vendidas", 11), ("Ventas", 14), ("Costo", 14), ("Utilidad", 14), ("Margen %", 10), ("Stock", 9),
+            ("Valor inventario", 15), ("Cobertura (días)", 11), ("Rotación", 10), ("Virtual", 8)]
+    _encabezado(d, [c[0] for c in cols], [c[1] for c in cols])
+    for i, f in enumerate(r["filas"], 4):
+        p = f["p"]
+        vals = [p.codigo_interno or "", p.codigo, p.nombre, p.categoria.nombre if p.categoria else "", p.marca or "", f["abc"],
+                f["cantidad"], f["ventas"], f["costo"], f["utilidad"], f["margen"], f["stock"], f["valor"],
+                round(f["cobertura"]) if f["cobertura"] is not None else None,
+                round(f["rotacion"], 2) if f["rotacion"] is not None else None, "Sí" if p.virtual else ""]
+        for j, v in enumerate(vals, 1):
+            c = d.cell(row=i, column=j, value=v); c.font = Font(name=F)
+        for j, fmt in ((7, CANT), (8, PESOS), (9, PESOS), (10, PESOS), (11, PCT), (12, CANT), (13, PESOS), (14, '#,##0'), (15, '0.00')):
+            d.cell(row=i, column=j).number_format = fmt
+        d.cell(row=i, column=6).fill = PatternFill("solid", fgColor=colores[f["abc"]])
+    ult = 3 + len(r["filas"])
+    d.freeze_panes = "D4"
+    if r["filas"]:
+        d.auto_filter.ref = f"A3:P{ult}"
+        t = ult + 1
+        d.cell(row=t, column=3, value="TOTAL").font = Font(name=F, bold=True)
+        for j, col, val in ((7, "G", sum(f["cantidad"] for f in r["filas"])), (8, "H", sum(f["ventas"] for f in r["filas"])),
+                            (9, "I", sum(f["costo"] for f in r["filas"])), (10, "J", sum(f["utilidad"] for f in r["filas"])),
+                            (13, "M", sum(f["valor"] or 0 for f in r["filas"]))):
+            c = _fx(d, t, j, f"=SUBTOTAL(9,{col}4:{col}{ult})", val)
+            c.font = Font(name=F, bold=True); c.number_format = PESOS if j != 7 else CANT
+
+    # Rankings
+    rk = wb.create_sheet("Rankings")
+    _titulo(rk, "Rankings del periodo", "Top 10 en cada criterio", 8)
+    col = 1
+    for titulo, clave, campo, fmt in (("Más vendido (unidades)", "por_unidades", "cantidad", CANT), ("Más vendido (plata)", "por_ventas", "ventas", PESOS),
+                                      ("Más rentable (utilidad)", "por_utilidad", "utilidad", PESOS), ("Mejor margen", "por_margen", "margen", PCT)):
+        rk.cell(row=3, column=col, value=titulo).font = Font(name=F, bold=True, color="FFFFFF")
+        rk.cell(row=3, column=col).fill = PatternFill("solid", fgColor=NEGRO); rk.cell(row=3, column=col + 1).fill = PatternFill("solid", fgColor=NEGRO)
+        rk.column_dimensions[get_column_letter(col)].width = 40; rk.column_dimensions[get_column_letter(col + 1)].width = 14
+        for i, f in enumerate(r[clave], 4):
+            rk.cell(row=i, column=col, value=f"{i - 3}. {f['p'].nombre}").font = Font(name=F)
+            c = rk.cell(row=i, column=col + 1, value=f[campo]); c.number_format = fmt; c.font = Font(name=F)
+        col += 3
+
+    # Alertas
+    for nombre, clave, sub in (("Por agotarse", "agotarse", "Se acaban en menos de 15 días al ritmo de venta del periodo: pedir pronto"),
+                               ("Sobrestock", "sobrestock", "Alcanzan para más de 180 días: plata quieta, no volver a comprar por ahora")):
+        a = wb.create_sheet(nombre)
+        _titulo(a, nombre, sub, 7)
+        _encabezado(a, ["Código", "Repuesto", "ABC", "Stock", "Vendidas en el periodo", "Cobertura (días)", "Valor inventario"], [12, 46, 7, 9, 12, 12, 15])
+        for i, f in enumerate(r[clave], 4):
+            p = f["p"]
+            for j, v in enumerate([p.codigo_interno or p.codigo, p.nombre, f["abc"], f["stock"], f["cantidad"],
+                                   round(f["cobertura"]) if f["cobertura"] is not None else None, f["valor"]], 1):
+                c = a.cell(row=i, column=j, value=v); c.font = Font(name=F)
+            a.cell(row=i, column=4).number_format = CANT; a.cell(row=i, column=5).number_format = CANT; a.cell(row=i, column=7).number_format = PESOS
+        if not r[clave]:
+            a.cell(row=4, column=1, value="Nada en esta lista. 👍").font = Font(name=F, italic=True)
+    return _guardar(wb)
+
+
+def indicadores_pdf(r, desde, hasta, cfg, logo_path, usuario=""):
+    """PDF carta horizontal de indicadores de inventario, con la clasificación ABC explicada."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Image as RLImage, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from PIL import Image as PILImage
+
+    def p(v):
+        v = round(v or 0)
+        return ("-$ " if v < 0 else "$ ") + f"{abs(v):,.0f}".replace(",", ".")
+
+    def c_(v):
+        return "—" if v is None else (f"{v:,.2f}".rstrip("0").rstrip(".").replace(",", "X").replace(".", ",").replace("X", "."))
+    NEG, AMA, ROJO, GRIS = colors.HexColor("#0B0A07"), colors.HexColor("#FFC400"), colors.HexColor("#E8243C"), colors.HexColor("#6E6A60")
+    st = {
+        "t": ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=16, leading=19, textColor=NEG),
+        "s": ParagraphStyle("s", fontName="Helvetica", fontSize=9, leading=12, textColor=GRIS),
+        "h": ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=11.5, leading=14, textColor=NEG, spaceBefore=10, spaceAfter=5),
+        "c": ParagraphStyle("c", fontName="Helvetica", fontSize=8, leading=10),
+        "cb": ParagraphStyle("cb", fontName="Helvetica-Bold", fontSize=8.5, leading=10.5),
+        "k": ParagraphStyle("k", fontName="Helvetica", fontSize=8, leading=10, textColor=GRIS),
+        "kv": ParagraphStyle("kv", fontName="Helvetica-Bold", fontSize=15, leading=18, textColor=NEG),
+    }
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(letter), leftMargin=1.4 * cm, rightMargin=1.4 * cm, topMargin=1.2 * cm,
+                            bottomMargin=1.4 * cm, title="Indicadores de inventario", author=cfg.nombre or "Moto Speed")
+    story = []
+    try:
+        im = PILImage.open(logo_path).convert("RGBA")
+        fondo = PILImage.new("RGBA", im.size, (255, 255, 255, 255)); fondo.alpha_composite(im)
+        lb = BytesIO(); fondo.convert("RGB").save(lb, "PNG"); lb.seek(0)
+        logo = RLImage(lb, width=4.2 * cm, height=4.2 * cm * im.height / im.width)
+    except Exception:
+        logo = Paragraph(cfg.nombre or "Moto Speed", st["t"])
+    datos = "<br/>".join(x for x in [f"<b>{(cfg.nombre or 'Moto Speed').upper()}</b>", f"NIT {cfg.nit}" if cfg.nit else "",
+                                     cfg.direccion or "", cfg.ciudad or ""] if x)
+    enc = Table([[logo, Paragraph(datos, ParagraphStyle("d", fontName="Helvetica", fontSize=9, leading=12, alignment=2))]], colWidths=[7 * cm, None])
+    enc.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    franja = Table([[""]], colWidths=[doc.width], rowHeights=[4])
+    franja.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), AMA), ("LINEBELOW", (0, 0), (-1, -1), 2, ROJO)]))
+    story += [enc, Spacer(1, 5), franja, Spacer(1, 8), Paragraph("INDICADORES DE INVENTARIO", st["t"]),
+              Paragraph(f"Del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y} ({r['dias']} días) · generado el {ahora():%d/%m/%Y %I:%M %p}"
+                        + (f" por {usuario}" if usuario else ""), st["s"]), Spacer(1, 8)]
+    rot = f"{r['rotacion']:.2f} veces".replace(".", ",") if r["rotacion"] else "—"
+    anual = f"{r['anual']:.1f} al año".replace(".", ",") if r["anual"] else ""
+    kp = [[Paragraph(x, st["k"]) for x in ("Rotación del inventario", "Días de inventario", "Costo de lo vendido", "Inventario promedio", "Utilidad del periodo")],
+          [Paragraph(rot + (f"<br/><font size='7.5' color='#6E6A60'>{anual}</font>" if anual else ""), st["kv"]),
+           Paragraph(_txt_dias(r["dias_inv"]), st["kv"]), Paragraph(p(r["costo_ventas"]), st["kv"]), Paragraph(p(r["promedio"]), st["kv"]),
+           Paragraph(p(r["total_util"]), st["kv"])]]
+    k = Table(kp, colWidths=[doc.width / 5] * 5)
+    k.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), .5, colors.HexColor("#DDD8CC")), ("INNERGRID", (0, 0), (-1, -1), .5, colors.HexColor("#DDD8CC")),
+                           ("BACKGROUND", (0, 0), (0, 1), colors.HexColor("#FFF3C4")), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
+    story += [k, Spacer(1, 4), Paragraph("Rotación = costo de lo vendido ÷ inventario promedio. En repuestos de moto, entre 3 y 6 veces al año es lo normal; "
+                                         "menos indica mercancía quieta." + (" Con menos de 30 días de historia todavía no es confiable." if r["dias_efectivos"] < 30 else ""), st["k"])]
+
+    def tabla(filas_t, anchos, num_desde, colorear=None):
+        t = Table(filas_t, colWidths=anchos, repeatRows=1)
+        est = [("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5), ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
+               ("BACKGROUND", (0, 0), (-1, 0), NEG), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+               ("ALIGN", (num_desde, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+               ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F6F4EE")]),
+               ("LINEBELOW", (0, 0), (-1, -1), .25, colors.HexColor("#DDD8CC")),
+               ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5)]
+        est += colorear or []
+        t.setStyle(TableStyle(est))
+        return t
+    COL = {"A": colors.HexColor("#D9F2E3"), "B": colors.HexColor("#FFF3C4"), "C": colors.HexColor("#F4E1E1")}
+    # ABC explicado
+    tot = r["total_util"] or 0
+    fa = [["Clase", "Qué significa y qué hacer", "Repuestos", "Utilidad", "% utilidad"]]
+    for kk, titulo, txt in ABC_TEXTO:
+        d = r["abc"][kk]
+        fa.append([Paragraph(f"<b>{kk}</b><br/>{titulo}", st["cb"]), Paragraph(txt, st["c"]), str(d["n"]), p(d["utilidad"]),
+                   (f"{d['utilidad'] / tot * 100:.0f} %" if tot else "—")])
+    story += [Paragraph("Clasificación ABC: qué repuestos sostienen el negocio", st["h"]), Paragraph(ABC_NOTA, st["s"]), Spacer(1, 5),
+              tabla(fa, [3.6 * cm, None, 2.2 * cm, 3 * cm, 2.2 * cm], 2,
+                    [("BACKGROUND", (0, i), (-1, i), COL[x[0]]) for i, x in enumerate(ABC_TEXTO, 1)])]
+    # Rankings: dos tablas lado a lado
+    def rank(titulo, clave, campo, fmt):
+        f = [[f"{titulo}", ""]] + [[Paragraph(f"{i}. {x['p'].nombre}", st["c"]), fmt(x[campo])] for i, x in enumerate(r[clave], 1)]
+        if len(f) == 1:
+            f.append(["Sin ventas en el periodo", ""])
+        return tabla(f, [None, 2.6 * cm], 1)
+    w = (doc.width - .6 * cm) / 2
+    par = lambda a, b: Table([[a, b]], colWidths=[w, w], style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (0, 0), .6 * cm)])
+    pct = lambda v: "—" if v is None else f"{v:.0f} %"
+    story += [Paragraph("Rankings del periodo", st["h"]),
+              par(rank("Más vendido (unidades)", "por_unidades", "cantidad", lambda v: c_(v) + " und."), rank("Más vendido (plata)", "por_ventas", "ventas", p)),
+              Spacer(1, 8),
+              par(rank("Más rentable (utilidad)", "por_utilidad", "utilidad", p), rank("Mejor margen", "por_margen", "margen", pct))]
+    # Alertas
+    for titulo, clave, sub in (("Por agotarse", "agotarse", "Se acaban en menos de 15 días al ritmo de venta del periodo: pedir pronto."),
+                               ("Sobrestock", "sobrestock", "Alcanzan para más de 180 días: plata quieta, no volver a comprar por ahora.")):
+        f = [["Repuesto", "ABC", "Stock", "Vendidas", "Cobertura", "Valor inventario"]]
+        for x in r[clave]:
+            f.append([Paragraph(f"{x['p'].nombre} <font color='#6E6A60'>{x['p'].codigo_interno or x['p'].codigo}</font>", st["c"]), x["abc"],
+                      c_(x["stock"]), c_(x["cantidad"]), _txt_dias(x["cobertura"]), p(x["valor"])])
+        if len(f) == 1:
+            f.append(["Nada en esta lista.", "", "", "", "", ""])
+        story += [KeepTogether([Paragraph(titulo, st["h"]), Paragraph(sub, st["s"]), Spacer(1, 4),
+                                tabla(f, [None, 1.3 * cm, 1.8 * cm, 2 * cm, 2.4 * cm, 3 * cm], 1)])]
+    # Detalle completo
+    story += [PageBreak(), Paragraph("Detalle por repuesto (ordenado por utilidad)", st["h"])]
+    f = [["Repuesto", "ABC", "Und.", "Ventas", "Utilidad", "Margen", "Stock", "Valor inv.", "Cobertura"]]
+    colores = []
+    for i, x in enumerate(r["filas"], 1):
+        f.append([Paragraph(f"{x['p'].nombre} <font color='#6E6A60'>{x['p'].codigo_interno or x['p'].codigo}</font>", st["c"]), x["abc"],
+                  c_(x["cantidad"]), p(x["ventas"]), p(x["utilidad"]), pct(x["margen"]), c_(x["stock"]), p(x["valor"]), _txt_dias(x["cobertura"])])
+        colores.append(("BACKGROUND", (1, i), (1, i), COL[x["abc"]]))
+    story.append(tabla(f, [None, 1.2 * cm, 1.5 * cm, 2.6 * cm, 2.6 * cm, 1.8 * cm, 1.6 * cm, 2.6 * cm, 2.3 * cm], 1, colores))
+
+    def pie(canv, d):
+        canv.setFont("Helvetica", 7.5); canv.setFillColor(GRIS)
+        canv.drawString(d.leftMargin, 0.8 * cm, f"{cfg.nombre or 'Moto Speed'} · Indicadores de inventario {desde:%d/%m/%Y} – {hasta:%d/%m/%Y}")
+        canv.drawRightString(d.pagesize[0] - d.rightMargin, 0.8 * cm, f"Página {d.page}")
+    doc.build(story, onFirstPage=pie, onLaterPages=pie)
+    buf.seek(0)
+    return buf
