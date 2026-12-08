@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}Verificar C-{{ '%05d'|format(c.numero) }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Verificar C-{{ '%05d'|format(c.numero) }}</h1>
+  <p>{{ c.proveedor.nombre if c.proveedor else 'Sin proveedor' }}{% if c.factura %} · factura <b>{{ c.factura }}</b>{% endif %} · {{ c.fecha|fh }} · {{ c.items|length }} repuesto(s)</p></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sec" href="{{ url_for('compras_verificar') }}">← Otra factura</a><a class="btn sec" href="{{ url_for('compra_detalle', cid=c.id) }}">Ver compra</a></div></div>
+{% if c.verif_fecha %}{% set dif = c.verif_diferencias %}
+<div class="note" style="{{ 'border-left-color:#c0392b;background:#fdecea' if dif else 'border-left-color:#27ae60;background:#e9f7ef' }}">
+  Última verificación: {{ c.verif_fecha|fh }}{% if c.verif_por %} por {{ c.verif_por.nombre }}{% endif %} ·
+  {% if dif %}<b>{{ dif|length }} diferencia(s)</b>{% else %}<b>todo completo ✓</b>{% endif %}{% if c.verif_nota %} · «{{ c.verif_nota }}»{% endif %}
+  {% if dif %}<br><small>Si falta mercancía, haz la <b>devolución al proveedor</b> desde la compra o pide que la envíen; si sobró, regístrala con una compra o un ajuste de inventario. Esta verificación no cambia el stock.</small>{% endif %}
+</div>{% endif %}
+<div class="card">
+  <div class="field"><label>📷 Escanea o escribe el código del repuesto (suma 1 a lo recibido)</label>
+    <input class="input" id="v-scan" autocomplete="off" placeholder="Código de barras, código o nombre y Enter" autofocus></div>
+  <div id="v-msg" class="muted" style="min-height:20px"></div>
+</div>
+<form method="post" class="card" id="f-verif">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+    <button type="button" class="btn sm sec" id="v-todo">✓ Todo llegó completo</button>
+    <button type="button" class="btn sm ghost" id="v-cero">Poner todo en 0</button>
+    <span id="v-res" style="margin-left:auto;font-weight:600"></span>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Repuesto</th><th>Ubicación</th><th class="num">Según factura</th><th class="num" style="width:130px">Llegó</th><th class="num">Diferencia</th></tr></thead>
+    <tbody>{% for it, fact, rec in c.verificacion %}
+      <tr class="v-fila" data-fact="{{ fact }}" data-cod="{{ (it.producto.codigo or '')|lower }}" data-barras="{{ (it.producto.codigo_barras or '')|lower }}" data-interno="{{ (it.producto.codigo_interno or '')|lower }}" data-nombre="{{ it.producto.nombre|lower }}">
+        <td><b>{{ it.producto.nombre }}</b><br><small class="mono">{{ it.producto.codigo_interno or '' }} {{ it.producto.codigo }}{% if it.producto.codigo_barras %} · {{ it.producto.codigo_barras }}{% endif %}</small></td>
+        <td>{{ it.producto.ubicacion or '—' }}</td>
+        <td class="num"><b>{{ fact|cant }}</b>{% if it.devuelto %}<br><small class="muted">({{ it.cantidad|cant }} − {{ it.devuelto|cant }} devuelto)</small>{% endif %}</td>
+        <td class="num"><input class="input num v-rec" name="rec_{{ it.id }}" inputmode="decimal" value="{{ rec|cant if rec is not none else '' }}" placeholder="—" style="text-align:right"></td>
+        <td class="num v-dif"></td></tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="field" style="margin-top:12px"><label>Nota (opcional)</label><input class="input" name="nota" value="{{ c.verif_nota or '' }}" placeholder="ej. faltaron 2 bujías, el proveedor las manda el lunes"></div>
+  <button class="btn lg" style="width:100%">Guardar verificación</button>
+  <p class="hint">Guardar no cambia el inventario: solo deja constancia de lo que llegó. Si hay diferencias se avisa al administrador.</p>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const filas = [...document.querySelectorAll('.v-fila')], num = v => { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? null : x; };
+  const f = n => Number.isInteger(n) ? String(n) : n.toFixed(2).replace('.', ',');
+  function pintar() {
+    let ok = 0, falta = 0, sobra = 0, sin = 0;
+    filas.forEach(tr => {
+      const fact = parseFloat(tr.dataset.fact), r = num(tr.querySelector('.v-rec').value), td = tr.querySelector('.v-dif');
+      tr.style.background = '';
+      if (r === null) { td.innerHTML = '<span class="muted">sin contar</span>'; sin++; return; }
+      const d = r - fact;
+      if (Math.abs(d) < 1e-9) { td.innerHTML = '<span class="pos">✓ completo</span>'; ok++; tr.style.background = '#eefaf2'; }
+      else if (d < 0) { td.innerHTML = `<b class="neg">faltan ${f(-d)}</b>`; falta++; tr.style.background = '#fdecea'; }
+      else { td.innerHTML = `<b style="color:#b7791f">sobran ${f(d)}</b>`; sobra++; tr.style.background = '#fff6dd'; }
+    });
+    document.getElementById('v-res').innerHTML = `✓ ${ok} completos · <span class="neg">${falta} con faltante</span> · ${sobra} con sobrante · ${sin} sin contar`;
+  }
+  filas.forEach(tr => tr.querySelector('.v-rec').addEventListener('input', pintar));
+  document.getElementById('v-todo').onclick = () => { filas.forEach(tr => tr.querySelector('.v-rec').value = f(parseFloat(tr.dataset.fact))); pintar(); };
+  document.getElementById('v-cero').onclick = () => { if (confirm('¿Poner todo en 0 para contar desde cero?')) { filas.forEach(tr => tr.querySelector('.v-rec').value = '0'); pintar(); } };
+  const scan = document.getElementById('v-scan'), msg = document.getElementById('v-msg');
+  scan.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return; e.preventDefault();
+    const t = scan.value.trim().toLowerCase(); scan.value = ''; if (!t) return;
+    let tr = filas.find(x => [x.dataset.barras, x.dataset.cod, x.dataset.interno].includes(t));
+    if (!tr) { const m = filas.filter(x => x.dataset.nombre.includes(t)); if (m.length === 1) tr = m[0]; else if (m.length > 1) { msg.innerHTML = `<span class="neg">«${t}» coincide con ${m.length} repuestos: escribe más del nombre o el código.</span>`; return; } }
+    if (!tr) { msg.innerHTML = `<span class="neg">⚠ «${t}» NO está en esta factura.</span>`; return; }
+    const inp = tr.querySelector('.v-rec'); inp.value = f((num(inp.value) || 0) + 1); pintar();
+    tr.scrollIntoView({ block: 'center' }); tr.animate([{ outline: '3px solid #f5c400' }, { outline: '0 solid transparent' }], { duration: 900 });
+    msg.innerHTML = `+1 <b>${tr.querySelector('b').textContent}</b> → llevan ${inp.value} de ${f(parseFloat(tr.dataset.fact))}`;
+  });
+  pintar();
+})();
+</script>
+{% endblock %}

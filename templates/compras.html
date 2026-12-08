@@ -2,7 +2,7 @@
 {% block title %}Compras{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Compras</h1><p>{% if request.args.f == 'porpagar' %}Compras con saldo pendiente con el proveedor{% else %}{{ compras|length }} compra(s) · {{ total|pesos }}{% endif %} · por pagar {{ por_pagar|pesos }}</p></div>
-  <a class="btn" href="{{ url_for('compra_nueva') }}">⇣ Nueva compra</a></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sec" href="{{ url_for('compras_verificar') }}">🔍 Verificar mercancía</a><a class="btn" href="{{ url_for('compra_nueva') }}">⇣ Nueva compra</a></div></div>
 <div class="tabs"><a href="{{ url_for('compras') }}" class="{{ 'on' if request.args.f != 'porpagar' }}">Por fecha</a><a href="{{ url_for('compras', f='porpagar') }}" class="{{ 'on' if request.args.f == 'porpagar' }}">Por pagar ({{ por_pagar|pesos }})</a></div>
 {% if request.args.f != 'porpagar' %}
 <form class="filters card"><div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div><div class="field"><label>Hasta</label><input class="input" type="date" name="hasta" value="{{ hasta }}"></div><button class="btn dark">Filtrar</button></form>

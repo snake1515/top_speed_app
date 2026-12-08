@@ -2900,6 +2900,59 @@ def compra_nueva():
                            desde_surtir=bool(request.args.get("surtir")))
 
 
+@app.route("/compras/verificar")
+@requiere("cajero")
+def compras_verificar():
+    """Buscar una factura de compra para verificar la mercancía que llegó."""
+    q = (request.args.get("q") or "").strip()
+    res = []
+    if q:
+        filtro = [Compra.factura.ilike(f"%{q}%")]
+        digitos = re.sub(r"\D", "", q)
+        if digitos:
+            filtro.append(Compra.numero == int(digitos))
+        res = (Compra.query.outerjoin(Proveedor).filter(Compra.anulada.is_(False))
+               .filter(db.or_(*filtro, Proveedor.nombre.ilike(f"%{q}%")))
+               .order_by(Compra.fecha.desc()).limit(30).all())
+        if len(res) == 1:
+            return redirect(url_for("compra_verificar", cid=res[0].id))
+    recientes = [] if q else Compra.query.filter(Compra.anulada.is_(False)).order_by(Compra.fecha.desc()).limit(15).all()
+    return render_template("compras_verificar.html", q=q, res=res, recientes=recientes)
+
+
+@app.route("/compras/<int:cid>/verificar", methods=["GET", "POST"])
+@requiere("cajero")
+def compra_verificar(cid):
+    c = get_or_404(Compra, cid)
+    if request.method == "POST":
+        datos = {}
+        for it in c.items:
+            v = (request.form.get(f"rec_{it.id}") or "").strip()
+            if v != "":
+                datos[str(it.id)] = max(n(v), 0)
+        c.verif_datos = json.dumps(datos)
+        c.verif_fecha = ahora()
+        c.verif_por_id = current_user.id
+        c.verif_nota = (request.form.get("nota") or "").strip()[:300] or None
+        dif = c.verif_diferencias
+        sin = sum(1 for _, _, r in c.verificacion if r is None)
+        db.session.commit()
+        if dif or sin:
+            try:
+                avisar_cambio("Compras", f"Verificación de la compra C-{c.numero:05d}"
+                              + (f" (factura {c.factura})" if c.factura else "") + f": {len(dif)} diferencia(s)",
+                              "\n".join(f"{it.producto.nombre[:50]}: facturado {cant(f)}, llegó {cant(r)}" for it, f, r in dif[:15])
+                              + (f"\n{sin} repuesto(s) sin contar" if sin else "") + (f"\nNota: {c.verif_nota}" if c.verif_nota else ""),
+                              url_for("compra_verificar", cid=c.id))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+        flash("Verificación guardada: " + ("todo llegó completo ✓" if not dif and not sin
+              else f"{len(dif)} diferencia(s)" + (f" y {sin} sin contar" if sin else "")) + ".", "ok" if not dif else "err")
+        return redirect(url_for("compra_verificar", cid=c.id))
+    return render_template("compra_verificar.html", c=c)
+
+
 @app.route("/compras/<int:cid>")
 @requiere("bodega")
 def compra_detalle(cid):
@@ -3931,7 +3984,25 @@ def indicadores_inventario():
     hoy = ahora().date()
     desde = _fecha(request.args.get("desde"), hoy - timedelta(days=89))
     hasta = _fecha(request.args.get("hasta"), hoy)
-    return render_template("indicadores.html", r=rpt.indicadores(desde, hasta), desde=desde, hasta=hasta)
+    return render_template("indicadores.html", r=rpt.indicadores(desde, hasta), desde=desde, hasta=hasta,
+                           abc_texto=exportar.ABC_TEXTO, abc_nota=exportar.ABC_NOTA)
+
+
+@app.route("/reportes/inventario.<fmt>")
+@requiere("bodega")
+def indicadores_inventario_exportar(fmt):
+    hoy = ahora().date()
+    desde = _fecha(request.args.get("desde"), hoy - timedelta(days=89))
+    hasta = _fecha(request.args.get("hasta"), hoy)
+    r = rpt.indicadores(desde, hasta)
+    nombre = f"Indicadores_inventario_{desde:%Y%m%d}_{hasta:%Y%m%d}"
+    if fmt == "xlsx":
+        return send_file(exportar.indicadores_excel(r, desde, hasta, config()), as_attachment=True, download_name=nombre + ".xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if fmt == "pdf":
+        buf = exportar.indicadores_pdf(r, desde, hasta, config(), os.path.join(app.root_path, "static", "logo.webp"), current_user.nombre)
+        return send_file(buf, mimetype="application/pdf", download_name=nombre + ".pdf", as_attachment=request.args.get("descargar") == "1")
+    abort(404)
 
 
 @app.route("/reportes")

@@ -3,6 +3,7 @@ cartera, tienda online, nómina, gastos.
 
 Todas las tablas usan el prefijo ts_ para poder compartir una base de Supabase con otras apps.
 """
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -732,7 +733,7 @@ class Compra(db.Model):
     nota = db.Column(db.String(300))
     anulada = db.Column(db.Boolean, nullable=False, default=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
-    usuario = db.relationship("Usuario")
+    usuario = db.relationship("Usuario", foreign_keys=[usuario_id])
     items = db.relationship("CompraItem", backref="compra", cascade="all, delete-orphan")
     pagos = db.relationship("PagoCompra", backref="compra", cascade="all, delete-orphan",
                             order_by="PagoCompra.fecha")
@@ -740,6 +741,30 @@ class Compra(db.Model):
     socio_id = db.Column(db.Integer, db.ForeignKey("ts_socios.id"), index=True)
     socio = db.relationship("Socio")
     socio_medio = db.Column(db.String(60))   # cómo le pagó el socio al proveedor (ej. Transferencia)
+    # verificación física de la mercancía que llegó contra la factura
+    verif_fecha = db.Column(db.DateTime)
+    verif_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    verif_por = db.relationship("Usuario", foreign_keys=[verif_por_id])
+    verif_datos = db.Column(db.Text)          # JSON {item_id: cantidad recibida}
+    verif_nota = db.Column(db.String(300))
+
+    @property
+    def verificacion(self):
+        """[(item, facturado, recibido|None)] y resumen de la última verificación."""
+        try:
+            d = json.loads(self.verif_datos or "{}")
+        except ValueError:
+            d = {}
+        filas = []
+        for it in self.items:
+            fact = (it.cantidad or 0) - (it.devuelto or 0)
+            rec = d.get(str(it.id))
+            filas.append((it, fact, None if rec is None else float(rec)))
+        return filas
+
+    @property
+    def verif_diferencias(self):
+        return [(it, f, r) for it, f, r in self.verificacion if r is not None and abs(r - f) > 1e-9]
 
     @property
     def acreedor(self):

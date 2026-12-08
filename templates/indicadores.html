@@ -14,6 +14,9 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Indicadores de inventario</h1><p>Rotación, lo más vendido, lo más rentable y qué repuestos sostienen el negocio.</p></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a class="btn sec" target="_blank" href="{{ url_for('indicadores_inventario_exportar', fmt='pdf', desde=desde, hasta=hasta) }}">📄 PDF</a>
+    <a class="btn sec" href="{{ url_for('indicadores_inventario_exportar', fmt='xlsx', desde=desde, hasta=hasta) }}">⇩ Excel</a></div>
 </div>
 <form class="filters card">
   <div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div>
@@ -38,11 +41,12 @@
 
 <div class="card">
   <h2 style="margin-bottom:4px">Clasificación ABC</h2>
-  <p class="muted" style="margin-top:0">Según la ganancia que deja cada repuesto en el periodo.</p>
+  <p class="muted" style="margin-top:0">{{ abc_nota }}</p>
   <div class="grid g3" style="gap:10px">
-    {% for k, txt in [('A', 'Los que dejan el 80 % de la ganancia: nunca deben faltar.'), ('B', 'El siguiente 15 %: mantén stock moderado.'), ('C', 'El resto: compra poco o bajo pedido (bodega virtual).')] %}
-    <div style="border:1px solid #e5e5e0;border-radius:10px;padding:12px">
+    {% for k, titulo, txt in abc_texto %}
+    <div style="border:1px solid #e5e5e0;border-radius:10px;padding:12px;background:{{ {'A': '#eefaf2', 'B': '#fff8e1', 'C': '#fbefef'}[k] }}">
       <div style="display:flex;justify-content:space-between"><b style="font-size:1.6rem">{{ k }}</b><b>{{ r.abc[k].n }} repuesto(s)</b></div>
+      <div><b>{{ titulo }}</b></div>
       <div>Ganancia {{ r.abc[k].utilidad|pesos }}{% if r.total_util %} · {{ (r.abc[k].utilidad / r.total_util * 100)|round|int }} %{% endif %}</div>
       <small class="muted">{{ txt }}</small>
     </div>
