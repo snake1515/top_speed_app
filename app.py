@@ -824,6 +824,39 @@ def pos_abrir_caja_offline():
     return jsonify(ok=True, numero=t.numero)
 
 
+@app.route("/api/productos/nuevo", methods=["POST"])
+@requiere("bodega")
+def api_producto_nuevo():
+    """Crear un repuesto rápido desde la compra (o el ajuste) cuando no existe: queda con stock 0 y lo suma la compra."""
+    d = request.get_json(silent=True) or {}
+    nombre = (d.get("nombre") or "").strip()[:160]
+    codigo = (d.get("codigo") or "").strip()[:60]
+    barras = (d.get("barras") or "").strip()[:60] or None
+    errs = []
+    if len(nombre) < 3:
+        errs.append("Escribe el nombre del repuesto.")
+    if codigo and Producto.query.filter(Producto.codigo.ilike(codigo)).first():
+        errs.append(f"Ya existe un repuesto con el código {codigo}: búscalo en la lista.")
+    if barras and Producto.query.filter(Producto.codigo_barras == barras).first():
+        errs.append("Ya existe un repuesto con ese código de barras: búscalo en la lista.")
+    if errs:
+        return jsonify(ok=False, errores=errs), 400
+    cat = db.session.get(Categoria, int(d["categoria_id"])) if str(d.get("categoria_id") or "").isdigit() else None
+    p = Producto(nombre=nombre.upper(), codigo=codigo or None, codigo_barras=barras, marca=(d.get("marca") or "").strip()[:60] or None,
+                 categoria=cat, precio_detal=max(round(n(d.get("precio"))), 0), stock=0, activo=True,
+                 compatibilidad=(d.get("moto") or "").strip()[:200] or None)
+    with db.session.no_autoflush:
+        asignar_codigo_interno(p)
+        if not p.codigo:
+            p.codigo = p.codigo_interno
+            if Producto.query.filter(Producto.codigo.ilike(p.codigo)).first():
+                p.codigo = f"MS-{p.codigo_interno}"
+    p.actualizar_busqueda()
+    db.session.add(p)
+    db.session.commit()
+    return jsonify(ok=True, producto=producto_json(p, {}, current_user.ve_costos))
+
+
 @app.route("/api/productos")
 @login_required
 def api_productos():

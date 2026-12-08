@@ -1,6 +1,24 @@
 {# Selector de repuestos con búsqueda para compras y ajustes. modo: 'compra' | 'ajuste' #}
 <div class="pos-search" style="margin-bottom:8px"><input class="input" id="pk-q" placeholder="Busca el repuesto por código, nombre o escanea el código de barras" autocomplete="off"></div>
 <div id="pk-res" class="res-list" style="margin-bottom:10px"></div>
+{% if current_user.puede('bodega') %}<div style="margin:-2px 0 10px"><button type="button" class="btn ghost sm" id="pk-nuevo">＋ Crear repuesto nuevo</button> <small class="muted">si no aparece en la búsqueda</small></div>
+<div class="modal-bg" id="m-pk-nuevo"><div class="modal" style="max-width:520px">
+  <div class="card-head"><h2>Nuevo repuesto</h2><button type="button" class="btn ghost sm" id="pkn-x">✕</button></div>
+  <p class="muted" style="margin-top:0">Se crea con stock 0 y entra a esta lista; el costo y la cantidad los pones en la línea.</p>
+  <div class="field"><label>Nombre *</label><input class="input" id="pkn-nombre" placeholder="ej. DIRECCIONAL AMARILLO AP7600"></div>
+  <div class="form-row" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>Código del proveedor</label><input class="input mono" id="pkn-codigo" placeholder="ej. AP7600"></div>
+    <div class="field"><label>Código de barras</label><input class="input mono" id="pkn-barras" placeholder="opcional"></div>
+  </div>
+  <div class="form-row" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>Marca</label><input class="input" id="pkn-marca" placeholder="opcional"></div>
+    <div class="field"><label>Precio de venta (detal)</label><input class="input" id="pkn-precio" inputmode="numeric" placeholder="opcional, se puede poner después"></div>
+  </div>
+  <div class="field"><label>Moto(s) donde sirve</label><input class="input" id="pkn-moto" placeholder="opcional, ej. DTK 126, CB125F"></div>
+  <div id="pkn-err"></div>
+  <button type="button" class="btn lg" id="pkn-guardar" style="width:100%">Crear y agregar a la lista</button>
+  <p class="hint">Después puedes completar foto, categoría y demás en Repuestos.</p>
+</div></div>{% endif %}
 <div class="table-wrap"><table class="lines">
   <thead><tr><th>Repuesto</th><th class="num">Stock</th><th style="width:110px">Cantidad</th><th style="width:150px" id="pk-th-costo">Costo unitario</th><th class="num">Subtotal</th>{% if pk_credito %}<th title="Marca las líneas que quedan debiendo al proveedor">Crédito</th>{% endif %}<th></th></tr></thead>
   <tbody id="pk-lineas"><tr class="pk-vacio"><td colspan="{{ 7 if pk_credito else 6 }}" class="empty">Agrega repuestos con el buscador.</td></tr></tbody>
@@ -34,6 +52,7 @@
   body.addEventListener('input', total);
   body.addEventListener('change', total);
   function pintar() {
+    if (!lista.length) { res.innerHTML = `<div class="empty" style="padding:10px">No encontré «${esc(q.value.trim())}».${mN ? ' <button type="button" class="btn sm" data-pk-crear>＋ Crearlo como repuesto nuevo</button>' : ''}</div>`; return; }
     res.innerHTML = lista.map((p, i) => `<div class="res" data-i="${i}"><img class="thumb" src="${p.img || '{{ url_for('static', filename='sin-foto.svg') }}'}" alt="">
       <div style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="meta mono">${esc(p.codigo)} ${p.marca ? '· ' + esc(p.marca) : ''}</div></div>
       <div class="st">stock ${NUM(p.stock)}<br>prom. ${COP(p.costo)}</div></div>`).join('');
@@ -44,7 +63,41 @@
     lista = await (await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(v))).json();
     const ex = lista.find(p => p.codigo.toLowerCase() === v.toLowerCase() || p.barras === v) || lista[0];
     if (ex) { pkAgregar(ex); q.value = ''; res.innerHTML = ''; } else pintar(); });
-  res.addEventListener('click', e => { const el = e.target.closest('.res'); if (!el) return; pkAgregar(lista[el.dataset.i]); q.value = ''; res.innerHTML = ''; q.focus(); });
+  res.addEventListener('click', e => {
+    if (e.target.closest('[data-pk-crear]')) { abrirNuevo(); return; }
+    const el = e.target.closest('.res'); if (!el) return; pkAgregar(lista[el.dataset.i]); q.value = ''; res.innerHTML = ''; q.focus(); });
+  // crear un repuesto que no existe, sin salir de la compra
+  const mN = document.getElementById('m-pk-nuevo');
+  function abrirNuevo() {
+    if (!mN) return;
+    const v = q.value.trim(), soloNum = /^\d{6,}$/.test(v);
+    ['pkn-nombre', 'pkn-codigo', 'pkn-barras', 'pkn-marca', 'pkn-precio', 'pkn-moto'].forEach(id => document.getElementById(id).value = '');
+    if (soloNum) document.getElementById('pkn-barras').value = v; else document.getElementById('pkn-nombre').value = v.toUpperCase();
+    document.getElementById('pkn-err').innerHTML = '';
+    mN.classList.add('on'); setTimeout(() => document.getElementById(soloNum ? 'pkn-nombre' : 'pkn-codigo').focus(), 50);
+  }
+  if (mN) {
+    document.getElementById('pk-nuevo').onclick = abrirNuevo;
+    document.getElementById('pkn-x').onclick = () => mN.classList.remove('on');
+    mN.addEventListener('click', e => { if (e.target === mN) mN.classList.remove('on'); });
+    let creando = false;
+    document.getElementById('pkn-guardar').onclick = async () => {
+      if (creando) return; creando = true;
+      const g = id => document.getElementById(id).value;
+      let j;
+      try {
+        const r = await fetch('{{ url_for('api_producto_nuevo') }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
+          body: JSON.stringify({ nombre: g('pkn-nombre'), codigo: g('pkn-codigo'), barras: g('pkn-barras'), marca: g('pkn-marca'), precio: num(g('pkn-precio')), moto: g('pkn-moto') }) });
+        j = await r.json();
+      } catch (e) { j = { ok: false, errores: ['No hubo conexión. Intenta otra vez.'] }; }
+      creando = false;
+      if (!j.ok) { document.getElementById('pkn-err').innerHTML = j.errores.map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+      mN.classList.remove('on'); q.value = ''; res.innerHTML = '';
+      pkAgregar(j.producto, 1, null);
+      const fila = body.querySelector(`[data-pid="${j.producto.id}"] .pk-costo`); if (fila) { fila.value = ''; fila.focus(); }
+      if (window.aviso) aviso(`✓ Repuesto creado: <b>${esc(j.producto.nombre)}</b> (${esc(j.producto.codigo)}). Pon la cantidad y el costo.`);
+    };
+  }
   // las precargas esperan a que la página termine de cargar (esc, COP y NUM se definen al final de base.html)
   const precargar = () => {
     {% if pre %}pkAgregar({{ pre|tojson }});{% endif %}
