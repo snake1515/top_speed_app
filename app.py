@@ -434,13 +434,13 @@ with app.app_context():
         # en vez de caerse: Supabase en modo sesión permite máximo 15 clientes
         import time as _t
         from sqlalchemy.exc import OperationalError as _OpErr
-        for _i in range(12):
+        for _i in range(40):   # hasta ~3 minutos
             try:
                 db.session.execute(db.text("SELECT pg_advisory_lock(7310515)"))
                 break
             except _OpErr as _e:
                 db.session.rollback()
-                if _i == 11:
+                if _i == 39:
                     raise
                 print(f"arranque: la base no acepta más conexiones ({str(_e.orig).strip()[:90]}), reintento en 5 s", flush=True)
                 _t.sleep(5)
