@@ -1815,7 +1815,13 @@ def caja():
     compras_pend = [c for c in Compra.query.filter(Compra.anulada.is_(False)).order_by(Compra.fecha).all() if c.saldo > 0.5]
     traslado = services.sugerido_traslado(t, config().caja_base_meta) if t else []
     from models import MOTIVOS_AJUSTE_CAJA
+    import json as _json
+    try:
+        conteo = _json.loads(t.conteo_guardado) if t is not None and t.conteo_guardado else None
+    except ValueError:
+        conteo = None
     return render_template("caja.html", t=t, r=r, ultimo=ultimo, medios=medios, denominaciones=DENOMINACIONES, traslado=traslado, motivos_ajuste=MOTIVOS_AJUSTE_CAJA,
+                           conteo=conteo,
                            proveedores=proveedores, compras_pend=compras_pend, cats_menor=CATEGORIAS_CAJA_MENOR)
 
 
@@ -2303,6 +2309,29 @@ def caja_egresos():
                            clase=clase, desde=desde, hasta=hasta)
 
 
+@app.route("/caja/conteo", methods=["POST"])
+@requiere("cajero")
+def caja_guardar_conteo():
+    """Guarda el conteo de billetes y monedas del cierre sin cerrar la caja, para seguir después."""
+    import json as _json
+    t = turno_abierto()
+    if t is None:
+        return jsonify(ok=False, error="No hay caja abierta."), 400
+    d = request.get_json(silent=True) or {}
+    cant = {str(int(k)): max(int(n(v)), 0) for k, v in (d.get("cantidades") or {}).items()
+            if str(k).isdigit() and int(k) in DENOMINACIONES and n(v)}
+    if not cant and not (d.get("nota") or "").strip():
+        t.conteo_guardado = None
+        db.session.commit()
+        return jsonify(ok=True, borrado=True)
+    hora = ahora()
+    t.conteo_guardado = _json.dumps({"cantidades": cant, "nota": (d.get("nota") or "")[:500],
+                                     "por": current_user.nombre, "hora": hora.strftime("%d/%m/%Y %I:%M %p").lower()})
+    db.session.commit()
+    total = sum(int(k) * v for k, v in cant.items())
+    return jsonify(ok=True, total=total, hora=hora.strftime("%I:%M %p").lower(), por=current_user.nombre)
+
+
 @app.route("/caja/cerrar", methods=["POST"])
 @requiere("cajero")
 def caja_cerrar():
@@ -2320,6 +2349,7 @@ def caja_cerrar():
     contado = total if denoms else n(request.form.get("contado"))
     try:
         cerrar_turno(t, current_user, contado, denoms, request.form.get("nota"))
+        t.conteo_guardado = None
         db.session.commit()
         from models import MovCajaMayor
         auto = MovCajaMayor.query.filter(MovCajaMayor.turno_id == t.id, MovCajaMayor.anulado.is_(False),

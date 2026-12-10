@@ -160,13 +160,18 @@
       <p class="muted" style="margin-top:0">Cuenta los billetes y monedas que hay en el cajón.{% if cfg.caja_mayor_auto is not false %} Al cerrar, en el cajón queda la base de <b>{{ cfg.caja_base_meta|pesos }}</b> y el resto pasa solo a la caja mayor.{% endif %}</p>
       <table class="lines">
         {% for d in denominaciones %}
-        <tr><td style="width:45%">{{ d|pesos }}</td><td><input class="input den" name="d_{{ d }}" data-v="{{ d }}" inputmode="numeric" placeholder="0" style="text-align:right"></td><td class="num" style="width:110px" id="s_{{ d }}"></td></tr>
+        <tr><td style="width:45%">{{ d|pesos }}</td><td><input class="input den" name="d_{{ d }}" data-v="{{ d }}" inputmode="numeric" placeholder="0" style="text-align:right" value="{{ conteo.cantidades.get(d|string, '') if conteo else '' }}"></td><td class="num" style="width:110px" id="s_{{ d }}"></td></tr>
         {% endfor %}
       </table>
       <div class="sum-row big"><span>Contado</span><span id="contado">$ 0</span></div>
       <div class="sum-row"><span>Debe haber</span><b>{{ r.efectivo_esperado|pesos }}</b></div>
       <div class="sum-row"><span>Diferencia</span><b id="dif">$ 0</b></div>
-      <div class="field" style="margin-top:8px"><textarea class="input" name="nota" rows="2" placeholder="Observaciones (obligatorio si hay sobrante o faltante)"></textarea></div>
+      <div class="field" style="margin-top:8px"><textarea class="input" name="nota" rows="2" placeholder="Observaciones (obligatorio si hay sobrante o faltante)">{{ conteo.nota if conteo else '' }}</textarea></div>
+      <div class="row" style="gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
+        <button type="button" class="btn sec" id="btn-guardar-conteo">💾 Guardar conteo (sin cerrar)</button>
+        <button type="button" class="btn ghost sm" id="btn-borrar-conteo" {{ '' if conteo else 'hidden' }}>Borrar conteo</button>
+        <small class="muted" id="conteo-estado">{% if conteo %}✔ Conteo guardado por {{ conteo.por }} · {{ conteo.hora }}{% else %}Puedes guardar lo contado y seguir después, aunque cambies de pantalla o de equipo.{% endif %}</small>
+      </div>
       <button class="btn lg" style="width:100%">Cerrar caja</button>
     </form>
   </div>
@@ -184,7 +189,31 @@
     const d = tot - esperado, el = document.getElementById('dif');
     el.textContent = (d > 0 ? '+' : '') + COP(d); el.className = d < 0 ? 'neg' : (d > 0 ? 'pos' : '');
   }
-  document.querySelectorAll('.den').forEach(i => i.addEventListener('input', contar));
+  document.querySelectorAll('.den').forEach(i => i.addEventListener('input', () => { contar(); sinGuardar(); }));
+  contar();
+  // ---- guardar el conteo sin cerrar la caja
+  const est = document.getElementById('conteo-estado'), bBorrar = document.getElementById('btn-borrar-conteo');
+  let cambios = false;
+  function sinGuardar() { cambios = true; est.textContent = '● Hay cantidades sin guardar'; est.style.color = '#b7791f'; }
+  document.querySelector('#f-cierre [name=nota]').addEventListener('input', sinGuardar);
+  async function guardarConteo(borrar) {
+    const cant = {}; if (!borrar) document.querySelectorAll('.den').forEach(i => { const v = Math.round(num(i.value)); if (v > 0) cant[i.dataset.v] = v; });
+    const nota = borrar ? '' : document.querySelector('#f-cierre [name=nota]').value;
+    est.style.color = ''; est.textContent = 'Guardando…';
+    try {
+      const r = await fetch('{{ url_for("caja_guardar_conteo") }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+        body: JSON.stringify({cantidades: cant, nota})});
+      const j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo guardar');
+      cambios = false;
+      if (j.borrado) { est.textContent = 'Conteo borrado.'; bBorrar.hidden = true; }
+      else { est.style.color = '#178a4c'; est.textContent = '✔ Conteo guardado (' + COP(j.total) + ') · ' + j.hora; bBorrar.hidden = false; }
+    } catch (e) { est.style.color = '#c0392b'; est.textContent = '⚠ ' + e.message; }
+  }
+  document.getElementById('btn-guardar-conteo').onclick = () => guardarConteo(false);
+  bBorrar.onclick = () => { if (!confirm('¿Borrar las cantidades contadas?')) return;
+    document.querySelectorAll('.den').forEach(i => i.value = ''); document.querySelector('#f-cierre [name=nota]').value = ''; contar(); guardarConteo(true); };
+  window.addEventListener('beforeunload', e => { if (cambios && !document.getElementById('f-cierre').dataset.enviando) { e.preventDefault(); e.returnValue = ''; } });
+  document.getElementById('f-cierre').addEventListener('submit', () => { document.getElementById('f-cierre').dataset.enviando = '1'; });
   (function () {
     const f = document.getElementById('f-mov'), clase = document.getElementById('clase'), prov = document.getElementById('prov'), compra = document.getElementById('compra');
     function ver() {
