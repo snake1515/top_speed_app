@@ -3733,6 +3733,29 @@ def proveedores():
     return render_template("proveedores.html", proveedores=lista, saldos=saldos)
 
 
+@app.route("/api/proveedores", methods=["POST"])
+@requiere("bodega")
+def api_proveedor_nuevo():
+    """Crea un proveedor desde la pantalla de compra, sin salir de ella."""
+    d = request.get_json(silent=True) or {}
+    nombre = re.sub(r"\s+", " ", (d.get("nombre") or "").strip()).upper()[:140]
+    if len(nombre) < 2:
+        return jsonify(ok=False, error="Escribe el nombre del proveedor."), 400
+    nit = (d.get("nit") or "").strip()[:30] or None
+    lim = lambda s: re.sub(r"[^0-9a-z]", "", normalizar(s or ""))
+    for p in Proveedor.query.all():
+        if (nit and p.nit and lim(p.nit) == lim(nit)) or lim(p.nombre) == lim(nombre):
+            if not p.activo:
+                p.activo = True
+                db.session.commit()
+            return jsonify(ok=True, existia=True, proveedor={"id": p.id, "nombre": p.nombre})
+    p = Proveedor(nombre=nombre, nit=nit, telefono=(d.get("telefono") or "").strip()[:40] or None,
+                  ciudad=(d.get("ciudad") or "").strip()[:80] or None, contacto=(d.get("contacto") or "").strip()[:120] or None)
+    db.session.add(p)
+    db.session.commit()
+    return jsonify(ok=True, existia=False, proveedor={"id": p.id, "nombre": p.nombre})
+
+
 @app.route("/proveedores/nuevo", methods=["GET", "POST"])
 @app.route("/proveedores/<int:pid>/editar", methods=["GET", "POST"])
 @requiere("bodega")

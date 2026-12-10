@@ -12,7 +12,7 @@
     <div>
       <div class="card">
         <div class="field"><label>Proveedor</label><select class="input" name="proveedor_id"><option value="">— Sin proveedor —</option>{% for p in proveedores %}<option value="{{ p.id }}" {{ 'selected' if (c and c.proveedor_id == p.id) or (prov_sel and prov_sel == p.id) }}>{{ p.nombre }}</option>{% endfor %}</select>
-          <div class="hint"><a href="{{ url_for('proveedor_form', volver=url_for('compra_nueva')) }}">＋ Crear proveedor</a></div></div>
+          <div class="hint"><button type="button" class="btn ghost sm" id="btn-prov-nuevo">＋ Crear proveedor nuevo</button> <small class="muted">sin salir de la compra</small></div></div>
         <div class="form-row" style="grid-template-columns:1fr 1fr">
           <div class="field"><label>Nº factura</label><input class="input" name="factura" value="{{ c.factura or '' if c else '' }}"></div>
           <div class="field"><label>Fecha</label><input class="input" type="date" name="fecha" value="{{ c.fecha.date() if c else hoy }}"></div>
@@ -106,5 +106,47 @@
   function modo() { if (!document.querySelector('[name=modo]')) return; const c = document.querySelector('[name=modo]:checked').value === 'credito';
     document.getElementById('m-contado').style.display = c ? 'none' : ''; document.getElementById('m-credito').style.display = c ? '' : 'none'; }
   document.getElementById('f-compra').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); });
+</script>
+<div class="modal-bg" id="m-prov-nuevo"><div class="modal" style="max-width:480px">
+  <h2 style="margin-top:0">Proveedor nuevo</h2>
+  <div class="field"><label>Nombre o razón social *</label><input class="input" id="pv-nombre" placeholder="Ej. COMERCIALIZADORA KOREA SAS"></div>
+  <div class="form-row" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>NIT</label><input class="input" id="pv-nit" placeholder="900.032.511-4"></div>
+    <div class="field"><label>Teléfono</label><input class="input" id="pv-tel" inputmode="tel"></div>
+  </div>
+  <div class="form-row" style="grid-template-columns:1fr 1fr">
+    <div class="field"><label>Ciudad</label><input class="input" id="pv-ciudad" value="Cúcuta"></div>
+    <div class="field"><label>Contacto / vendedor</label><input class="input" id="pv-contacto"></div>
+  </div>
+  <p class="hint" id="pv-msg" style="min-height:1.2em"></p>
+  <div class="row" style="gap:8px;justify-content:flex-end">
+    <button type="button" class="btn sec" id="pv-cancelar">Cancelar</button>
+    <button type="button" class="btn ok" id="pv-guardar">Crear y usar en esta compra</button>
+  </div>
+</div></div>
+<script>
+(function(){
+  const M = document.getElementById('m-prov-nuevo'), sel = document.querySelector('select[name=proveedor_id]');
+  const $ = id => document.getElementById(id), msg = $('pv-msg');
+  $('btn-prov-nuevo').onclick = () => { msg.textContent = ''; M.classList.add('on'); setTimeout(() => $('pv-nombre').focus(), 50); };
+  $('pv-cancelar').onclick = () => M.classList.remove('on');
+  M.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('pv-guardar').click(); } });
+  $('pv-guardar').onclick = async () => {
+    const b = $('pv-guardar'); b.disabled = true; msg.style.color = ''; msg.textContent = 'Guardando…';
+    try {
+      const r = await fetch('/api/proveedores', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+        body: JSON.stringify({nombre: $('pv-nombre').value, nit: $('pv-nit').value, telefono: $('pv-tel').value,
+                              ciudad: $('pv-ciudad').value, contacto: $('pv-contacto').value})});
+      const j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo crear');
+      let op = [...sel.options].find(o => o.value == j.proveedor.id);
+      if (!op) { op = new Option(j.proveedor.nombre, j.proveedor.id); sel.add(op); }
+      sel.value = j.proveedor.id; sel.dispatchEvent(new Event('change', {bubbles: true}));
+      M.classList.remove('on');
+      const h = sel.closest('.field').querySelector('.hint small'); if (h) h.textContent = j.existia ? '✔ ya existía, quedó seleccionado' : '✔ creado y seleccionado';
+      ['pv-nombre', 'pv-nit', 'pv-tel', 'pv-contacto'].forEach(i => $(i).value = '');
+    } catch (e) { msg.style.color = '#c0392b'; msg.textContent = '⚠ ' + e.message; }
+    finally { b.disabled = false; }
+  };
+})();
 </script>
 {% endblock %}
