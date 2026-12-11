@@ -56,7 +56,7 @@
       <input type="hidden" name="texto_{{ fl.i }}" value="{{ l.nombre }}"><input type="hidden" name="codigo_{{ fl.i }}" value="{{ l.codigo }}">
       <input type="hidden" name="costo_{{ fl.i }}" value="{{ fl.costo }}">
       <div class="ln-top">
-        <div><span class="muted">{{ fl.i + 1 }}.</span> <b>{{ l.nombre }}</b></div>
+        <div><span class="muted">{{ fl.i + 1 }}.</span> <b class="nom">{{ l.nombre }}</b> <button type="button" class="b-copiar" title="Copiar nombre">📋</button></div>
         <div class="num nowrap">{{ l.cantidad|cant }} × {{ fl.costo|pesos }}</div>
       </div>
       <div class="ln-prod">
@@ -120,6 +120,8 @@
 .ln .ico::before{content:"⚠"}
 .ln.ok .ico::before{content:"✔";color:#178a4c}
 .nowrap{white-space:nowrap}
+.b-copiar{border:1px solid #ddd;background:#fff;border-radius:6px;padding:1px 6px;font-size:.85rem;cursor:pointer;vertical-align:middle}
+.b-copiar.ok{background:#e6f4ea;border-color:#178a4c}
 .buscar .res{max-height:200px;overflow:auto;border:1px solid #eee;border-radius:8px;margin-top:4px}
 .buscar .res button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:8px;cursor:pointer;font-size:.88rem}
 .buscar .res button:hover{background:#fff8dc}
@@ -147,6 +149,10 @@
       try { await fetch('{{ url_for("cotprov_elegir", qid=q.id) if q else "" }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
         body: JSON.stringify({i: +d.dataset.i, producto_id: sel.value ? +sel.value : null})}); } catch (e) { alert('No se pudo guardar: revisa la conexión.'); } };
     sel.addEventListener('change', guardar);
+    d.querySelector('.b-copiar').onclick = async ev => { const b = ev.currentTarget;
+      try { await navigator.clipboard.writeText(texto); }
+      catch (e) { const t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+      b.textContent = '✔ Copiado'; b.classList.add('ok'); setTimeout(() => { b.textContent = '📋'; b.classList.remove('ok'); }, 1500); };
     d.querySelector('.b-buscar').onclick = () => { box.hidden = !box.hidden; if (!box.hidden) { q.value = texto.split(' ').slice(0, 2).join(' '); q.dispatchEvent(new Event('input')); q.focus(); } };
     let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
       const l = await (await fetch('{{ url_for("api_productos") }}?q=' + encodeURIComponent(q.value))).json();
@@ -163,7 +169,7 @@
       const j = await r.json(); if (!r.ok || !j.ok) { alert(j.error || (j.errores || []).join(' ') || 'No se pudo crear'); return; }
       const o = new Option((j.producto.interno || '') + ' · ' + j.producto.nombre + ' (nuevo)', j.producto.id); sel.add(o); sel.value = j.producto.id; guardar(); };
   });
-  if (!document.getElementById('b-aprobar')) { estado(); document.querySelectorAll('.ln select,.ln button').forEach(e => e.disabled = true); return; }
+  if (!document.getElementById('b-aprobar')) { estado(); document.querySelectorAll('.ln select,.ln .btn').forEach(e => e.disabled = true); return; }
   const forma = () => document.querySelector('[name=forma]:checked').value;
   const medio = document.querySelector('[name=medio_id]');
   function pago(){
