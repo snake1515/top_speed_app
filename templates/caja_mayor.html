@@ -80,7 +80,8 @@
       <div class="field" id="cm-cat"><label>Tipo de salida</label><select class="input" name="categoria">{% for c in categorias %}<option>{{ c }}</option>{% endfor %}</select></div>
       <div class="field" id="cm-benef"><label>Quién recibe (opcional)</label><input class="input" name="beneficiario" placeholder="Ej. Carlos Parada, Bancolombia…"></div>
       <div class="field"><label>Concepto</label><input class="input" name="concepto" placeholder="Ej. consignación Bancolombia, pago factura Tiger, retiro Carlos…"></div>
-      <p class="hint" id="cm-hint">Sale de la caja mayor (consignación, retiro de un socio, préstamo…). Para pagar a un proveedor o un gasto usa «Pagar desde la caja mayor».</p>
+      <label class="check" id="cm-singmf"><input type="checkbox" name="sin_gmf" value="1"> Sin 4x1000 (no es una transferencia real del banco)</label>
+      <p class="hint" id="cm-hint">Sale de la caja mayor (consignación, retiro de un socio, préstamo…). Para pagar a un proveedor o un gasto usa «Pagar desde la caja mayor». <b>Si es para corregir un error, usa el «Documento de ajuste» de abajo: no cobra 4x1000.</b></p>
       <button class="btn" style="width:100%">Registrar</button>
     </form>
 

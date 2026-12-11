@@ -2219,7 +2219,7 @@ def trasladar_a_caja_mayor(usuario, valores, nota=""):
     return hechos
 
 
-def mov_caja_mayor(usuario, tipo, valor, medio, concepto, categoria=None, a_caja=False, beneficiario=""):
+def mov_caja_mayor(usuario, tipo, valor, medio, concepto, categoria=None, a_caja=False, beneficiario="", sin_gmf=False):
     """Entrada o salida manual de la caja mayor. a_caja=True: la salida vuelve a la caja diaria (ej. completar la base)."""
     from models import MovCajaMayor
     valor = round(valor or 0)
@@ -2248,7 +2248,7 @@ def mov_caja_mayor(usuario, tipo, valor, medio, concepto, categoria=None, a_caja
         mm.beneficiario = (beneficiario or "").strip()[:140] or None
     db.session.add(mm)
     db.session.flush()
-    if tipo == "salida" and not a_caja:
+    if tipo == "salida" and not a_caja and not sin_gmf:
         cobrar_gmf(usuario, mm)
     if a_caja:
         t = turno_abierto()

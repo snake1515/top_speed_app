@@ -2070,7 +2070,8 @@ def caja_mayor_mov():
     a_caja = tipo == "a_caja"
     try:
         mm = services.mov_caja_mayor(current_user, "salida" if a_caja else tipo, n(f.get("valor")), medio,
-                                     f.get("concepto"), f.get("categoria"), a_caja=a_caja, beneficiario=f.get("beneficiario"))
+                                     f.get("concepto"), f.get("categoria"), a_caja=a_caja, beneficiario=f.get("beneficiario"),
+                                     sin_gmf=bool(f.get("sin_gmf")))
         db.session.commit()
         flash(("Devolviste a la caja diaria " if a_caja else ("Entrada a la caja mayor: " if mm.tipo == "entrada" else "Salida de la caja mayor: "))
               + f"{mm.medio.nombre} {pesos(mm.valor)} · {mm.concepto}", "ok")
