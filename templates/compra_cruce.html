@@ -28,6 +28,8 @@
     <div><small class="muted">Total del PDF</small><br><b>{{ datos.total|pesos }}</b></div>
     <div><small class="muted">Total cruzado (con IVA)</small><br><b id="t-cruce">—</b></div>
     <div><small class="muted">Sin repuesto</small><br><b id="t-falta">—</b></div>
+    <label class="check" style="flex-basis:100%;margin-top:4px"><input type="checkbox" id="todo-nuevo">
+      <b>Es una compra independiente:</b> no tiene que ver con compras anteriores, todo entra como compra nueva (al inventario)</label>
   </div>
   <div class="card"><div class="table-wrap"><table class="cruce">
     <thead><tr><th>#</th><th>Lo que dice el proveedor</th><th class="num">Cant.</th><th class="num">V/u sin IVA</th><th>IVA</th><th class="num">Costo u. (c/IVA)</th><th style="min-width:300px">Nuestro repuesto</th><th>Qué hacer</th></tr></thead>
@@ -123,6 +125,10 @@ table.cruce tr.aprendido td:first-child{border-left:3px solid #178a4c}
     fila(tr);
   });
   totales();
+  document.getElementById('todo-nuevo').addEventListener('change', e => {
+    document.querySelectorAll('table.cruce tbody tr').forEach(tr => { const a = tr.querySelector('.accion');
+      if (a.value !== 'omitir') a.value = e.target.checked ? 'nuevo' : 'auto'; fila(tr); });
+    totales(); });
   document.getElementById('f-cruce').addEventListener('submit', e => {
     const f = +document.getElementById('t-falta').textContent;
     if (f && !confirm(f + ' línea(s) no tienen repuesto elegido. ¿Seguir? (Esas líneas darán error: elígelas u omítelas.)')) e.preventDefault();
