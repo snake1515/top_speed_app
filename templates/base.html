@@ -79,7 +79,7 @@
       <a href="{{ url_for('por_surtir') }}" class="{{ 'on' if ep == 'por_surtir' }}"><svg class="ico"><use href="#i-package-open"/></svg>Por surtir (virtual)</a>
       {% endif %}
       {% if current_user.puede('bodega') %}
-      <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}"><svg class="ico"><use href="#i-shopping-bag"/></svg>Compras</a>
+      <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}"><svg class="ico"><use href="#i-shopping-bag"/></svg>Compras{% if COTIZ_PEND %}<span class="cnt" title="Cotizaciones por aprobar">{{ COTIZ_PEND }}</span>{% endif %}</a>
       {% if current_user.rol == 'bodega' %}<a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><svg class="ico"><use href="#i-hand-coins"/></svg>Cuentas por pagar</a>{% endif %}
       <a href="{{ url_for('proveedores') }}" class="{{ 'on' if ep.startswith('proveedor') }}"><svg class="ico"><use href="#i-truck"/></svg>Proveedores</a>
       <a href="{{ url_for('ajustes') }}" class="{{ 'on' if ep.startswith('ajuste') }}"><svg class="ico"><use href="#i-sliders-horizontal"/></svg>Ajustes</a>

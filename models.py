@@ -729,6 +729,46 @@ class DesarmeItem(db.Model):
         return self.costo_total / self.cantidad if self.cantidad else 0
 
 
+class CotizacionProv(db.Model):
+    """PDF de cotización / factura de un proveedor subido para cargarlo como compra. Queda guardado (con lo que se
+    vaya emparejando) hasta que se aprueba —crea la compra— o se descarta."""
+    __tablename__ = "ts_cotizaciones_prov"
+    id = db.Column(db.Integer, primary_key=True)
+    proveedor_id = db.Column(db.Integer, db.ForeignKey("ts_proveedores.id"), nullable=False, index=True)
+    proveedor = db.relationship("Proveedor")
+    numero = db.Column(db.String(40))
+    fecha_doc = db.Column(db.String(20))
+    total = db.Column(db.Float, default=0)
+    datos = db.Column(db.Text)              # JSON de lo leído del PDF
+    elegidos = db.Column(db.Text)           # JSON {i: producto_id} de lo emparejado
+    pdf = db.deferred(db.Column(db.LargeBinary))
+    pdf_nombre = db.Column(db.String(160))
+    estado = db.Column(db.String(12), nullable=False, default="pendiente", index=True)   # pendiente | aprobada | descartada
+    compra_id = db.Column(db.Integer, db.ForeignKey("ts_compras.id"))
+    compra = db.relationship("Compra")
+    creado = db.Column(db.DateTime, nullable=False, default=ahora)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    creado_por = db.relationship("Usuario", foreign_keys=[creado_por_id])
+    actualizado = db.Column(db.DateTime, default=ahora)
+    cerrado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    cerrado = db.Column(db.DateTime)
+
+    @property
+    def lineas(self):
+        import json
+        return (json.loads(self.datos or "{}")).get("lineas", [])
+
+    @property
+    def mapa(self):
+        import json
+        return {int(k): v for k, v in json.loads(self.elegidos or "{}").items()}
+
+    @property
+    def avance(self):
+        n = len(self.lineas)
+        return len([i for i in self.mapa if i < n]), n
+
+
 class ProveedorRef(db.Model):
     """Cómo escribe un proveedor un repuesto en sus cotizaciones (código + nombre, a veces cortados) y a cuál de
     nuestros repuestos corresponde: se aprende al cruzar una cotización y se propone sola la próxima vez."""

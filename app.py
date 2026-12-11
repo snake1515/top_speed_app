@@ -425,6 +425,9 @@ def contexto():
         extra["TURNO"] = turno_abierto()
         extra["PEDIDOS_PEND"] = Pedido.query.filter_by(estado="pendiente").count()
         extra["MENSAJES_PEND"] = mensajes_sin_leer(current_user).count()
+        if current_user.puede("bodega"):
+            from models import CotizacionProv
+            extra["COTIZ_PEND"] = CotizacionProv.query.filter_by(estado="pendiente").count()
         if current_user.puede("cajero"):
             extra["RECORDATORIOS_PEND"] = crm.recordatorios_vencidos().count()
         extra["IMPRIMIR_AUTO"] = session.pop("imprimir", None)
@@ -3654,8 +3657,9 @@ def compra_cambiar_proveedor(cid):
 @app.route("/compras/cruzar", methods=["GET", "POST"])
 @requiere("bodega")
 def compra_cruzar():
-    """Cruzar una cotización / factura del proveedor (PDF) con nuestros repuestos y con lo ya registrado."""
-    import cotizacion_pdf as cp
+    """Subir el PDF de la cotización / factura del proveedor: queda guardado como cotización pendiente por aprobar."""
+    import cotizacion_pdf as cp, json, io
+    from models import CotizacionProv as Cotizacion
     proveedores = Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre).all()
     if request.method == "POST":
         prov = db.session.get(Proveedor, int(request.form.get("proveedor_id") or 0)) if (request.form.get("proveedor_id") or "").isdigit() else None
@@ -3664,58 +3668,134 @@ def compra_cruzar():
             flash("Elige el proveedor y sube el PDF de la cotización o factura.", "err")
             return redirect(url_for("compra_cruzar"))
         crudo = archivo.read()
-        import io, base64
         datos = cp.leer_pdf(io.BytesIO(crudo))
         if not datos or not datos["lineas"]:
             flash("No pude leer líneas de repuestos en ese PDF. Si es una foto o un escaneo, regístralo a mano.", "err")
             return redirect(url_for("compra_cruzar"))
-        filas, pendientes = cp.cruzar(datos, prov)
-        pend_json = {str(pid): [{"id": it.id, "compra": f"C-{it.compra.numero:05d}", "fecha": it.compra.fecha.strftime("%d/%m"),
-                                 "cant": it.cantidad - (it.devuelto or 0), "por_pagar": round(it.por_pagar), "costo": round(it.costo_unitario)}
-                                for it in items] for pid, items in pendientes.items()}
-        medios = [m for m in MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all() if "contraentrega" not in m.nombre.lower()]
-        return render_template("compra_cruce.html", prov=prov, datos=datos, filas=filas, medios=medios, turno=turno_abierto(),
-                               pdf_b64=base64.b64encode(crudo).decode() if len(crudo) < 3_000_000 else "",
-                               pdf_nombre=archivo.filename[:150])
+        if datos.get("numero"):
+            ya = Cotizacion.query.filter(Cotizacion.proveedor_id == prov.id, Cotizacion.numero == datos["numero"],
+                                         Cotizacion.estado != "descartada").first()
+            if ya:
+                flash(f"La cotización {ya.numero} de {prov.nombre} ya se había subido"
+                      + (f" y se cargó como compra C-{ya.compra.numero:05d}." if ya.estado == "aprobada" else ": sigue pendiente, aquí está."), "warn")
+                return redirect(url_for("cotprov_ver", qid=ya.id))
+        filas, _ = cp.cruzar(datos, prov)
+        elegidos = {f["i"]: f["sug"][0][0].id for f in filas if f["sug"] and f["sug"][0][1] >= 0.6}
+        q = Cotizacion(proveedor_id=prov.id, numero=datos.get("numero"), fecha_doc=datos.get("fecha"), total=datos.get("total") or 0,
+                       datos=json.dumps(datos), elegidos=json.dumps(elegidos), pdf=crudo, pdf_nombre=archivo.filename[:160],
+                       creado_por_id=current_user.id)
+        db.session.add(q)
+        db.session.commit()
+        return redirect(url_for("cotprov_ver", qid=q.id))
+    from models import CotizacionProv as Cotizacion
+    pendientes = Cotizacion.query.filter_by(estado="pendiente").order_by(Cotizacion.creado.desc()).all()
+    recientes = Cotizacion.query.filter(Cotizacion.estado != "pendiente").order_by(Cotizacion.creado.desc()).limit(8).all()
     tiger = next((p for p in proveedores if "TIGER" in (p.nombre or "").upper()), None)
-    return render_template("compra_cruce.html", proveedores=proveedores, prov_sel=tiger.id if tiger else None, datos=None)
+    return render_template("compra_cruce.html", proveedores=proveedores, prov_sel=tiger.id if tiger else None, q=None,
+                           pendientes=pendientes, recientes=recientes)
 
 
-@app.route("/compras/cruzar/registrar", methods=["POST"])
+@app.route("/compras/cotizaciones/<int:qid>")
 @requiere("bodega")
-def compra_cruzar_registrar():
+def cotprov_ver(qid):
+    import cotizacion_pdf as cp, json
+    from models import CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    datos = json.loads(q.datos or "{}")
+    filas, _ = cp.cruzar(datos, q.proveedor)
+    mapa = q.mapa
+    extra = {p.id: p for p in Producto.query.filter(Producto.id.in_(list(mapa.values()) or [0])).all()}
+    for f in filas:
+        pid = mapa.get(f["i"])
+        f["elegido"] = extra.get(pid)
+        f["sug"] = [(p, sc) for p, sc in f["sug"] if p.id != pid]
+    medios = [m for m in MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all() if "contraentrega" not in m.nombre.lower()]
+    return render_template("compra_cruce.html", q=q, prov=q.proveedor, datos=datos, filas=filas, medios=medios, turno=turno_abierto())
+
+
+@app.route("/compras/cotizaciones/<int:qid>/elegir", methods=["POST"])
+@requiere("bodega")
+def cotprov_elegir(qid):
+    """Guarda al instante el repuesto elegido para una línea (para que no se pierda al salir)."""
+    import json
+    from models import CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    if q.estado != "pendiente":
+        return jsonify(ok=False, error="Esta cotización ya no está pendiente."), 400
+    d = request.get_json(silent=True) or {}
+    mapa = {str(k): v for k, v in q.mapa.items()}
+    i = str(int(d.get("i", -1)))
+    if d.get("producto_id"):
+        mapa[i] = int(d["producto_id"])
+    else:
+        mapa.pop(i, None)
+    q.elegidos, q.actualizado = json.dumps(mapa), ahora()
+    db.session.commit()
+    hechas, total = q.avance
+    return jsonify(ok=True, hechas=hechas, total=total)
+
+
+@app.route("/compras/cotizaciones/<int:qid>/descartar", methods=["POST"])
+@requiere("bodega")
+def cotprov_descartar(qid):
+    from models import CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    if q.estado == "pendiente":
+        q.estado, q.cerrado, q.cerrado_por_id = "descartada", ahora(), current_user.id
+        db.session.commit()
+        flash(f"Cotización {q.numero or ''} de {q.proveedor.nombre} descartada (no se cargó nada).", "ok")
+    return redirect(url_for("compra_cruzar"))
+
+
+@app.route("/compras/cotizaciones/<int:qid>/pdf")
+@requiere("bodega")
+def cotprov_pdf(qid):
+    from models import CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    resp = make_response(q.pdf or b"")
+    resp.headers["Content-Type"] = "application/pdf"
+    resp.headers["Content-Disposition"] = f'inline; filename="{(q.pdf_nombre or "cotizacion.pdf").replace(chr(34), "")}"'
+    return resp
+
+
+@app.route("/compras/cotizaciones/<int:qid>/aprobar", methods=["POST"])
+@requiere("bodega")
+def cotprov_aprobar(qid):
     """Aprueba la cotización emparejada: todo entra como UNA compra nueva al inventario, con un solo medio de pago."""
-    import cotizacion_pdf as cp, base64
-    from models import ProveedorRef
-    f = request.form
-    prov = get_or_404(Proveedor, int(f.get("proveedor_id") or 0))
+    import cotizacion_pdf as cp
+    from models import ProveedorRef, CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    if q.estado != "pendiente":
+        flash("Esta cotización ya no está pendiente.", "warn")
+        return redirect(url_for("cotprov_ver", qid=qid))
+    f, prov, mapa = request.form, q.proveedor, q.mapa
     items, aprendidas = [], 0
     try:
         faltan = []
-        for i in range(int(f.get("n") or 0)):
-            pid = int(f.get(f"producto_{i}")) if (f.get(f"producto_{i}") or "").isdigit() else None
-            if pid is None:
-                faltan.append(f"{i + 1}. {f.get(f'texto_{i}')}")
+        for i, l in enumerate(q.lineas):
+            pid = mapa.get(i)
+            if pid is None or db.session.get(Producto, pid) is None:
+                faltan.append(f"{i + 1}. {l['nombre']}")
                 continue
-            cant, costo = n(f.get(f"cant_{i}")), round(n(f.get(f"costo_{i}")))
-            k = cp.clave(f.get(f"codigo_{i}"), f.get(f"texto_{i}"))
+            costo = round(l["subtotal"] * (1 + l["iva"] / 100) / l["cantidad"]) if l["cantidad"] else 0
+            k = cp.clave(l["codigo"], l["nombre"])
             ref = db.session.query(ProveedorRef).filter_by(proveedor_id=prov.id, clave=k).first()
             if ref is None:
-                db.session.add(ProveedorRef(proveedor_id=prov.id, clave=k, texto=f"{f.get(f'codigo_{i}')} {f.get(f'texto_{i}')}"[:200], producto_id=pid))
+                db.session.add(ProveedorRef(proveedor_id=prov.id, clave=k, texto=f"{l['codigo']} {l['nombre']}"[:200], producto_id=pid))
                 aprendidas += 1
             elif ref.producto_id != pid:
                 ref.producto_id, ref.actualizado = pid, ahora()
                 aprendidas += 1
-            items.append({"producto_id": pid, "cantidad": cant, "costo": costo})
+            items.append({"producto_id": pid, "cantidad": l["cantidad"], "costo": costo})
         if faltan:
             raise ErrorNegocio(["Faltan repuestos por emparejar:"] + faltan[:10])
         forma = f.get("forma") or "credito"
         medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if (f.get("medio_id") or "").isdigit() else None
         if forma == "contado" and medio is None:
             raise ErrorNegocio("Elige el medio con que se pagó.")
-        num = (f.get("numero") or "").strip()
+        num = (q.numero or "").strip()
         c = registrar_compra(current_user, prov, items, f"COT-{num}" if num else "", f"Cotización {num} cargada desde el PDF del proveedor.",
-                             fecha_form(f.get("fecha")), {"modo": "credito"}, int(n(f.get("plazo"), 15)))
+                             fecha_form(q.fecha_doc), {"modo": "credito"}, int(n(f.get("plazo"), 15)))
         db.session.flush()
         if forma == "contado":
             if f.get("fuente") == "caja" and (medio.es_efectivo or config().bancos_directo is False):
@@ -3727,14 +3807,15 @@ def compra_cruzar_registrar():
             for it in c.items:
                 it.credito = False
             c.vence = None
-        if f.get("pdf_b64"):
-            services.adjuntar("compra", c.id, base64.b64decode(f["pdf_b64"]), "application/pdf", f.get("pdf_nombre") or f"cotizacion-{num}.pdf")
+        if q.pdf:
+            services.adjuntar("compra", c.id, q.pdf, "application/pdf", q.pdf_nombre or f"cotizacion-{num}.pdf")
+        q.estado, q.compra_id, q.cerrado, q.cerrado_por_id = "aprobada", c.id, ahora(), current_user.id
         avisar_cambio("Compras", "Compra cargada desde cotización", f"C-{c.numero:05d} · {prov.nombre} · {pesos(c.total)}", url_for("compra_detalle", cid=c.id))
         db.session.commit()
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
-        return redirect(url_for("compra_cruzar"))
+        return redirect(url_for("cotprov_ver", qid=qid))
     flash(f"Compra C-{c.numero:05d} cargada al inventario: {len(items)} repuesto(s) por {pesos(c.total)} · "
           + ("pagada." if forma == "contado" else f"a crédito, vence el {c.vence.strftime('%d/%m/%Y')}.")
           + (f" {aprendidas} nombre(s) del proveedor aprendidos para la próxima." if aprendidas else ""), "ok")

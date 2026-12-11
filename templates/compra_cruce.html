@@ -1,30 +1,50 @@
 {% extends "base.html" %}
-{% block title %}Cruzar cotización del proveedor{% endblock %}
+{% block title %}Cotizaciones del proveedor{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Cruzar cotización del proveedor</h1>
+  <div><h1>Cotizaciones del proveedor</h1>
     <p>Sube el PDF del proveedor, revisa que cada línea tenga su repuesto y aprueba.</p></div>
   <div class="actions"><a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div>
 </div>
 
-{% if not datos %}
+{% if not q %}
+{% if pendientes %}
+<div class="card" style="border-left:4px solid #e0a800">
+  <h3 style="margin-top:0">⏳ Pendientes por aprobar ({{ pendientes|length }})</h3>
+  {% for c in pendientes %}{% set h, t = c.avance %}
+  <a class="cot-item" href="{{ url_for('cotprov_ver', qid=c.id) }}">
+    <div><b>{{ c.proveedor.nombre }}</b> · Cotización {{ c.numero or '—' }}<br>
+      <small class="muted">Subida {{ c.creado.strftime('%d/%m %I:%M %p') }}{{ ' por ' ~ c.creado_por.nombre if c.creado_por }} · {{ h }} de {{ t }} emparejadas</small></div>
+    <div class="num"><b>{{ c.total|pesos }}</b><br><span class="btn sm">Seguir →</span></div>
+  </a>{% endfor %}
+</div>
+{% endif %}
 <form class="card" method="post" enctype="multipart/form-data" style="max-width:640px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h3 style="margin-top:0">Subir cotización nueva</h3>
   <div class="field"><label>Proveedor</label>
     <select class="input" name="proveedor_id" required><option value="">— Elige —</option>{% for p in proveedores %}<option value="{{ p.id }}" {{ 'selected' if p.id == prov_sel }}>{{ p.nombre }}</option>{% endfor %}</select></div>
   <div class="field"><label>PDF de la cotización o factura</label><input class="input" type="file" name="archivo" accept="application/pdf" required>
-    <div class="hint">Funciona con los PDF que traen el texto (como las cotizaciones de Tiger). Una foto o un escaneo no se puede leer.</div></div>
-  <button class="btn lg">Leer y cruzar</button>
+    <div class="hint">Queda guardada como pendiente: puedes salir y seguir emparejando después. Una foto o un escaneo no se puede leer.</div></div>
+  <button class="btn lg">Subir</button>
 </form>
+{% if recientes %}
+<div class="card"><h3 style="margin-top:0">Últimas aprobadas / descartadas</h3>
+  {% for c in recientes %}<div class="cot-item" style="cursor:default">
+    <div>{{ c.proveedor.nombre }} · Cotización {{ c.numero or '—' }}<br><small class="muted">{{ c.creado.strftime('%d/%m/%Y') }}</small></div>
+    <div class="num">{% if c.estado == 'aprobada' and c.compra %}<a href="{{ url_for('compra_detalle', cid=c.compra_id) }}">✔ C-{{ '%05d' % c.compra.numero }}</a>{% else %}<span class="muted">Descartada</span>{% endif %}</div>
+  </div>{% endfor %}
+</div>
+{% endif %}
 {% else %}
-<form method="post" action="{{ url_for('compra_cruzar_registrar') }}" id="f-cruce">
+<form method="post" action="{{ url_for('cotprov_aprobar', qid=q.id) }}" id="f-cruce">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="proveedor_id" value="{{ prov.id }}"><input type="hidden" name="n" value="{{ filas|length }}">
-  <input type="hidden" name="numero" value="{{ datos.numero or '' }}"><input type="hidden" name="fecha" value="{{ datos.fecha or '' }}">
-  <input type="hidden" name="pdf_b64" value="{{ pdf_b64 }}"><input type="hidden" name="pdf_nombre" value="{{ pdf_nombre }}">
 
   <div class="card cab">
-    <div><b>{{ prov.nombre }}</b><br><small class="muted">Cotización {{ datos.numero or '—' }} · {{ datos.fecha or '' }} · {{ filas|length }} líneas</small></div>
+    <div><b>{{ prov.nombre }}</b><br><small class="muted">Cotización {{ datos.numero or '—' }} · {{ datos.fecha or '' }} · {{ filas|length }} líneas</small><br>
+      <a href="{{ url_for('cotprov_pdf', qid=q.id) }}" target="_blank">📄 Ver PDF</a>
+      {% if q.estado == 'pendiente' %}<small class="muted"> · ⏳ Pendiente por aprobar · lo que emparejes se guarda solo</small>{% endif %}</div>
     <div class="num"><small class="muted">Total</small><br><b class="tot">{{ datos.total|pesos }}</b></div>
   </div>
 
@@ -34,7 +54,7 @@
   <div class="lineas">{% for fl in filas %}{% set l = fl.l %}
     <div class="ln card" data-i="{{ fl.i }}">
       <input type="hidden" name="texto_{{ fl.i }}" value="{{ l.nombre }}"><input type="hidden" name="codigo_{{ fl.i }}" value="{{ l.codigo }}">
-      <input type="hidden" name="cant_{{ fl.i }}" value="{{ l.cantidad|cant }}"><input type="hidden" name="costo_{{ fl.i }}" value="{{ fl.costo }}">
+      <input type="hidden" name="costo_{{ fl.i }}" value="{{ fl.costo }}">
       <div class="ln-top">
         <div><span class="muted">{{ fl.i + 1 }}.</span> <b>{{ l.nombre }}</b></div>
         <div class="num nowrap">{{ l.cantidad|cant }} × {{ fl.costo|pesos }}</div>
@@ -43,7 +63,8 @@
         <span class="ico"></span>
         <select class="input prod" name="producto_{{ fl.i }}">
           <option value="">— Elegir repuesto —</option>
-          {% for p, sc in fl.sug %}<option value="{{ p.id }}" {{ 'selected' if loop.first and sc >= 0.6 }}>{{ p.codigo_interno or p.codigo }} · {{ p.nombre }}</option>{% endfor %}
+          {% if fl.elegido %}<option value="{{ fl.elegido.id }}" selected>{{ fl.elegido.codigo_interno or fl.elegido.codigo }} · {{ fl.elegido.nombre }}</option>{% endif %}
+          {% for p, sc in fl.sug %}<option value="{{ p.id }}">{{ p.codigo_interno or p.codigo }} · {{ p.nombre }}</option>{% endfor %}
         </select>
         <button type="button" class="btn ghost sm b-buscar" title="Buscar otro">🔍</button>
         <button type="button" class="btn ghost sm b-crear" title="Crear repuesto nuevo">＋ Nuevo</button>
@@ -52,6 +73,7 @@
     </div>{% endfor %}
   </div>
 
+  {% if q.estado == 'pendiente' %}
   <div class="card pago">
     <h3 style="margin-top:0">¿Cómo se paga?</h3>
     <div class="opciones">
@@ -67,11 +89,22 @@
     <button class="btn lg" id="b-aprobar" style="width:100%;margin-top:12px">✅ Aprobar y cargar al inventario</button>
     <p class="hint" style="margin-bottom:0">Queda como una compra nueva con el PDF adjunto, lista para 🔍 Verificar mercancía cuando llegue. La app se acuerda de cada emparejamiento para la próxima cotización.</p>
   </div>
+  {% else %}
+  <div class="card">{% if q.estado == 'aprobada' and q.compra %}✔ Ya se cargó como <a href="{{ url_for('compra_detalle', cid=q.compra_id) }}">compra C-{{ '%05d' % q.compra.numero }}</a>.{% else %}Esta cotización se descartó.{% endif %}</div>
+  {% endif %}
 </form>
+{% if q.estado == 'pendiente' %}
+<form method="post" action="{{ url_for('cotprov_descartar', qid=q.id) }}" onsubmit="return confirm('¿Descartar esta cotización? No se carga nada al inventario.')" style="text-align:center;margin:8px 0 24px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">🗑 Descartar cotización</button></form>
+{% endif %}
 {% endif %}
 {% endblock %}
 {% block scripts %}
-{% if datos %}
+<style>
+.cot-item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #eee;color:inherit;text-decoration:none}
+.cot-item:first-of-type{border-top:0}
+</style>
+{% if q %}
 <style>
 .cab{display:flex;justify-content:space-between;gap:12px;align-items:center}
 .cab .tot{font-size:1.3rem}
@@ -104,20 +137,23 @@
     lineas.forEach(d => d.hidden = solo && d.classList.contains('ok') && !d.contains(document.activeElement));
     document.getElementById('p-txt').innerHTML = falta ? '<b>' + falta + '</b> línea(s) sin repuesto · ' + ok + ' de ' + lineas.length + ' listas' : '<b style="color:#178a4c">✔ Todas las líneas tienen repuesto</b>';
     document.getElementById('p-bar').style.width = (100 * ok / lineas.length) + '%';
-    const b = document.getElementById('b-aprobar'); b.disabled = !!falta;
+    const b = document.getElementById('b-aprobar'); if (!b) return; b.disabled = !!falta;
     b.textContent = falta ? 'Faltan ' + falta + ' por emparejar' : '✅ Aprobar y cargar al inventario';
   }
   lineas.forEach(d => {
     const sel = d.querySelector('.prod'), box = d.querySelector('.buscar'), q = box.querySelector('.q'), res = box.querySelector('.res');
     const texto = d.querySelector('[name^=texto_]').value;
-    sel.addEventListener('change', estado);
+    const guardar = async () => { estado();
+      try { await fetch('{{ url_for("cotprov_elegir", qid=q.id) if q else "" }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+        body: JSON.stringify({i: +d.dataset.i, producto_id: sel.value ? +sel.value : null})}); } catch (e) { alert('No se pudo guardar: revisa la conexión.'); } };
+    sel.addEventListener('change', guardar);
     d.querySelector('.b-buscar').onclick = () => { box.hidden = !box.hidden; if (!box.hidden) { q.value = texto.split(' ').slice(0, 2).join(' '); q.dispatchEvent(new Event('input')); q.focus(); } };
     let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
       const l = await (await fetch('{{ url_for("api_productos") }}?q=' + encodeURIComponent(q.value))).json();
       res.innerHTML = ''; l.slice(0, 15).forEach(p => { const b = document.createElement('button'); b.type = 'button';
         b.textContent = (p.interno || p.codigo) + ' · ' + p.nombre;
         b.onclick = () => { let o = [...sel.options].find(x => x.value == p.id); if (!o) { o = new Option(b.textContent, p.id); sel.add(o); }
-          sel.value = p.id; box.hidden = true; estado(); }; res.appendChild(b); });
+          sel.value = p.id; box.hidden = true; guardar(); }; res.appendChild(b); });
       if (!l.length) res.innerHTML = '<div class="muted" style="padding:8px">Sin resultados · usa ＋ Nuevo</div>'; }, 200); });
     d.querySelector('.b-crear').onclick = async () => {
       const nombre = prompt('Nombre del repuesto nuevo:', texto); if (!nombre) return;
@@ -125,8 +161,9 @@
       const r = await fetch('{{ url_for("api_producto_nuevo") }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
         body: JSON.stringify({nombre, codigo: '', precio: Math.round(costo * 1.3 / 100) * 100})});
       const j = await r.json(); if (!r.ok || !j.ok) { alert(j.error || (j.errores || []).join(' ') || 'No se pudo crear'); return; }
-      const o = new Option((j.producto.interno || '') + ' · ' + j.producto.nombre + ' (nuevo)', j.producto.id); sel.add(o); sel.value = j.producto.id; estado(); };
+      const o = new Option((j.producto.interno || '') + ' · ' + j.producto.nombre + ' (nuevo)', j.producto.id); sel.add(o); sel.value = j.producto.id; guardar(); };
   });
+  if (!document.getElementById('b-aprobar')) { estado(); document.querySelectorAll('.ln select,.ln button').forEach(e => e.disabled = true); return; }
   const forma = () => document.querySelector('[name=forma]:checked').value;
   const medio = document.querySelector('[name=medio_id]');
   function pago(){
