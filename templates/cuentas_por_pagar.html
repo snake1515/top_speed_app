@@ -65,6 +65,7 @@
             {{ (it.cantidad - (it.devuelto or 0))|cant }} × {{ it.producto.nombre }}{% if pp <= 0.5 %} <span class="badge ok">pagado</span>{% elif it.pagado %} <small class="muted">(abonado {{ it.pagado|pesos }})</small>{% endif %}</span>
           <b>{{ pp|pesos }}</b></label>
         {% endfor %}
+        <a class="btn sm" style="margin-top:6px" href="{{ url_for('compra_detalle', cid=c.id) }}">Ver compra completa →</a>
       </td></tr>{% endif %}
     {% endfor %}</tbody>
   </table></div>

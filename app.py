@@ -1173,7 +1173,8 @@ def ventas():
         if num:
             conds.append(Venta.numero == int(num))
         q = q.filter(or_(*conds))
-    lista = q.order_by(Venta.fecha.desc()).limit(500).all()
+    from sqlalchemy.orm import selectinload as _sel
+    lista = q.options(_sel(Venta.items)).order_by(Venta.fecha.desc()).limit(500).all()
     validas = [v for v in lista if not v.anulada]
     return render_template("ventas.html", ventas=lista, desde=desde, hasta=hasta,
                            total=sum(v.neto for v in validas), ganancia=sum(v.ganancia for v in validas))

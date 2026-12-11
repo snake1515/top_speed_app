@@ -14,7 +14,7 @@
   <button class="btn dark">Filtrar</button>
 </form>
 <div class="card"><div class="table-wrap"><table>
-  <thead><tr><th>Folio</th><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th class="num">Total</th>{% if current_user.ve_costos %}<th class="num">Utilidad</th>{% endif %}<th class="num">Saldo</th><th>Estado</th></tr></thead>
+  <thead><tr><th>Folio</th><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th class="num">Total</th>{% if current_user.ve_costos %}<th class="num">Utilidad</th>{% endif %}<th class="num">Saldo</th><th>Estado</th><th></th></tr></thead>
   <tbody>
   {% for v in ventas %}
   <tr class="clic {{ 'anulada' if v.anulada }}" onclick="location.href='{{ url_for('venta_detalle', vid=v.id) }}'">
@@ -24,8 +24,29 @@
     {% if current_user.ve_costos %}<td class="num">{{ v.ganancia|pesos }}</td>{% endif %}
     <td class="num">{{ v.saldo|pesos if v.saldo else '' }}</td>
     <td>{% if v.anulada %}<span class="badge err">Anulada</span>{% elif v.estado == 'credito' %}<span class="badge warn">Crédito</span>{% else %}<span class="badge ok">Pagada</span>{% endif %}{% if v.devuelto %} <span class="badge">dev.</span>{% endif %}</td>
+    <td onclick="event.stopPropagation()"><button type="button" class="btn ghost sm ver-items" data-vid="{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button></td>
   </tr>
-  {% else %}<tr><td colspan="8" class="empty">No hay ventas en ese periodo.</td></tr>{% endfor %}
+  <tr class="items-venta" id="iv-{{ v.id }}" hidden><td colspan="{{ 9 if current_user.ve_costos else 8 }}">
+    <div class="iv-box">
+      <table class="lines"><thead><tr><th>Repuesto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Total</th>{% if current_user.ve_costos %}<th class="num">Costo u.</th>{% endif %}<th></th></tr></thead>
+      <tbody>{% for it in v.items %}<tr>
+        <td><b>{{ it.nombre }}</b> <small class="muted mono">{{ it.codigo or '' }}</small></td>
+        <td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ it.precio|pesos }}</td><td class="num">{{ it.neto|pesos }}</td>
+        {% if current_user.ve_costos %}<td class="num muted">{{ it.costo_unitario|pesos }}</td>{% endif %}
+        <td>{% if it.devuelto %}<span class="badge">devuelto {{ it.devuelto|cant }}</span>{% endif %}{% if it.credito %} <span class="badge warn">fiado</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody></table>
+      <a class="btn sm" href="{{ url_for('venta_detalle', vid=v.id) }}">Ver venta completa →</a>
+    </div>
+  </td></tr>
+  {% else %}<tr><td colspan="9" class="empty">No hay ventas en ese periodo.</td></tr>{% endfor %}
   </tbody>
 </table></div></div>
+<style>.iv-box{background:#faf8f2;border:1px solid #eee6d3;border-radius:10px;padding:10px 12px;margin:2px 0 8px}
+.iv-box .lines{margin-bottom:8px}.iv-box .lines td,.iv-box .lines th{padding:4px 6px}</style>
+<script>
+document.querySelectorAll('.ver-items').forEach(b => b.addEventListener('click', e => {
+  e.stopPropagation(); const r = document.getElementById('iv-' + b.dataset.vid); r.hidden = !r.hidden;
+  b.textContent = b.textContent.replace(r.hidden ? '▴' : '▾', r.hidden ? '▾' : '▴');
+}));
+</script>
 {% endblock %}
