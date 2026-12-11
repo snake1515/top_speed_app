@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Compra C-{{ '%05d'|format(c.numero) }}</h1><p>{{ c.fecha|fh }} · {{ c.proveedor.nombre if c.proveedor else 'Sin proveedor' }}{% if c.factura %} · factura {{ c.factura }}{% endif %} · {{ c.usuario.nombre if c.usuario else '' }}</p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">{% if current_user.corrige and not c.anulada and not c.devoluciones %}<a class="btn" href="{{ url_for('compra_editar', cid=c.id) }}">✎ Editar compra</a>{% endif %}
+  {% if adj_cot %}<a class="btn sec" href="{{ url_for('adjunto_ver', aid=adj_cot.id) }}" target="_blank">📄 Cotización del proveedor</a>{% endif %}
   {% if not c.anulada %}<a class="btn sec" href="{{ url_for('compra_verificar', cid=c.id) }}">🔍 Verificar mercancía{% if c.verif_fecha %} ({{ '⚠ ' ~ c.verif_diferencias|length if c.verif_diferencias else '✓' }}){% endif %}</a>{% endif %}
   <a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div></div>
 {% if c.anulada %}<div class="flash err">Compra anulada.</div>{% endif %}
