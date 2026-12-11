@@ -1194,6 +1194,8 @@ def venta_detalle(vid):
             for num in re.findall(r"C-(\d+)", parte):
                 c = Compra.query.filter_by(numero=int(num)).first()
                 if c is not None:
+                    for pg in c.pagos:
+                        pg._fuente = services.fuente_pago_compra(pg)
                     notas["compras"].append(c)
         else:
             notas["otras"].append(parte)

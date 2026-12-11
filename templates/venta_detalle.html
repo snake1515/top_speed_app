@@ -46,9 +46,12 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         {% if current_user.ve_costos and not v.anulada %}<div class="sum-row"><span>Utilidad</span><b class="pos">{{ v.ganancia|pesos }}</b></div>{% endif %}
       </div>
       {% for c in notas.compras %}
-      <p class="note" style="border-left-color:#2563eb;background:#eef4ff">🛒 <b>Compra al proveedor</b> para esta venta:
+      <p class="note" style="border-left-color:#2563eb;background:#eef4ff">🛒 <b>Lo que se le pagó al proveedor</b> (compra afuera para esta venta):
         <a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a> a {{ c.proveedor.nombre if c.proveedor else 'proveedor' }} por {{ c.total|pesos }} —
-        {% if c.anulada %}anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, pagado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% endif %}</p>
+        {% if c.anulada %}anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, pagado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% endif %}
+        {% for pg in c.pagos %}<br><small>· {{ pg.fecha|fh }} — <b>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</b> {{ pg.valor|pesos }}
+          <span class="muted">({{ {'caja': 'de la caja del día', 'mayor': 'de la caja mayor', 'ninguna': 'sin descontar de ninguna caja'}.get(pg._fuente, 'por fuera de las cajas') }})</span></small>{% endfor %}
+        <br><small class="muted">Esto es aparte de lo que pagó el cliente (abajo, en «Lo que pagó el cliente»).</small></p>
       {% if not c.anulada and current_user.puede('bodega') %}
       <details class="reverso" style="margin:-4px 0 10px"><summary class="btn ghost sm">✏️ Cambiar proveedor de esta compra</summary>
         <form method="post" action="{{ url_for('compra_cambiar_proveedor', cid=c.id) }}" style="margin-top:6px">
@@ -76,7 +79,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       {% else %}⚠ sin confirmar que se entregó{% endif %}</p>
     {% endif %}
     <div class="card">
-      <h2 style="margin-bottom:8px">Pagos y abonos</h2>
+      <h2 style="margin-bottom:8px">{{ 'Lo que pagó el cliente' if notas.compras else 'Pagos y abonos' }}</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Fecha</th><th>Tipo</th><th>Medio</th><th>Referencia</th><th class="num">Valor</th><th></th></tr></thead>
         <tbody>{% for pg in v.pagos %}<tr class="{{ 'anulada' if pg.anulado }}"><td>{{ pg.fecha|fh }}</td><td>{{ pg.tipo|capitalize }}{% if pg.anulado %} <span class="badge err">reversado</span>{% endif %}</td><td>{{ pg.medio.nombre }}</td><td>{{ pg.referencia or '' }}{% if adj_abonos.get(pg.id) %} <a href="{{ url_for('adjunto_ver', aid=adj_abonos[pg.id]) }}" target="_blank" title="Ver comprobante">📎</a>{% endif %}</td><td class="num">{{ pg.valor|pesos }}</td>
