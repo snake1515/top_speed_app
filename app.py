@@ -1198,6 +1198,7 @@ def venta_detalle(vid):
         else:
             notas["otras"].append(parte)
     return render_template("venta_detalle.html", v=v, medios=medios, turno=turno_abierto(), notas=notas,
+                           proveedores=Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre).all() if notas["compras"] else [],
                            fe_lineas=facturacion.lineas_factura(v), FE_URL=config().fe_url or facturacion.URL_DIAN,
                            CONSUMIDOR_FINAL=facturacion.CONSUMIDOR_FINAL,
                            wa=wa_link(v.cliente_tel, texto_recibo(v)),
@@ -3564,6 +3565,32 @@ def venta_devuelta(vid):
                                       + (f" Nota: {v.devuelta_nota}" if v.devuelta_nota else ""))[:500]))
     db.session.commit()
     return jsonify(ok=True)
+
+
+@app.route("/compras/<int:cid>/proveedor", methods=["POST"])
+@requiere("bodega")
+def compra_cambiar_proveedor(cid):
+    c = get_or_404(Compra, cid)
+    f = request.form
+    try:
+        nuevo = db.session.get(Proveedor, int(f.get("proveedor_id"))) if (f.get("proveedor_id") or "").isdigit() else None
+        nombre = re.sub(r"\s+", " ", (f.get("nuevo_nombre") or "").strip()).upper()[:140]
+        if nombre:
+            lim = lambda x: re.sub(r"[^0-9a-z]", "", normalizar(x or ""))
+            nuevo = next((p for p in Proveedor.query.all() if lim(p.nombre) == lim(nombre)), None)
+            if nuevo is None:
+                nuevo = Proveedor(nombre=nombre)
+                db.session.add(nuevo)
+                db.session.flush()
+            nuevo.activo = True
+        res = services.cambiar_proveedor_compra(c, nuevo, current_user)
+        avisar_cambio("Compras", "Proveedor de compra cambiado", res, url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(res, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(request.form.get("volver") or url_for("compra_detalle", cid=cid))
 
 
 @app.route("/compras/<int:cid>/aplicar-a-favor", methods=["POST"])

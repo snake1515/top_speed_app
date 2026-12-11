@@ -49,6 +49,17 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
       <p class="note" style="border-left-color:#2563eb;background:#eef4ff">🛒 <b>Compra al proveedor</b> para esta venta:
         <a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a> a {{ c.proveedor.nombre if c.proveedor else 'proveedor' }} por {{ c.total|pesos }} —
         {% if c.anulada %}anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, pagado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% endif %}</p>
+      {% if not c.anulada and current_user.puede('bodega') %}
+      <details class="reverso" style="margin:-4px 0 10px"><summary class="btn ghost sm">✏️ Cambiar proveedor de esta compra</summary>
+        <form method="post" action="{{ url_for('compra_cambiar_proveedor', cid=c.id) }}" style="margin-top:6px">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('venta_detalle', vid=v.id) }}">
+          <div class="form-row" style="grid-template-columns:1fr 1fr">
+            <select class="input" name="proveedor_id"><option value="">— Elige el proveedor —</option>{% for pv in proveedores %}<option value="{{ pv.id }}" {{ 'selected' if pv.id == c.proveedor_id }}>{{ pv.nombre }}</option>{% endfor %}</select>
+            <input class="input" name="nuevo_nombre" placeholder="…o escribe uno nuevo">
+          </div>
+          <div class="hint">Cambia el proveedor en la compra, en sus pagos y en el «comprado en» de los repuestos. No cambia valores ni inventario.</div>
+          <button class="btn sm" style="margin-top:6px">Guardar proveedor</button>
+        </form></details>{% endif %}
       {% endfor %}
       {% for m in notas.credito %}
       <p class="note">💳 <b>Esta venta pasó a crédito</b> (se había registrado como pagada) — motivo: {{ m }}</p>

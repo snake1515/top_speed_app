@@ -1641,6 +1641,38 @@ def pagar_compras(usuario, selecciones, pagos, soporte=None):
     return f"{len(plan)} compra(s) pagadas por {pesos(total)}: " + " · ".join(detalle)
 
 
+def cambiar_proveedor_compra(c, nuevo, usuario):
+    """Cambia el proveedor de una compra (ej. una de arrastre donde se escribió mal dónde se compró): la compra, sus
+    pagos en caja y caja mayor, y el «dónde se compra» de los repuestos de arrastre. No cambia valores ni stock."""
+    from models import MovCajaMayor
+    if c.anulada:
+        raise ErrorNegocio("La compra está anulada.")
+    if nuevo is None:
+        raise ErrorNegocio("Elige o escribe el proveedor.")
+    antes = c.proveedor.nombre if c.proveedor else ""
+    if c.proveedor_id == nuevo.id:
+        raise ErrorNegocio(f"La compra ya es de {nuevo.nombre}.")
+    c.proveedor = nuevo
+    for pg in c.pagos:
+        if pg.mov_caja_id:
+            m = db.session.get(MovCaja, pg.mov_caja_id)
+            if m is not None:
+                m.proveedor_id = nuevo.id
+                if antes and m.concepto:
+                    m.concepto = m.concepto.replace(antes, nuevo.nombre)[:200]
+        if pg.mov_mayor_id:
+            mm = db.session.get(MovCajaMayor, pg.mov_mayor_id)
+            if mm is not None:
+                if antes and mm.concepto:
+                    mm.concepto = mm.concepto.replace(antes, nuevo.nombre)[:200]
+                mm.beneficiario = nuevo.nombre[:140]
+    for it in c.items:
+        p = it.producto
+        if p is not None and (p.virtual or (p.codigo or "").startswith("ARR-") or (antes and p.donde_comprar == antes)):
+            p.donde_comprar = nuevo.nombre[:120]
+    return f"Compra C-{c.numero:05d}: proveedor cambiado de {antes or 'sin proveedor'} a {nuevo.nombre}."
+
+
 def aplicar_a_favor(origen, destino, usuario, valor=None):
     """Lo que se le pagó de más a un proveedor en una compra (saldo a favor) se pasa a otra compra suya con saldo:
     el pago se divide y la parte sobrante queda como pago de la otra compra (mismo medio, caja y fecha). No mueve plata."""
