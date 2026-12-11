@@ -50,7 +50,13 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         <a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a> a {{ c.proveedor.nombre if c.proveedor else 'proveedor' }} por {{ c.total|pesos }} —
         {% if c.anulada %}anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, pagado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% endif %}
         {% for pg in c.pagos %}<br><small>· {{ pg.fecha|fh }} — <b>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</b> {{ pg.valor|pesos }}
-          <span class="muted">({{ {'caja': 'de la caja del día', 'mayor': 'de la caja mayor', 'ninguna': 'sin descontar de ninguna caja'}.get(pg._fuente, 'por fuera de las cajas') }})</span></small>{% endfor %}
+          <span class="muted">({{ {'caja': 'de la caja del día', 'mayor': 'de la caja mayor', 'ninguna': 'sin descontar de ninguna caja'}.get(pg._fuente, 'por fuera de las cajas') }})</span></small>
+          {% if current_user.puede('admin') and not c.anulada %}
+          <form method="post" action="{{ url_for('compra_pago_medio', pid=pg.id) }}" style="display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle"
+                data-confirm="¿Cambiar cómo se le pagó al PROVEEDOR? (no toca lo que pagó el cliente)">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('venta_detalle', vid=v.id) }}">
+            <select class="input" name="medio_id" style="width:auto;padding:2px 6px;font-size:.8rem"><option value="credito">🧾 A crédito con el proveedor</option>{% for m in medios %}{% if m.id != pg.medio_id %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endif %}{% endfor %}</select>
+            <button class="btn sm sec" style="padding:2px 8px">Cambiar</button></form>{% endif %}{% endfor %}
         <br><small class="muted">Esto es aparte de lo que pagó el cliente (abajo, en «Lo que pagó el cliente»).</small></p>
       {% if not c.anulada and current_user.puede('bodega') %}
       <details class="reverso" style="margin:-4px 0 10px"><summary class="btn ghost sm">✏️ Cambiar proveedor de esta compra</summary>
@@ -208,7 +214,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
 
     {% if clientes %}
     <details class="card">
-      <summary style="cursor:pointer"><b>¿Era a crédito?</b> <small class="muted">— si se registró como pagada por error</small></summary>
+      <summary style="cursor:pointer"><b>¿El CLIENTE quedó debiendo? (era a crédito)</b> <small class="muted">— si se registró como pagada por error{% if notas.compras %}. Ojo: esto es lo del cliente; lo del proveedor se cambia arriba, en el recuadro azul{% endif %}</small></summary>
       <form method="post" action="{{ url_for('venta_a_credito', vid=v.id) }}" style="margin-top:10px"
             data-confirm="¿Pasar {{ v.folio }} a crédito? El dinero sale de la caja y el cliente queda debiendo el total.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

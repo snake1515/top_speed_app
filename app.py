@@ -3664,7 +3664,7 @@ def compra_pago_medio(pid):
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
-    return redirect(url_for("compra_detalle", cid=cid))
+    return redirect(request.form.get("volver") or url_for("compra_detalle", cid=cid))
 
 
 @app.route("/compras/pago/<int:pid>/soporte")

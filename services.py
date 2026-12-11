@@ -1762,6 +1762,34 @@ def cambiar_pago_compra(pg, usuario, medio=None):
         raise ErrorNegocio(f"Ese pago ya está registrado con {medio.nombre}.")
     if pg.desde_caja and pg.mov_caja_id:
         anular_mov_caja(pg.mov_caja_id, usuario.id, f"Cambio de medio de pago · compra C-{c.numero:05d}")
+    if not pg.desde_caja and fuente_pago_compra(pg) == "mayor":
+        # salió de la caja mayor: esa salida (y su 4x1000) se reversa para que la plata vuelva a la caja mayor
+        from models import MovCajaMayor
+        mm = db.session.get(MovCajaMayor, pg.mov_mayor_id) if pg.mov_mayor_id else None
+        if mm is None:
+            mm = MovCajaMayor.query.filter_by(origen="pago_compra", anulado=False, ref_id=c.id, medio_id=pg.medio_id) \
+                .filter(db.func.round(MovCajaMayor.valor) == round(pg.valor or 0)).first()
+        compartido = mm is not None and PagoCompra.query.filter(PagoCompra.mov_mayor_id == mm.id, PagoCompra.id != pg.id).count()
+        if mm is not None and not mm.anulado and not compartido and round(mm.valor) == round(pg.valor or 0):
+            anular_caja_mayor(usuario, mm)
+        elif mm is not None and not mm.anulado:
+            # la salida pagó varias compras juntas: se registra la devolución solo de esta parte
+            db.session.add(MovCajaMayor(tipo="entrada", valor=round(pg.valor or 0), medio=pg.medio, origen="manual",
+                                        concepto=f"Pago de la compra C-{c.numero:05d} reversado (cambio de medio)"[:200],
+                                        usuario_id=usuario.id))
+        valor_mayor = round(pg.valor or 0)
+        if pg in c.pagos:   # anular la salida de la caja mayor ya quita el pago de la compra; si no, se quita aquí
+            c.pagado = max((c.pagado or 0) - (pg.valor or 0), 0)
+            c.pagos.remove(pg)
+        if pg in db.session:
+            db.session.delete(pg)
+        db.session.flush()
+        if medio is None:
+            if not c.vence:
+                c.vence = (c.fecha.date() if c.fecha else ahora().date()) + timedelta(days=30)
+            return f"Pago de {pesos(valor_mayor)} ({antes}) quitado y devuelto a la caja mayor: la compra C-{c.numero:05d} queda a crédito."
+        pagar_desde_caja_mayor(usuario, "proveedor", valor_mayor, medio, compra=c)
+        return f"Pago de {pesos(valor_mayor)} de la compra C-{c.numero:05d}: {antes} → {medio.nombre} (caja mayor)."
     if medio is None:
         c.pagado = max((c.pagado or 0) - (pg.valor or 0), 0)
         if not c.vence:
@@ -2190,8 +2218,9 @@ def anular_caja_mayor(usuario, mm):
         anular_mov_caja(mm.mov_caja_id, usuario.id, f"Reverso caja mayor: {mm.concepto}"[:200])
     if mm.origen == "pago_compra" and mm.ref_id:
         c = db.session.get(Compra, mm.ref_id)
-        pg = next((p for p in reversed(c.pagos) if not p.desde_caja and round(p.valor) == round(mm.valor)
-                   and p.medio_id == mm.medio_id), None) if c else None
+        pg = (next((p for p in c.pagos if p.mov_mayor_id == mm.id), None)
+              or next((p for p in reversed(c.pagos) if not p.desde_caja and not p.mov_mayor_id and round(p.valor) == round(mm.valor)
+                       and p.medio_id == mm.medio_id), None)) if c else None
         if pg is not None:
             c.pagos.remove(pg)
             c.pagado = max((c.pagado or 0) - mm.valor, 0)
