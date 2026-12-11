@@ -50,6 +50,7 @@
         <div class="row" style="gap:6px;margin-top:4px">
           <button type="button" class="btn ghost sm b-buscar">🔍 Buscar otro</button>
           <button type="button" class="btn ghost sm b-crear">＋ Crear nuevo</button>
+          <button type="button" class="btn ghost sm b-dividir" title="Esta línea es un combo: repártela en dos repuestos">✂ Dividir</button>
         </div>
         <div class="buscar" hidden><input class="input q" placeholder="Código o nombre…"><div class="res"></div></div>
         <small class="estado"></small>
@@ -58,7 +59,7 @@
         <option value="auto">Cruzar con lo registrado</option><option value="nuevo">Entra como compra nueva</option><option value="omitir">Omitir</option></select></td>
     </tr>{% endfor %}</tbody>
   </table></div>
-  <p class="hint">★ = emparejado igual que la vez pasada. «Cruzar con lo registrado» usa primero las compras pendientes de este proveedor con ese repuesto (ej. las de arrastre) y lo que sobre entra como compra nueva a crédito. Al final te lleva a Cuentas por pagar con todo seleccionado para pagar (BOLD, efectivo, mixto…).</p>
+  <p class="hint">✂ Dividir: si el proveedor cobra un combo que ustedes venden por separado (ej. COMBO FAROLA → carenaje + farola), parte la línea en dos y reparte el costo como quieras (cada parte con su costo u.). ★ = emparejado igual que la vez pasada. «Cruzar con lo registrado» usa primero las compras pendientes de este proveedor con ese repuesto (ej. las de arrastre) y lo que sobre entra como compra nueva a crédito. Al final te lleva a Cuentas por pagar con todo seleccionado para pagar (BOLD, efectivo, mixto…).</p>
   <button class="btn lg" style="width:100%">Registrar cruce y pasar a pagar</button>
   </div>
 </form>
@@ -99,7 +100,7 @@ table.cruce tr.aprendido td:first-child{border-left:3px solid #178a4c}
     });
     document.getElementById('t-cruce').textContent = fmt(t); document.getElementById('t-falta').textContent = f;
   }
-  document.querySelectorAll('table.cruce tbody tr').forEach(tr => {
+  function bind(tr){
     const recalc = () => { fila(tr); totales(); };
     tr.querySelector('.iva').addEventListener('change', () => {
       const cant = num(tr.querySelector('[name^=cant_]').value) || +tr.dataset.cant;
@@ -122,8 +123,22 @@ table.cruce tr.aprendido td:first-child{border-left:3px solid #178a4c}
       const j = await r.json(); if (!r.ok || !j.ok) { alert(j.error || (j.errores || []).join(' ') || 'No se pudo crear'); return; }
       const o = new Option((j.producto.interno || '') + ' · ' + j.producto.nombre + ' (nuevo)', j.producto.id); sel.add(o); sel.value = j.producto.id;
       tr.querySelector('.accion').value = 'nuevo'; recalc(); };
+    tr.querySelector('.b-dividir').onclick = () => {
+      const N = document.querySelector('[name=n]'), k = +N.value, old = tr.dataset.i, nuevo = tr.cloneNode(true);
+      nuevo.dataset.i = k; nuevo.querySelectorAll('[name]').forEach(e => e.name = e.name.replace(new RegExp('_' + old + '$'), '_' + k));
+      [...tr.querySelectorAll('select')].forEach((s, j) => nuevo.querySelectorAll('select')[j].value = s.value);
+      nuevo.querySelector('.prod').value = ''; nuevo.querySelector('.accion').value = 'nuevo'; tr.querySelector('.accion').value = 'nuevo';
+      nuevo.querySelector('td').textContent = '↳'; nuevo.querySelector('.buscar').hidden = true;
+      const c = num(tr.querySelector('.costo').value), sub = +tr.dataset.sub, c1 = Math.round(c / 2);
+      tr.querySelector('.costo').value = c1; nuevo.querySelector('.costo').value = c - c1;
+      tr.dataset.sub = Math.round(sub / 2); nuevo.dataset.sub = sub - Math.round(sub / 2);
+      [tr, nuevo].forEach(x => { if (!x.querySelector('.div')) { const h = document.createElement('input'); h.type = 'hidden'; h.className = 'div'; x.querySelector('td:nth-child(2)').appendChild(h); }
+        x.querySelector('.div').name = 'div_' + x.dataset.i; x.querySelector('.div').value = '1'; x.style.background = '#fffaf0'; });
+      tr.after(nuevo); N.value = k + 1; bind(nuevo); fila(tr); totales();
+      nuevo.querySelector('.b-buscar').click(); };
     fila(tr);
-  });
+  }
+  document.querySelectorAll('table.cruce tbody tr').forEach(bind);
   totales();
   document.getElementById('todo-nuevo').addEventListener('change', e => {
     document.querySelectorAll('table.cruce tbody tr').forEach(tr => { const a = tr.querySelector('.accion');

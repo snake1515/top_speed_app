@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Dividir {{ p.nombre }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>✂ Dividir repuesto</h1>
+    <p>Sale <b>{{ p.nombre }}</b> del inventario y entran las partes en que lo divides, repartiendo su costo. No mueve plata ni cambia la compra al proveedor.</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('producto_detalle', pid=p.id) }}">← Volver</a></div>
+</div>
+<form method="post" class="card" id="f-div" style="max-width:980px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+    <div><small class="muted">Repuesto</small><br><b>{{ p.nombre }}</b> <span class="mono muted">{{ p.codigo_interno or p.codigo }}</span></div>
+    <div><small class="muted">En stock</small><br><b>{{ p.stock|cant }}</b></div>
+    <div><small class="muted">Costo promedio</small><br><b>{{ p.costo_promedio|pesos }}</b></div>
+    <div class="field" style="margin:0"><label>¿Cuántos divides?</label><input class="input" name="cantidad" id="d-cant" value="1" inputmode="decimal" style="width:90px;text-align:right"></div>
+    <div><small class="muted">Costo a repartir</small><br><b id="d-total" style="font-size:1.2rem"></b></div>
+  </div>
+  <div class="row" style="gap:8px;margin-bottom:6px;align-items:center">
+    <span class="muted">Repartir el costo:</span>
+    <button type="button" class="btn sm sec" id="b-iguales">En partes iguales</button>
+    <label class="check" style="margin:0"><input type="radio" name="modo" value="pct" checked> por %</label>
+    <label class="check" style="margin:0"><input type="radio" name="modo" value="val"> por valor</label>
+  </div>
+  <div class="table-wrap"><table class="lines" id="t-partes">
+    <thead><tr><th style="min-width:340px">Se convierte en</th><th class="num">Cantidad</th><th class="num">%</th><th class="num">Costo total</th><th class="num">Costo u.</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <button type="button" class="btn ghost sm" id="b-mas">＋ Otra parte</button>
+  <p id="d-cuadre" style="margin:10px 0"></p>
+  <div class="field"><label>Nota (opcional)</label><input class="input" name="nota" placeholder="Ej. el combo se vende por separado: carenaje y farola"></div>
+  <button class="btn lg" id="b-ok" style="width:100%">Dividir</button>
+</form>
+<template id="tpl-parte"><tr>
+  <td><input type="hidden" name="parte_producto" class="pid">
+    <div class="sel-nombre"><span class="muted">— sin elegir —</span></div>
+    <div class="row" style="gap:6px;margin-top:4px">
+      <input class="input q" placeholder="Buscar repuesto existente…" style="flex:1">
+      <button type="button" class="btn ghost sm b-crear">＋ Crear nuevo</button>
+    </div>
+    <div class="res"></div></td>
+  <td class="num"><input class="input qty" name="parte_cantidad" value="1" style="width:70px;text-align:right" inputmode="decimal"></td>
+  <td class="num"><input class="input pct" style="width:70px;text-align:right" inputmode="decimal"></td>
+  <td class="num"><input class="input val" name="parte_costo" style="width:110px;text-align:right" inputmode="numeric"></td>
+  <td class="num cu muted"></td>
+  <td><button type="button" class="btn ghost sm b-quitar" title="Quitar">✕</button></td>
+</tr></template>
+<style>#t-partes .res{max-height:170px;overflow:auto;border:1px solid #eee;border-radius:8px;margin-top:4px}#t-partes .res:empty{display:none}
+#t-partes .res button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:6px 8px;cursor:pointer;font-size:.85rem}
+#t-partes .res button:hover{background:#fff8dc}.sel-nombre b{font-size:.95rem}</style>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const COSTO = {{ (p.costo_promedio or 0)|round(4) }}, NOMBRE = {{ p.nombre|tojson }};
+  const T = document.querySelector('#t-partes tbody'), fmt = v => '$ ' + Math.round(v).toLocaleString('es-CO');
+  const total = () => Math.round((num(document.getElementById('d-cant').value) || 0) * COSTO);
+  const modo = () => document.querySelector('[name=modo]:checked').value;
+  const filas = () => [...T.querySelectorAll('tr')];
+  function recalc(desde){
+    const tot = total(); document.getElementById('d-total').textContent = fmt(tot);
+    filas().forEach(tr => {
+      const p = tr.querySelector('.pct'), v = tr.querySelector('.val');
+      if (modo() === 'pct' && desde !== 'val') v.value = Math.round(tot * (num(p.value) || 0) / 100);
+      else if (tot) p.value = Math.round((num(v.value) || 0) / tot * 1000) / 10;
+      const q = num(tr.querySelector('.qty').value) || 0; tr.querySelector('.cu').textContent = q ? fmt((num(v.value) || 0) / q) : '';
+    });
+    // el último absorbe el redondeo cuando se reparte por %
+    if (modo() === 'pct' && desde !== 'val' && filas().length) {
+      const s = filas().reduce((a, tr) => a + (num(tr.querySelector('.val').value) || 0), 0), last = filas().at(-1).querySelector('.val');
+      const sp = filas().reduce((a, tr) => a + (num(tr.querySelector('.pct').value) || 0), 0);
+      if (Math.abs(sp - 100) < 0.01) last.value = (num(last.value) || 0) + (tot - s);
+    }
+    const suma = filas().reduce((a, tr) => a + (num(tr.querySelector('.val').value) || 0), 0), dif = tot - suma, c = document.getElementById('d-cuadre');
+    const sinProd = filas().filter(tr => !tr.querySelector('.pid').value).length;
+    c.innerHTML = dif === 0 ? '<b style="color:#178a4c">✔ El costo cuadra: ' + fmt(suma) + '</b>' : (dif > 0 ? 'Falta repartir <b>' + fmt(dif) + '</b>' : '<b style="color:#c0392b">Te pasaste por ' + fmt(-dif) + '</b>');
+    if (sinProd) c.innerHTML += ' · <span style="color:#c0392b">' + sinProd + ' parte(s) sin repuesto</span>';
+    document.getElementById('b-ok').disabled = !(dif === 0 && !sinProd && filas().length >= 2 && tot > 0);
+  }
+  function iguales(){ const n = filas().length; if (!n) return; document.querySelector('[name=modo][value=pct]').checked = true;
+    filas().forEach((tr, i) => tr.querySelector('.pct').value = i < n - 1 ? Math.floor(1000 / n) / 10 : Math.round((100 - Math.floor(1000 / n) / 10 * (n - 1)) * 10) / 10);
+    recalc(); }
+  function elegir(tr, id, txt){ tr.querySelector('.pid').value = id; tr.querySelector('.sel-nombre').innerHTML = '<b></b>'; tr.querySelector('.sel-nombre b').textContent = txt;
+    tr.querySelector('.res').innerHTML = ''; tr.querySelector('.q').value = ''; recalc(); }
+  function agregar(){
+    const tr = document.getElementById('tpl-parte').content.firstElementChild.cloneNode(true); T.appendChild(tr);
+    const q = tr.querySelector('.q'), res = tr.querySelector('.res'); let t;
+    q.addEventListener('input', () => { clearTimeout(t); if (q.value.trim().length < 2) { res.innerHTML = ''; return; } t = setTimeout(async () => {
+      const l = await (await fetch('{{ url_for("api_productos") }}?q=' + encodeURIComponent(q.value))).json(); res.innerHTML = '';
+      l.filter(x => x.id != {{ p.id }}).slice(0, 12).forEach(x => { const b = document.createElement('button'); b.type = 'button';
+        b.textContent = (x.interno || x.codigo) + ' · ' + x.nombre + (x.virtual ? ' (virtual)' : ' (stock ' + x.stock + ')');
+        b.onclick = () => elegir(tr, x.id, b.textContent); res.appendChild(b); });
+      if (!l.length) res.innerHTML = '<div class="muted" style="padding:6px">No existe: usa «Crear nuevo»</div>'; }, 200); });
+    tr.querySelector('.b-crear').onclick = async () => {
+      const nombre = prompt('Nombre del repuesto nuevo:', q.value || NOMBRE.replace(/^COMBO\s+/i, '')); if (!nombre) return;
+      const v = num(tr.querySelector('.val').value) || 0, cu = v / (num(tr.querySelector('.qty').value) || 1);
+      const r = await fetch('{{ url_for("api_producto_nuevo") }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+        body: JSON.stringify({nombre, codigo: '', precio: Math.round(cu * 1.3 / 100) * 100})});
+      const j = await r.json(); if (!r.ok || !j.ok) { alert(j.error || (j.errores || []).join(' ') || 'No se pudo crear'); return; }
+      elegir(tr, j.producto.id, (j.producto.interno || '') + ' · ' + j.producto.nombre + ' (nuevo)'); };
+    tr.querySelector('.b-quitar').onclick = () => { if (filas().length > 2) { tr.remove(); recalc(); } };
+    tr.querySelector('.pct').addEventListener('input', () => { document.querySelector('[name=modo][value=pct]').checked = true; recalc('pct'); });
+    tr.querySelector('.val').addEventListener('input', () => { document.querySelector('[name=modo][value=val]').checked = true; recalc('val'); });
+    tr.querySelector('.qty').addEventListener('input', () => recalc());
+    return tr;
+  }
+  agregar(); agregar(); iguales();
+  document.getElementById('b-mas').onclick = () => { agregar(); iguales(); };
+  document.getElementById('b-iguales').onclick = iguales;
+  document.getElementById('d-cant').addEventListener('input', () => recalc());
+  document.querySelectorAll('[name=modo]').forEach(r => r.addEventListener('change', () => recalc()));
+  document.getElementById('f-div').addEventListener('submit', () => filas().forEach(tr => { const v = tr.querySelector('.val'); v.value = num(v.value) || 0; }));
+})();
+</script>
+{% endblock %}

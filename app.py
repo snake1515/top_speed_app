@@ -3054,6 +3054,59 @@ def por_surtir():
                            total_costo=sum(r["costo"] for r in resumen))
 
 
+@app.route("/productos/<int:pid>/dividir", methods=["GET", "POST"])
+@requiere("bodega")
+def producto_dividir(pid):
+    """Desarme: dividir un repuesto en otros (ej. COMBO FAROLA → CARENAJE + FAROLA) repartiendo su costo."""
+    p = get_or_404(Producto, pid)
+    if request.method == "POST":
+        f = request.form
+        ids, cants, costos = f.getlist("parte_producto"), f.getlist("parte_cantidad"), f.getlist("parte_costo")
+        partes = []
+        for i in range(max(len(ids), len(cants), len(costos))):
+            prod = db.session.get(Producto, int(ids[i])) if i < len(ids) and ids[i].isdigit() else None
+            q = n(cants[i]) if i < len(cants) else 0
+            c = n(costos[i]) if i < len(costos) else 0
+            if prod is not None or q or c:
+                partes.append((prod, q, c))
+        try:
+            d = services.desarmar(current_user, p, n(f.get("cantidad")), partes, f.get("nota"))
+            avisar_cambio("Inventario", f"Desarme {d.folio}: {p.nombre}",
+                          "Se dividió en " + ", ".join(f"{cant(it.cantidad)} {it.producto.nombre} ({pesos(it.costo_total)})" for it in d.partes),
+                          url_for("desarme_detalle", did=d.id))
+            db.session.commit()
+            flash(f"Desarme {d.folio} registrado: salió {cant(d.cantidad)} {p.nombre} y entraron " +
+                  ", ".join(f"{cant(it.cantidad)} {it.producto.nombre}" for it in d.partes) + ".", "ok")
+            return redirect(url_for("desarme_detalle", did=d.id))
+        except ErrorNegocio as e:
+            db.session.rollback()
+            errores_flash(e)
+    return render_template("producto_dividir.html", p=p)
+
+
+@app.route("/desarmes/<int:did>")
+@requiere("bodega")
+def desarme_detalle(did):
+    from models import Desarme
+    return render_template("desarme_detalle.html", d=get_or_404(Desarme, did))
+
+
+@app.route("/desarmes/<int:did>/anular", methods=["POST"])
+@requiere("admin")
+def desarme_anular(did):
+    from models import Desarme
+    d = get_or_404(Desarme, did)
+    try:
+        services.anular_desarme(d, current_user)
+        avisar_cambio("Inventario", f"Desarme {d.folio} anulado", d.producto.nombre, url_for("desarme_detalle", did=d.id))
+        db.session.commit()
+        flash(f"Desarme {d.folio} anulado: el inventario volvió a como estaba.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("desarme_detalle", did=did))
+
+
 @app.route("/productos/<int:pid>/eliminar", methods=["POST"])
 @requiere("admin")
 def producto_eliminar(pid):
@@ -3648,7 +3701,9 @@ def compra_cruzar_registrar():
                 raise ErrorNegocio(f"Línea {i + 1} ({f.get(f'texto_{i}')}): elige a qué repuesto corresponde, créalo u omítela.")
             cant, costo = n(f.get(f"cant_{i}")), round(n(f.get(f"costo_{i}")))
             ref = db.session.query(ProveedorRef).filter_by(proveedor_id=prov.id, clave=cp.clave(f.get(f"codigo_{i}"), f.get(f"texto_{i}"))).first()
-            if ref is None:
+            if f.get(f"div_{i}"):
+                pass   # línea dividida (combo): no se aprende un único repuesto para ese nombre del proveedor
+            elif ref is None:
                 db.session.add(ProveedorRef(proveedor_id=prov.id, clave=cp.clave(f.get(f"codigo_{i}"), f.get(f"texto_{i}")),
                                             texto=f"{f.get(f'codigo_{i}')} {f.get(f'texto_{i}')}"[:200], producto_id=pid))
                 aprendidas += 1

@@ -1641,6 +1641,61 @@ def pagar_compras(usuario, selecciones, pagos, soporte=None):
     return f"{len(plan)} compra(s) pagadas por {pesos(total)}: " + " · ".join(detalle)
 
 
+def desarmar(usuario, producto, cantidad, partes, nota=""):
+    """Divide `cantidad` unidades de `producto` en otras: partes = [(producto, cantidad, costo_total)].
+    El costo de lo que sale (al costo promedio) se reparte entre las partes; deben sumar lo mismo."""
+    from models import Desarme, DesarmeItem
+    errores = []
+    cantidad = float(cantidad or 0)
+    if producto is None or not producto.activo:
+        errores.append("El repuesto no existe o está inactivo.")
+    if cantidad <= 0:
+        errores.append("Escribe cuántas unidades vas a dividir.")
+    elif producto is not None and (producto.stock or 0) + TOL < cantidad:
+        errores.append(f"Solo hay {cant(producto.stock)} de «{producto.nombre}»: no puedes dividir {cant(cantidad)}.")
+    partes = [(p, float(q or 0), round(float(c or 0))) for p, q, c in partes if p is not None or q or c]
+    if len(partes) < 2:
+        errores.append("Elige al menos dos repuestos en los que se divide.")
+    for p, q, c in partes:
+        if p is None:
+            errores.append("Hay una parte sin repuesto: búscalo o créalo.")
+        elif producto is not None and p.id == producto.id:
+            errores.append("Una parte no puede ser el mismo repuesto que divides.")
+        if q <= 0:
+            errores.append(f"La cantidad de «{p.nombre if p else 'una parte'}» debe ser mayor a 0.")
+        if c < 0:
+            errores.append("Ningún costo puede ser negativo.")
+    total = round(cantidad * (producto.costo_promedio or 0)) if producto is not None else 0
+    if not errores and abs(sum(c for _, _, c in partes) - total) > 1:
+        errores.append(f"Los costos de las partes suman {pesos(sum(c for _, _, c in partes))} y deben sumar {pesos(total)} "
+                       f"(lo que vale lo que divides al costo promedio).")
+    if errores:
+        raise ErrorNegocio(errores)
+    d = Desarme(numero=siguiente("sig_desarme"), producto=producto, cantidad=cantidad, costo_total=total,
+                nota=(nota or "").strip()[:300] or None, usuario_id=usuario.id)
+    db.session.add(d)
+    db.session.flush()
+    salida(producto, cantidad, "desarme_salida", d.folio, "desarme", d.id, usuario.id,
+           f"Dividido en: " + ", ".join(p.nombre for p, _, _ in partes))
+    for p, q, c in partes:
+        d.partes.append(DesarmeItem(producto=p, cantidad=q, costo_total=c))
+        entrada(p, q, c / q, "desarme_entrada", d.folio, "desarme", d.id, usuario.id, f"Sale de {producto.nombre}")
+    return d
+
+
+def anular_desarme(d, usuario):
+    if d.anulado:
+        raise ErrorNegocio("Ese desarme ya está anulado.")
+    for it in d.partes:
+        if (it.producto.stock or 0) + TOL < it.cantidad:
+            raise ErrorNegocio(f"No se puede anular: de «{it.producto.nombre}» quedan {cant(it.producto.stock)} y el desarme metió {cant(it.cantidad)} (ya se vendieron).")
+    for it in d.partes:
+        salida(it.producto, it.cantidad, "anula_desarme", d.folio, "desarme", d.id, usuario.id, "Anulación del desarme")
+    entrada(d.producto, d.cantidad, d.costo_total / d.cantidad if d.cantidad else 0, "anula_desarme", d.folio, "desarme", d.id,
+            usuario.id, "Anulación del desarme")
+    d.anulado = True
+
+
 def cambiar_proveedor_compra(c, nuevo, usuario):
     """Cambia el proveedor de una compra (ej. una de arrastre donde se escribió mal dónde se compró): la compra, sus
     pagos en caja y caja mayor, y el «dónde se compra» de los repuestos de arrastre. No cambia valores ni stock."""

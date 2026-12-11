@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Desarme {{ d.folio }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Desarme {{ d.folio }} {% if d.anulado %}<span class="badge err">Anulado</span>{% endif %}</h1>
+    <p>{{ d.fecha|fh }} · {{ d.usuario.nombre if d.usuario else '' }}</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('producto_detalle', pid=d.producto_id) }}">← {{ d.producto.nombre }}</a></div>
+</div>
+<div class="card">
+  <p style="margin-top:0">Salió <b>{{ d.cantidad|cant }} × {{ d.producto.nombre }}</b> <span class="mono muted">{{ d.producto.codigo_interno or d.producto.codigo }}</span> — costo {{ d.costo_total|pesos }}</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Entró</th><th class="num">Cantidad</th><th class="num">Costo total</th><th class="num">Costo unitario</th><th class="num">% del costo</th></tr></thead>
+    <tbody>{% for it in d.partes %}<tr>
+      <td><a href="{{ url_for('producto_detalle', pid=it.producto_id) }}"><b>{{ it.producto.nombre }}</b></a> <span class="mono muted">{{ it.producto.codigo_interno or it.producto.codigo }}</span></td>
+      <td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ it.costo_total|pesos }}</td><td class="num">{{ it.costo_unitario|pesos }}</td>
+      <td class="num">{{ ((it.costo_total / d.costo_total * 100) if d.costo_total else 0)|round(1) }}%</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if d.nota %}<p class="note">📝 {{ d.nota }}</p>{% endif %}
+  {% if not d.anulado and current_user.puede('admin') %}
+  <form method="post" action="{{ url_for('desarme_anular', did=d.id) }}" data-confirm="¿Anular el desarme {{ d.folio }}? Las partes salen del inventario y el repuesto original vuelve.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger sm">Anular desarme</button></form>{% endif %}
+</div>
+{% endblock %}

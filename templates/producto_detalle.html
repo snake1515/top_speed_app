@@ -52,6 +52,8 @@
     </dl>
     {% if p.descripcion %}<p class="muted">{{ p.descripcion }}</p>{% endif %}
     {% if p.en_tienda and p.activo %}<a href="{{ url_for('tienda_producto', pid=p.id) }}" target="_blank">Ver en la tienda ↗</a>{% endif %}
+    {% if current_user.puede('bodega') and (p.stock or 0) > 0 %}
+    <a class="btn sec sm" style="margin-top:12px" href="{{ url_for('producto_dividir', pid=p.id) }}">✂ Dividir en otros repuestos</a>{% endif %}
     {% if current_user.puede('admin') %}
     <form method="post" action="{{ url_for('producto_eliminar', pid=p.id) }}" style="margin-top:12px"
           data-confirm="¿Eliminar «{{ p.nombre }}»? Si nunca tuvo movimientos se borra; si ya tiene compras o ventas queda inactivo.">

@@ -71,6 +71,9 @@ TIPOS_MOV = {
     "ajuste_salida": "Ajuste (salida)",
     "anula_ajuste": "Anulación de ajuste",
     "carga": "Carga masiva",
+    "desarme_salida": "Desarme (sale)",
+    "desarme_entrada": "Desarme (entra)",
+    "anula_desarme": "Anulación de desarme",
 }
 CATEGORIAS_CAJA_MENOR = ["Transporte y domicilios", "Mensajería", "Aseo y cafetería", "Papelería", "Alimentación",
                          "Mantenimiento menor", "Herramienta menor", "Otros"]
@@ -213,6 +216,7 @@ class Config(db.Model):
     sig_cod_interno = db.Column(db.Integer, nullable=False, default=0)  # el primero es 0000
     sig_anulacion = db.Column(db.Integer, nullable=False, default=1)
     sig_dev_compra = db.Column(db.Integer, nullable=False, default=1)
+    sig_desarme = db.Column(db.Integer, default=1)
     sig_aporte = db.Column(db.Integer, nullable=False, default=1)
     # Facturación electrónica con el facturador gratuito de la DIAN (se digita allá; aquí se lleva el control)
     fe_activa = db.Column(db.Boolean, nullable=False, default=False)
@@ -687,6 +691,42 @@ class MensajeLectura(db.Model):
     usuario = db.relationship("Usuario")
     fecha = db.Column(db.DateTime, nullable=False, default=ahora)
     __table_args__ = (db.UniqueConstraint("mensaje_id", "usuario_id"),)
+
+
+class Desarme(db.Model):
+    """Dividir un repuesto en otros (ej. COMBO FAROLA → CARENAJE + FAROLA): sale el original y entran las partes,
+    repartiendo su costo como se elija. No mueve plata."""
+    __tablename__ = "ts_desarmes"
+    id = db.Column(db.Integer, primary_key=True)
+    numero = db.Column(db.Integer, nullable=False)
+    fecha = db.Column(db.DateTime, nullable=False, default=ahora)
+    producto_id = db.Column(db.Integer, db.ForeignKey("ts_productos.id"), nullable=False)
+    producto = db.relationship("Producto")
+    cantidad = db.Column(db.Float, nullable=False)
+    costo_total = db.Column(db.Float, nullable=False, default=0)
+    nota = db.Column(db.String(300))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    usuario = db.relationship("Usuario")
+    anulado = db.Column(db.Boolean, nullable=False, default=False)
+    partes = db.relationship("DesarmeItem", backref="desarme", cascade="all, delete-orphan", order_by="DesarmeItem.id")
+
+    @property
+    def folio(self):
+        return f"D-{self.numero:04d}"
+
+
+class DesarmeItem(db.Model):
+    __tablename__ = "ts_desarme_items"
+    id = db.Column(db.Integer, primary_key=True)
+    desarme_id = db.Column(db.Integer, db.ForeignKey("ts_desarmes.id"), nullable=False, index=True)
+    producto_id = db.Column(db.Integer, db.ForeignKey("ts_productos.id"), nullable=False)
+    producto = db.relationship("Producto")
+    cantidad = db.Column(db.Float, nullable=False)
+    costo_total = db.Column(db.Float, nullable=False, default=0)
+
+    @property
+    def costo_unitario(self):
+        return self.costo_total / self.cantidad if self.cantidad else 0
 
 
 class ProveedorRef(db.Model):
