@@ -647,11 +647,15 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
     usados_wompi = []
     for pg in pagos or []:
         try:
-            mid, val = int(pg["medio_id"]), round(float(pg["valor"]))
-        except (KeyError, TypeError, ValueError):
-            raise ErrorNegocio("Hay un pago con datos inválidos.")
+            val = round(float(pg.get("valor") or 0))
+        except (TypeError, ValueError, AttributeError):
+            val = 0
         if val <= 0:
-            continue
+            continue   # líneas de pago vacías o en 0 (ej. un medio que se tocó y no se usó) no cuentan
+        try:
+            mid = int(pg["medio_id"])
+        except (KeyError, TypeError, ValueError):
+            raise ErrorNegocio("Hay un pago sin medio elegido: quítalo con la ✕ o elige el medio.")
         if mid not in medios:
             raise ErrorNegocio("Medio de pago desconocido.")
         ref = (pg.get("referencia") or "").strip()[:80] or None
