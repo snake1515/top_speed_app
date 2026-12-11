@@ -6,6 +6,7 @@
   <div class="actions">
     <a class="btn sm {{ 'dark' if not solo_vencidas else 'sec' }}" href="{{ url_for('cuentas_por_pagar') }}">Todas</a>
     <a class="btn sm {{ 'dark' if solo_vencidas else 'sec' }}" href="{{ url_for('cuentas_por_pagar', f='vencidas') }}">Solo vencidas</a>
+    {% if current_user.puede('bodega') %}<a class="btn sm" href="{{ url_for('compra_cruzar') }}">📄 Cruzar cotización (PDF)</a>{% endif %}
     {% if filas %}<a class="btn sm sec" href="{{ url_for('cuentas_por_pagar_reporte', fmt='pdf', f='vencidas' if solo_vencidas else none) }}" target="_blank">⤓ Reporte PDF</a>
     <a class="btn sm sec" href="{{ url_for('cuentas_por_pagar_reporte', fmt='xlsx', f='vencidas' if solo_vencidas else none) }}">⤓ Excel</a>{% endif %}
   </div>
@@ -147,6 +148,15 @@ tr.fila-compra.sel{background:#fff8dc}
     pintar(); });
   document.querySelectorAll('.ver-items').forEach(b => b.onclick = () => { const r = document.getElementById('items-' + b.dataset.cid);
     r.hidden = !r.hidden; b.textContent = r.hidden ? 'Ítems ▾' : 'Ítems ▴'; });
+  // llegada desde «Cruzar cotización»: compras e ítems ya seleccionados
+  (() => { const u = new URLSearchParams(location.search), sel = (u.get('sel') || '').split(',').filter(Boolean), its = new Set((u.get('its') || '').split(',').filter(Boolean));
+    if (!sel.length) return;
+    sel.forEach(cid => { const tr = document.querySelector('tr.fila-compra[data-cid="' + cid + '"]'); if (!tr) return;
+      tr.querySelector('.sel-compra').checked = true;
+      const cajas = [...document.querySelectorAll('input.sel-item[name="items_' + cid + '"]')].filter(i => !i.disabled);
+      if (its.size && cajas.length) { let parcial = false; cajas.forEach(i => { i.checked = its.has(i.value); if (!i.checked) parcial = true; });
+        if (parcial) { const r = document.getElementById('items-' + cid); if (r) r.hidden = false; } } });
+    pintar(); const p = document.querySelector('tr.fila-compra.sel'); if (p) p.scrollIntoView({block: 'center'}); })();
   document.getElementById('bp-limpiar').onclick = () => { document.querySelectorAll('.sel-compra,.sel-prov').forEach(c => c.checked = false); pintar(); };
   // ---- modal de pago con varios medios
   const M = document.getElementById('m-pagar'), L = document.getElementById('mp-lineas');

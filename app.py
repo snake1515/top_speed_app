@@ -3595,6 +3595,105 @@ def compra_cambiar_proveedor(cid):
     return redirect(request.form.get("volver") or url_for("compra_detalle", cid=cid))
 
 
+@app.route("/compras/cruzar", methods=["GET", "POST"])
+@requiere("bodega")
+def compra_cruzar():
+    """Cruzar una cotización / factura del proveedor (PDF) con nuestros repuestos y con lo ya registrado."""
+    import cotizacion_pdf as cp
+    proveedores = Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre).all()
+    if request.method == "POST":
+        prov = db.session.get(Proveedor, int(request.form.get("proveedor_id") or 0)) if (request.form.get("proveedor_id") or "").isdigit() else None
+        archivo = request.files.get("archivo")
+        if prov is None or not archivo or not archivo.filename.lower().endswith(".pdf"):
+            flash("Elige el proveedor y sube el PDF de la cotización o factura.", "err")
+            return redirect(url_for("compra_cruzar"))
+        datos = cp.leer_pdf(archivo)
+        if not datos or not datos["lineas"]:
+            flash("No pude leer líneas de repuestos en ese PDF. Si es una foto o un escaneo, regístralo a mano.", "err")
+            return redirect(url_for("compra_cruzar"))
+        filas, pendientes = cp.cruzar(datos, prov)
+        pend_json = {str(pid): [{"id": it.id, "compra": f"C-{it.compra.numero:05d}", "fecha": it.compra.fecha.strftime("%d/%m"),
+                                 "cant": it.cantidad - (it.devuelto or 0), "por_pagar": round(it.por_pagar), "costo": round(it.costo_unitario)}
+                                for it in items] for pid, items in pendientes.items()}
+        return render_template("compra_cruce.html", prov=prov, datos=datos, filas=filas, pend_json=pend_json)
+    tiger = next((p for p in proveedores if "TIGER" in (p.nombre or "").upper()), None)
+    return render_template("compra_cruce.html", proveedores=proveedores, prov_sel=tiger.id if tiger else None, datos=None)
+
+
+@app.route("/compras/cruzar/registrar", methods=["POST"])
+@requiere("bodega")
+def compra_cruzar_registrar():
+    import cotizacion_pdf as cp
+    from models import ProveedorRef
+    f = request.form
+    prov = get_or_404(Proveedor, int(f.get("proveedor_id") or 0))
+    filas, _ = None, None
+    nuevos, usar = [], {}   # usar: compra_id -> [item_ids]
+    avisos, aprendidas = [], 0
+    try:
+        pendientes = {}
+        for c in Compra.query.filter(Compra.anulada.is_(False), Compra.proveedor_id == prov.id, Compra.socio_id.is_(None)).order_by(Compra.fecha).all():
+            if c.saldo > 0.5:
+                services.sincronizar_items_pagados(c)
+                for it in c.items:
+                    if it.por_pagar > 0.5:
+                        pendientes.setdefault(it.producto_id, []).append(it)
+        tomados = set()
+        for i in range(int(f.get("n") or 0)):
+            accion = f.get(f"accion_{i}") or "auto"
+            pid = int(f.get(f"producto_{i}")) if (f.get(f"producto_{i}") or "").isdigit() else None
+            if accion == "omitir":
+                continue
+            if pid is None:
+                raise ErrorNegocio(f"Línea {i + 1} ({f.get(f'texto_{i}')}): elige a qué repuesto corresponde, créalo u omítela.")
+            cant, costo = n(f.get(f"cant_{i}")), round(n(f.get(f"costo_{i}")))
+            ref = db.session.query(ProveedorRef).filter_by(proveedor_id=prov.id, clave=cp.clave(f.get(f"codigo_{i}"), f.get(f"texto_{i}"))).first()
+            if ref is None:
+                db.session.add(ProveedorRef(proveedor_id=prov.id, clave=cp.clave(f.get(f"codigo_{i}"), f.get(f"texto_{i}")),
+                                            texto=f"{f.get(f'codigo_{i}')} {f.get(f'texto_{i}')}"[:200], producto_id=pid))
+                aprendidas += 1
+            elif ref.producto_id != pid:
+                ref.producto_id, ref.actualizado = pid, ahora()
+                aprendidas += 1
+            resto = cant
+            if accion == "auto":
+                for it in pendientes.get(pid, []):
+                    if resto <= 0 or it.id in tomados:
+                        continue
+                    q = it.cantidad - (it.devuelto or 0)
+                    tomados.add(it.id)
+                    usar.setdefault(it.compra_id, []).append(it.id)
+                    if abs(round(it.costo_unitario) - costo) > 1:
+                        avisos.append(f"{it.producto.nombre}: en C-{it.compra.numero:05d} está a {pesos(it.costo_unitario)} y el proveedor lo cobra a {pesos(costo)}")
+                    resto -= q
+            if resto > 0:
+                nuevos.append({"producto_id": pid, "cantidad": resto, "costo": costo, "credito": True})
+        c_nueva = None
+        if nuevos:
+            num = f.get("numero") or ""
+            c_nueva = registrar_compra(current_user, prov, nuevos, f"COT-{num}" if num else "", f"Líneas de la cotización {num} que no estaban registradas (cruce del PDF).",
+                                       fecha_form(f.get("fecha")), {"modo": "credito"}, int(n(f.get("plazo"), 15)))
+            db.session.flush()
+            usar[c_nueva.id] = [it.id for it in c_nueva.items]
+        db.session.commit()
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+        return redirect(url_for("compra_cruzar"))
+    partes = []
+    if c_nueva:
+        partes.append(f"Compra C-{c_nueva.numero:05d} creada con {len(nuevos)} línea(s) que no estaban registradas")
+    partes.append(f"{sum(len(v) for v in usar.values())} ítem(s) listos para pagar")
+    if aprendidas:
+        partes.append(f"{aprendidas} nombre(s) del proveedor aprendidos para la próxima vez")
+    flash(" · ".join(partes) + ". Revisa la selección abajo y dale «Pagar seleccionadas».", "ok")
+    for a in avisos[:8]:
+        flash("⚠ Precio distinto — " + a, "warn")
+    sel = ",".join(str(k) for k in usar)
+    its = ",".join(str(x) for v in usar.values() for x in v)
+    return redirect(url_for("cuentas_por_pagar", sel=sel, its=its))
+
+
 @app.route("/compras/<int:cid>/aplicar-a-favor", methods=["POST"])
 @requiere("admin")
 def compra_aplicar_a_favor(cid):

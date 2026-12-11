@@ -689,6 +689,19 @@ class MensajeLectura(db.Model):
     __table_args__ = (db.UniqueConstraint("mensaje_id", "usuario_id"),)
 
 
+class ProveedorRef(db.Model):
+    """Cómo escribe un proveedor un repuesto en sus cotizaciones (código + nombre, a veces cortados) y a cuál de
+    nuestros repuestos corresponde: se aprende al cruzar una cotización y se propone sola la próxima vez."""
+    __tablename__ = "ts_proveedor_refs"
+    id = db.Column(db.Integer, primary_key=True)
+    proveedor_id = db.Column(db.Integer, db.ForeignKey("ts_proveedores.id"), nullable=False, index=True)
+    clave = db.Column(db.String(200), nullable=False, index=True)   # código + nombre normalizados
+    texto = db.Column(db.String(200))                               # como viene en la cotización
+    producto_id = db.Column(db.Integer, db.ForeignKey("ts_productos.id"), nullable=False)
+    producto = db.relationship("Producto")
+    actualizado = db.Column(db.DateTime, default=ahora)
+
+
 class CambioReferencia(db.Model):
     """Historial de cada cambio en la referencia / motos donde sirve de un repuesto (quién, cuándo, antes y después)."""
     __tablename__ = "ts_cambios_referencia"

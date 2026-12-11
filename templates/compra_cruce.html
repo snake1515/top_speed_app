@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Cruzar cotización del proveedor{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Cruzar cotización del proveedor</h1>
+    <p>Sube el PDF que te da el proveedor: la app reconoce cada línea, la empareja con nuestros repuestos (y se acuerda para la próxima), te dice qué ya estaba registrado y deja todo listo para pagar.</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div>
+</div>
+
+{% if not datos %}
+<form class="card" method="post" enctype="multipart/form-data" style="max-width:640px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label>Proveedor</label>
+    <select class="input" name="proveedor_id" required><option value="">— Elige —</option>{% for p in proveedores %}<option value="{{ p.id }}" {{ 'selected' if p.id == prov_sel }}>{{ p.nombre }}</option>{% endfor %}</select></div>
+  <div class="field"><label>PDF de la cotización o factura</label><input class="input" type="file" name="archivo" accept="application/pdf" required>
+    <div class="hint">Funciona con los PDF que traen el texto (como las cotizaciones de Tiger). Una foto o un escaneo no se puede leer.</div></div>
+  <button class="btn lg">Leer y cruzar</button>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('compra_cruzar_registrar') }}" id="f-cruce">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="proveedor_id" value="{{ prov.id }}"><input type="hidden" name="n" value="{{ filas|length }}">
+  <div class="card" style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-end">
+    <div><small class="muted">Proveedor</small><br><b>{{ prov.nombre }}</b></div>
+    <div class="field" style="margin:0"><label>Nº cotización / factura</label><input class="input" name="numero" value="{{ datos.numero or '' }}" style="width:140px"></div>
+    <div class="field" style="margin:0"><label>Fecha</label><input class="input" name="fecha" value="{{ datos.fecha or '' }}" placeholder="dd/mm/aaaa" style="width:130px"></div>
+    <div class="field" style="margin:0"><label>Plazo (días)</label><input class="input" name="plazo" value="15" style="width:80px"></div>
+    <div><small class="muted">Total del PDF</small><br><b>{{ datos.total|pesos }}</b></div>
+    <div><small class="muted">Total cruzado (con IVA)</small><br><b id="t-cruce">—</b></div>
+    <div><small class="muted">Sin repuesto</small><br><b id="t-falta">—</b></div>
+  </div>
+  <div class="card"><div class="table-wrap"><table class="cruce">
+    <thead><tr><th>#</th><th>Lo que dice el proveedor</th><th class="num">Cant.</th><th class="num">V/u sin IVA</th><th>IVA</th><th class="num">Costo u. (c/IVA)</th><th style="min-width:300px">Nuestro repuesto</th><th>Qué hacer</th></tr></thead>
+    <tbody>{% for fl in filas %}{% set l = fl.l %}
+    <tr data-i="{{ fl.i }}" data-sub="{{ l.subtotal }}" data-cant="{{ l.cantidad }}" class="{{ 'aprendido' if fl.aprendido }}">
+      <td class="muted">{{ fl.i + 1 }}</td>
+      <td><b>{{ l.nombre }}</b><br><small class="mono muted">{{ l.codigo }}</small>
+        <input type="hidden" name="texto_{{ fl.i }}" value="{{ l.nombre }}"><input type="hidden" name="codigo_{{ fl.i }}" value="{{ l.codigo }}"></td>
+      <td class="num"><input class="input" name="cant_{{ fl.i }}" value="{{ l.cantidad|cant }}" style="width:60px;text-align:right"></td>
+      <td class="num">{{ l.vunit|pesos }}</td>
+      <td><select class="input iva" style="width:auto"><option value="19" {{ 'selected' if l.iva == 19 }}>19%</option><option value="0" {{ 'selected' if l.iva == 0 }}>0%</option></select></td>
+      <td class="num"><input class="input costo" name="costo_{{ fl.i }}" value="{{ fl.costo }}" style="width:90px;text-align:right"></td>
+      <td>
+        <select class="input prod" name="producto_{{ fl.i }}">
+          <option value="">— Elige —</option>
+          {% for p, s in fl.sug %}<option value="{{ p.id }}" {{ 'selected' if loop.first }}>{{ '★ ' if s >= 9 }}{{ p.codigo_interno or p.codigo }} · {{ p.nombre }}{{ ' (stock ' ~ (p.stock|cant) ~ ')' if not p.virtual else ' (virtual)' }}</option>{% endfor %}
+        </select>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <button type="button" class="btn ghost sm b-buscar">🔍 Buscar otro</button>
+          <button type="button" class="btn ghost sm b-crear">＋ Crear nuevo</button>
+        </div>
+        <div class="buscar" hidden><input class="input q" placeholder="Código o nombre…"><div class="res"></div></div>
+        <small class="estado"></small>
+      </td>
+      <td><select class="input accion" name="accion_{{ fl.i }}" style="width:auto">
+        <option value="auto">Cruzar con lo registrado</option><option value="nuevo">Entra como compra nueva</option><option value="omitir">Omitir</option></select></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="hint">★ = emparejado igual que la vez pasada. «Cruzar con lo registrado» usa primero las compras pendientes de este proveedor con ese repuesto (ej. las de arrastre) y lo que sobre entra como compra nueva a crédito. Al final te lleva a Cuentas por pagar con todo seleccionado para pagar (BOLD, efectivo, mixto…).</p>
+  <button class="btn lg" style="width:100%">Registrar cruce y pasar a pagar</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if datos %}
+<style>
+table.cruce td{vertical-align:top}
+table.cruce tr.aprendido td:first-child{border-left:3px solid #178a4c}
+.buscar .res{max-height:180px;overflow:auto;border:1px solid #eee;border-radius:8px;margin-top:4px}
+.buscar .res button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:6px 8px;cursor:pointer;font-size:.85rem}
+.buscar .res button:hover{background:#fff8dc}
+.estado{display:block;margin-top:4px}
+</style>
+<script>
+(function(){
+  const PEND = {{ pend_json|tojson }};
+  const fmt = v => '$ ' + Math.round(v).toLocaleString('es-CO');
+  function fila(tr){
+    const sub = +tr.dataset.sub, cant = num(tr.querySelector('[name^=cant_]').value) || +tr.dataset.cant;
+    const iva = +tr.querySelector('.iva').value, pid = tr.querySelector('.prod').value, acc = tr.querySelector('.accion').value;
+    const est = tr.querySelector('.estado'), pend = PEND[pid] || [];
+    if (acc === 'omitir') { est.innerHTML = '<span class="muted">No se registra.</span>'; return; }
+    if (!pid) { est.innerHTML = '<span style="color:#c0392b">⚠ Elige o crea el repuesto</span>'; return; }
+    if (acc === 'auto' && pend.length) {
+      let q = 0; const txt = pend.map(p => { q += p.cant; return p.compra + ' (' + p.fecha + ', ' + p.cant + ' u a ' + fmt(p.costo) + ')'; }).join(', ');
+      const costo = num(tr.querySelector('.costo').value), dif = pend.some(p => Math.abs(p.costo - costo) > 1);
+      est.innerHTML = '✔ Ya registrado en ' + txt + (cant > q ? ' · <b>' + (cant - q) + ' entra(n) nuevo(s)</b>' : '') + (dif ? ' <span style="color:#b7791f">· precio distinto</span>' : '');
+    } else est.innerHTML = '➕ Entra como compra nueva (' + cant + ' u)';
+  }
+  function totales(){
+    let t = 0, f = 0;
+    document.querySelectorAll('table.cruce tbody tr').forEach(tr => {
+      if (tr.querySelector('.accion').value === 'omitir') return;
+      t += num(tr.querySelector('.costo').value) * (num(tr.querySelector('[name^=cant_]').value) || 0);
+      if (!tr.querySelector('.prod').value) f++;
+    });
+    document.getElementById('t-cruce').textContent = fmt(t); document.getElementById('t-falta').textContent = f;
+  }
+  document.querySelectorAll('table.cruce tbody tr').forEach(tr => {
+    const recalc = () => { fila(tr); totales(); };
+    tr.querySelector('.iva').addEventListener('change', () => {
+      const cant = num(tr.querySelector('[name^=cant_]').value) || +tr.dataset.cant;
+      tr.querySelector('.costo').value = Math.round(+tr.dataset.sub * (1 + (+tr.querySelector('.iva').value) / 100) / cant); recalc(); });
+    tr.querySelectorAll('.prod,.accion,.costo,[name^=cant_]').forEach(e => e.addEventListener('change', recalc));
+    const box = tr.querySelector('.buscar'), q = box.querySelector('.q'), res = box.querySelector('.res'), sel = tr.querySelector('.prod');
+    tr.querySelector('.b-buscar').onclick = () => { box.hidden = !box.hidden; if (!box.hidden) { q.value = tr.querySelector('[name^=texto_]').value.split(' ').slice(0, 2).join(' '); q.dispatchEvent(new Event('input')); q.focus(); } };
+    let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+      const l = await (await fetch('{{ url_for("api_productos") }}?q=' + encodeURIComponent(q.value))).json();
+      res.innerHTML = ''; l.slice(0, 15).forEach(p => { const b = document.createElement('button'); b.type = 'button';
+        b.textContent = (p.interno || p.codigo) + ' · ' + p.nombre + (p.virtual ? ' (virtual)' : ' (stock ' + p.stock + ')');
+        b.onclick = () => { let o = [...sel.options].find(x => x.value == p.id); if (!o) { o = new Option(b.textContent, p.id); sel.add(o); }
+          sel.value = p.id; box.hidden = true; recalc(); }; res.appendChild(b); });
+      if (!l.length) res.innerHTML = '<div class="muted" style="padding:6px">Sin resultados</div>'; }, 200); });
+    tr.querySelector('.b-crear').onclick = async () => {
+      const nombre = prompt('Nombre del repuesto nuevo (como lo van a buscar ustedes):', tr.querySelector('[name^=texto_]').value); if (!nombre) return;
+      const costo = num(tr.querySelector('.costo').value);
+      const r = await fetch('{{ url_for("api_producto_nuevo") }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+        body: JSON.stringify({nombre, codigo: '', precio: Math.round(costo * 1.3 / 100) * 100})});
+      const j = await r.json(); if (!r.ok || !j.ok) { alert(j.error || (j.errores || []).join(' ') || 'No se pudo crear'); return; }
+      const o = new Option((j.producto.interno || '') + ' · ' + j.producto.nombre + ' (nuevo)', j.producto.id); sel.add(o); sel.value = j.producto.id;
+      tr.querySelector('.accion').value = 'nuevo'; recalc(); };
+    fila(tr);
+  });
+  totales();
+  document.getElementById('f-cruce').addEventListener('submit', e => {
+    const f = +document.getElementById('t-falta').textContent;
+    if (f && !confirm(f + ' línea(s) no tienen repuesto elegido. ¿Seguir? (Esas líneas darán error: elígelas u omítelas.)')) e.preventDefault();
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}
