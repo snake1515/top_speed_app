@@ -2236,7 +2236,7 @@ def mov_caja_mayor(usuario, tipo, valor, medio, concepto, categoria=None, a_caja
         raise ErrorNegocio(errores)
     if tipo == "salida":
         saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
-        extra = 0 if a_caja else gmf_de(medio, valor)
+        extra = 0 if (a_caja or sin_gmf) else gmf_de(medio, valor)
         if valor + extra > saldo + 0.5:
             raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en {medio.nombre}; no alcanza para sacar {pesos(valor)}"
                                + (f" más el 4x1000 ({pesos(extra)})." if extra else "."))
