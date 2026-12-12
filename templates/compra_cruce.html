@@ -49,7 +49,10 @@
   </div>
 
   <div class="progreso card"><span id="p-txt"></span><div class="barra"><i id="p-bar"></i></div>
-    <label class="check" style="margin-top:8px"><input type="checkbox" id="solo-faltan"> Mostrar solo las que faltan</label></div>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="solo-faltan"> Mostrar solo las que faltan</label>
+    {% if q.estado == 'pendiente' %}{% set h, tt = q.avance %}{% if h < tt %}
+    <button type="submit" form="f-faltantes" class="btn sm" style="margin-top:8px">⚡ Crear como nuevos los {{ tt - h }} que faltan</button>
+    {% endif %}{% endif %}</div>
 
   <div class="lineas">{% for fl in filas %}{% set l = fl.l %}
     <div class="ln card" data-i="{{ fl.i }}">
@@ -94,6 +97,7 @@
   {% endif %}
 </form>
 {% if q.estado == 'pendiente' %}
+<form id="f-faltantes" method="post" action="{{ url_for('cotprov_crear_faltantes', qid=q.id) }}" onsubmit="return confirm('Se van a crear como repuestos NUEVOS todas las líneas que no tienen repuesto, con el nombre y código del proveedor y el siguiente código interno de la app. Revisa antes que no estén ya creados con otro nombre. ¿Continuar?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>
 <form method="post" action="{{ url_for('cotprov_descartar', qid=q.id) }}" onsubmit="return confirm('¿Descartar esta cotización? No se carga nada al inventario.')" style="text-align:center;margin:8px 0 24px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">🗑 Descartar cotización</button></form>
 {% endif %}

@@ -3735,6 +3735,53 @@ def cotprov_elegir(qid):
     return jsonify(ok=True, hechas=hechas, total=total)
 
 
+@app.route("/compras/cotizaciones/<int:qid>/crear-faltantes", methods=["POST"])
+@requiere("bodega")
+def cotprov_crear_faltantes(qid):
+    """Crea como repuestos nuevos todas las líneas que no se han emparejado, tal cual vienen en la factura:
+    nombre del proveedor, código del proveedor, código interno siguiente de la app y precio por la regla de ganancia."""
+    import json, cotizacion_pdf as cp
+    from models import CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    if q.estado != "pendiente":
+        flash("Esta cotización ya no está pendiente.", "warn")
+        return redirect(url_for("cotprov_ver", qid=qid))
+    cfg, mapa, creados, nuevos_por_clave = config(), {str(k): v for k, v in q.mapa.items()}, [], {}
+    for i, l in enumerate(q.lineas):
+        if str(i) in mapa:
+            continue
+        k = cp.clave(l.get("codigo"), l.get("nombre"))
+        if k in nuevos_por_clave:           # la misma referencia repetida en la factura → un solo repuesto
+            mapa[str(i)] = nuevos_por_clave[k]
+            continue
+        costo = round(l["subtotal"] * (1 + l["iva"] / 100) / l["cantidad"]) if l.get("cantidad") else 0
+        cod = (l.get("codigo") or "").strip()[:60] or None
+        if cod and Producto.query.filter(Producto.codigo.ilike(cod)).first():
+            cod = None
+        pr = Producto(nombre=(l.get("nombre") or "REPUESTO").strip().upper()[:160], codigo=cod, stock=0, activo=True,
+                      donde_comprar=q.proveedor.nombre[:120])
+        pr.precio_detal = pr.precio_por_regla(cfg, costo) or 0
+        with db.session.no_autoflush:
+            asignar_codigo_interno(pr)
+            if not pr.codigo:
+                pr.codigo = pr.codigo_interno
+                if Producto.query.filter(Producto.codigo.ilike(pr.codigo)).first():
+                    pr.codigo = f"MS-{pr.codigo_interno}"
+        pr.actualizar_busqueda()
+        db.session.add(pr)
+        db.session.flush()
+        mapa[str(i)] = nuevos_por_clave[k] = pr.id
+        creados.append(pr)
+    q.elegidos, q.actualizado = json.dumps(mapa), ahora()
+    db.session.commit()
+    if creados:
+        flash(f"Se crearon {len(creados)} repuesto(s) nuevo(s) con los códigos internos {creados[0].codigo_interno} a "
+              f"{creados[-1].codigo_interno}. Ya puedes aprobar la cotización.", "ok")
+    else:
+        flash("No había líneas sin repuesto.", "ok")
+    return redirect(url_for("cotprov_ver", qid=qid))
+
+
 @app.route("/compras/cotizaciones/<int:qid>/descartar", methods=["POST"])
 @requiere("bodega")
 def cotprov_descartar(qid):
