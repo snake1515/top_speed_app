@@ -48,7 +48,11 @@
   <hr>
   <table>
     {% if v.descuento %}<tr><td>Subtotal</td><td class="r">{{ v.bruto|pesos }}</td></tr><tr><td>Descuento</td><td class="r">-{{ v.descuento|pesos }}</td></tr>{% endif %}
-    <tr><td class="lg">TOTAL</td><td class="r lg">{{ v.total|pesos }}</td></tr>
+    {% if v.mano_obra %}
+    <tr><td>Total repuestos</td><td class="r">{{ v.total|pesos }}</td></tr>
+    <tr><td>Mano de obra mecánico</td><td class="r">{{ v.mano_obra|pesos }}</td></tr>
+    <tr><td class="lg">TOTAL A PAGAR</td><td class="r lg">{{ (v.total + v.mano_obra)|pesos }}</td></tr>
+    {% else %}    <tr><td class="lg">TOTAL</td><td class="r lg">{{ v.total|pesos }}</td></tr>{% endif %}
     {% if v.iva %}<tr><td>IVA incluido</td><td class="r">{{ v.iva|pesos }}</td></tr>{% endif %}
     {% if v.devuelto %}<tr><td>Devoluciones</td><td class="r">-{{ v.devuelto|pesos }}</td></tr>{% endif %}
     {% for pg in v.pagos if not pg.anulado %}

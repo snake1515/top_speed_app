@@ -81,7 +81,7 @@ CATEGORIAS_CAJA_MENOR = ["Transporte y domicilios", "Mensajería", "Aseo y cafet
 CLASE_EGRESO = {"compra": "Pago a proveedor", "proveedor": "Pago a proveedor", "caja_menor": "Caja menor",
                 "gasto": "Gasto del negocio", "nomina": "Nómina", "devolucion": "Devolución a cliente",
                 "reverso": "Reversos", "manual": "Otras salidas", "ajuste": "Ajuste de caja",
-                "caja_mayor": "Traslado a caja mayor"}
+                "caja_mayor": "Traslado a caja mayor", "mecanico": "Pago al mecánico"}
 CATEGORIAS_GASTO = ["Arriendo", "Servicios públicos", "Internet y teléfono", "Transporte y domicilios",
                     "Publicidad", "Mantenimiento del local", "Papelería y empaques", "Impuestos",
                     "Contador", "Comisiones bancarias", "Fletes de devolución (contraentrega)", "Otros"]
@@ -224,6 +224,7 @@ class Config(db.Model):
     fe_url = db.Column(db.String(200))                  # dirección del facturador
     # "pedido": solo se facturan las ventas en las que el cliente pide factura · "todas": todas las ventas desde fe_desde
     fe_modo = db.Column(db.String(10), default="pedido")
+    mecanico_nombre = db.Column(db.String(80))          # el mecánico al que se le recauda la mano de obra
     fe_uvt = db.Column(db.Float, nullable=False, default=52374)      # valor UVT del año
     fe_tope_uvt = db.Column(db.Float, nullable=False, default=3500)  # tope de ingresos para no estar obligado
     fe_aviso_pct = db.Column(db.Float, nullable=False, default=80)   # avisar desde este % del tope
@@ -772,6 +773,38 @@ class CotizacionProv(db.Model):
         return len([i for i in self.mapa if i < n]), n
 
 
+class ManoObra(db.Model):
+    """Mano de obra del mecánico cobrada junto con una venta. La plata entra a la caja pero es del mecánico:
+    no cuenta como venta ni utilidad y queda «por pagar al mecánico» hasta que se le paga."""
+    __tablename__ = "ts_mano_obra"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
+    venta_id = db.Column(db.Integer, db.ForeignKey("ts_ventas.id"), index=True)
+    venta = db.relationship("Venta", backref=db.backref("manos_obra", lazy="dynamic"))
+    valor = db.Column(db.Float, nullable=False)
+    movs = db.Column(db.String(200))                    # ids de MovCaja con que entró la plata (puede ser mixto)
+    turno_id = db.Column(db.Integer, db.ForeignKey("ts_turnos.id"))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    pagado = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    pago_id = db.Column(db.Integer, db.ForeignKey("ts_pagos_mecanico.id"))
+    anulado = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class PagoMecanico(db.Model):
+    __tablename__ = "ts_pagos_mecanico"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
+    valor = db.Column(db.Float, nullable=False)
+    fuente = db.Column(db.String(10), nullable=False)   # caja / mayor
+    mov_caja_id = db.Column(db.Integer)
+    mov_mayor_id = db.Column(db.Integer)
+    nota = db.Column(db.String(200))
+    usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    usuario = db.relationship("Usuario")
+    anulado = db.Column(db.Boolean, nullable=False, default=False)
+    items = db.relationship("ManoObra", backref="pago", lazy="select")
+
+
 class ProveedorRef(db.Model):
     """Cómo escribe un proveedor un repuesto en sus cotizaciones (código + nombre, a veces cortados) y a cuál de
     nuestros repuestos corresponde: se aprende al cruzar una cotización y se propone sola la próxima vez."""
@@ -1164,6 +1197,7 @@ class Venta(db.Model):
     anulada_por = db.relationship("Usuario", foreign_keys=[anulada_por_id])
     anulada_reembolso = db.Column(db.String(255))  # "Efectivo|50000;Nequi|20000": lo que se le devolvió al cliente
     # factura electrónica hecha en el facturador gratuito de la DIAN
+    mano_obra = db.Column(db.Float, default=0)          # cobrado al cliente para el mecánico: NO es venta del negocio
     fe_pide = db.Column(db.Boolean, default=False)     # el cliente pidió factura electrónica (modo "pedido")
     fe_numero = db.Column(db.String(40), index=True)
     fe_cufe = db.Column(db.String(120))

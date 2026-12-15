@@ -38,6 +38,8 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         {% if v.descuento %}<div class="sum-row"><span>Subtotal</span><b>{{ v.bruto|pesos }}</b></div><div class="sum-row"><span>Descuento</span><b>-{{ v.descuento|pesos }}</b></div>{% endif %}
         {% if v.desc_extra %}<div class="hint" style="text-align:right">Incluye descuento posterior de {{ v.desc_extra|pesos }}: {{ v.desc_extra_motivo }}</div>{% endif %}
         <div class="sum-row big"><span>Total</span><span>{{ v.total|pesos }}</span></div>
+        {% if v.mano_obra %}<div class="sum-row"><span>🔧 Mano de obra mecánico <small class="muted">(no es venta · <a href="{{ url_for('mecanico') }}">por pagar al mecánico</a>)</small></span><b>{{ v.mano_obra|pesos }}</b></div>
+        <div class="sum-row"><span>Total cobrado al cliente</span><b>{{ (v.total + v.mano_obra)|pesos }}</b></div>{% endif %}
         {% if v.iva %}<div class="sum-row"><span>IVA incluido</span><b>{{ v.iva|pesos }}</b></div>{% endif %}
         {% if v.devuelto %}<div class="sum-row"><span>Devoluciones</span><b class="neg">-{{ v.devuelto|pesos }}</b></div>{% endif %}
         <div class="sum-row"><span>Pagado</span><b>{{ v.pagado|pesos }}</b></div>

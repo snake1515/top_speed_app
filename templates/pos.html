@@ -48,6 +48,7 @@
     <div id="carrito" class="cart-items"></div>
     <div class="sum-row" style="margin-top:8px"><span>Subtotal</span><b id="subtotal">$ 0</b></div>
     <div class="sum-row" style="align-items:center"><span>Descuento</span><input class="input" id="descuento" style="width:130px;text-align:right;padding:5px 8px" placeholder="0" inputmode="numeric"></div>
+    <div class="sum-row" style="align-items:center" title="Lo que el cliente paga por el trabajo del mecánico: va en el mismo recibo pero no es venta del negocio"><span>🔧 Mano de obra mecánico</span><input class="input" id="mano-obra" style="width:130px;text-align:right;padding:5px 8px" placeholder="0" inputmode="numeric"></div>
     <div class="cart-total" id="total">$ 0</div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px">
       <button class="btn lg" id="btn-cobrar" type="button">Cobrar</button>
@@ -268,10 +269,11 @@ function precioLista(p) { const l = $('lista').value; return p[l] || p.detal; }
 function totales() {
   const sub = carrito.reduce((a, it) => a + it.cantidad * it.precio, 0);
   const desc = Math.min(num($('descuento').value), sub);
-  return { sub, desc, total: Math.round(sub - desc) };
+  const mo = Math.max(Math.round(num(($('mano-obra') || {}).value || 0)), 0);
+  return { sub, desc, mo, repuestos: Math.round(sub - desc), total: Math.round(sub - desc) + mo };
 }
 function guardarBorrador() {
-  try { localStorage.setItem(CLAVE, JSON.stringify({ carrito, cliente, lista: $('lista').value, desc: $('descuento').value, tel: $('cli-tel').value, doc: $('cli-doc').value, moto: $('cli-moto').value })); } catch (e) {}
+  try { localStorage.setItem(CLAVE, JSON.stringify({ carrito, cliente, lista: $('lista').value, desc: $('descuento').value, mo: $('mano-obra').value, tel: $('cli-tel').value, doc: $('cli-doc').value, moto: $('cli-moto').value })); } catch (e) {}
 }
 function pintarCarrito() {
   const box = $('carrito');
@@ -334,6 +336,7 @@ $('carrito').addEventListener('change', e => {
   pintarCarrito();
 });
 $('descuento').addEventListener('input', () => { const t = totales(); $('total').textContent = COP(t.total); guardarBorrador(); });
+$('mano-obra').addEventListener('input', () => { const t = totales(); $('total').textContent = COP(t.total); $('pb-total').textContent = COP(t.total); guardarBorrador(); });
 ['cli-tel', 'cli-doc', 'cli-moto'].forEach(id => $(id).addEventListener('change', guardarBorrador));
 $('lista').addEventListener('change', () => { carrito.forEach(it => { if (!it.manual) it.precio = precioLista(it.p); }); pintarCarrito(); });
 $('vaciar').addEventListener('click', () => { if (carrito.length && !confirm('¿Vaciar la venta?')) return; limpiar(); });
@@ -640,6 +643,7 @@ function abrirCobro() {
   $('c-items').innerHTML = carrito.map((it, i) => `<div class="sum-row c-item"><span><b>${NUM(it.cantidad)} ×</b> ${esc(it.p.nombre)}</span>
       <span style="display:flex;gap:10px;align-items:center">${COP(it.cantidad * it.precio)}
         <label class="fiado-chk" title="Este repuesto queda a crédito (cartera del cliente)"><input type="checkbox" data-fiado="${i}"> Crédito</label></span></div>`).join('')
+    + (totales().mo ? `<div class="sum-row c-item"><span>🔧 Mano de obra mecánico <small class="muted">(no es venta)</small></span><span>${COP(totales().mo)}</span></div>` : '')
     + `<button type="button" class="btn ghost sm" id="c-editar" style="margin-top:4px">✎ Cambiar cantidades</button>
        <div class="hint" style="margin-top:2px">Marca <b>Crédito</b> en los repuestos que el cliente se lleva fiados; lo demás se paga con uno o varios medios.</div>`;
   $('c-editar').onclick = () => { cerrar('m-cobro'); document.querySelector('.cart').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -695,7 +699,7 @@ function actualizarSoloTotales() {
 function fiadoNeto() {
   const t = totales(); if (!t.sub) return 0;
   const bruto = carrito.reduce((a, it) => a + (it.fiado ? it.cantidad * it.precio : 0), 0);
-  return Math.min(Math.round(bruto * t.total / t.sub), t.total);
+  return Math.min(Math.round(bruto * t.repuestos / t.sub), t.repuestos);
 }
 function contadoObjetivo() { return Math.max(totales().total - fiadoNeto(), 0); }
 $('c-items').addEventListener('change', e => {
@@ -750,7 +754,7 @@ function datosVenta() {
   const t = totales();
   return {
     items: carrito.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio, arrastre: !!it.arrastre, compra: it.compra || null, credito: !!it.fiado })),
-    descuento: t.desc, lista: $('lista').value, cliente_id: cliente ? cliente.id : null,
+    descuento: t.desc, mano_obra: t.mo, lista: $('lista').value, cliente_id: cliente ? cliente.id : null,
     cliente_nombre: cliente ? '' : ($('cli-q').value.trim() || (PRECARGA && PRECARGA.cliente_nombre) || ''), cliente_doc: $('cli-doc').value.trim() || (PRECARGA && PRECARGA.cliente_doc) || '',
     cliente_tel: $('cli-tel').value, moto: $('cli-moto').value.trim(),
     pedido_id: PRECARGA && PRECARGA.tipo === 'pedido' ? PRECARGA.id : null,
@@ -872,7 +876,7 @@ $('btn-cotizar').addEventListener('click', async () => {
 if ($('c-fe')) $('c-fe').addEventListener('change', () => { $('c-fe-datos').style.display = $('c-fe').checked ? '' : 'none'; if ($('c-fe').checked && cliente && cliente.email && !$('c-fe-email').value) $('c-fe-email').value = cliente.email; });
 function limpiar(silencioso) { uidVenta = null;
   carrito = []; cliente = null; usarCliente(null); $('cli-q').value = ''; $('cli-tel').value = ''; $('cli-doc').value = ''; $('cli-moto').value = '';
-  $('descuento').value = ''; $('lista').value = 'detal'; $('c-nota').value = ''; if ($('c-fe')) { $('c-fe').checked = false; $('c-fe-email').value = ''; $('c-fe-datos').style.display = 'none'; }
+  $('descuento').value = ''; $('mano-obra').value = ''; $('lista').value = 'detal'; $('c-nota').value = ''; if ($('c-fe')) { $('c-fe').checked = false; $('c-fe-email').value = ''; $('c-fe-datos').style.display = 'none'; }
   ['e-ciudad', 'e-dir', 'e-nota'].forEach(k => { $(k).value = ''; }); envioOn(false);
   try { localStorage.removeItem(CLAVE); } catch (e) {}
   pintarCarrito();
@@ -912,7 +916,7 @@ window.addEventListener('offline', () => { if (OFF.activo) { OFF.sinRed = true; 
     try {
       const b = JSON.parse(localStorage.getItem(CLAVE) || 'null');
       if (b && b.carrito && b.carrito.length) {
-        carrito = b.carrito; $('lista').value = b.lista || 'detal'; $('descuento').value = b.desc || ''; $('cli-tel').value = b.tel || ''; $('cli-doc').value = b.doc || ''; $('cli-moto').value = b.moto || '';
+        carrito = b.carrito; $('lista').value = b.lista || 'detal'; $('descuento').value = b.desc || ''; $('mano-obra').value = b.mo || ''; $('cli-tel').value = b.tel || ''; $('cli-doc').value = b.doc || ''; $('cli-moto').value = b.moto || '';
         if (b.cliente) usarCliente(b.cliente);
       }
     } catch (e) {}

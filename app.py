@@ -425,6 +425,9 @@ def contexto():
         extra["TURNO"] = turno_abierto()
         extra["PEDIDOS_PEND"] = Pedido.query.filter_by(estado="pendiente").count()
         extra["MENSAJES_PEND"] = mensajes_sin_leer(current_user).count()
+        from models import ManoObra
+        extra["MO_PEND"] = db.session.query(db.func.coalesce(db.func.sum(ManoObra.valor), 0)).filter(
+            ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).scalar() or 0
         if current_user.puede("bodega"):
             from models import CotizacionProv
             extra["COTIZ_PEND"] = CotizacionProv.query.filter_by(estado="pendiente").count()
@@ -1045,7 +1048,7 @@ def pos_venta():
                             cliente_tel=d.get("cliente_tel", ""), lista=d.get("lista", "detal"),
                             descuento=n(d.get("descuento")), credito=bool(d.get("credito")), nota=d.get("nota", ""),
                             pedido=pedido, cotizacion=cot if cot and cot.estado == "abierta" else None,
-                            moto=d.get("moto", ""), sin_conexion=bool(d.get("hecha_en")))
+                            moto=d.get("moto", ""), sin_conexion=bool(d.get("hecha_en")), mano_obra=n(d.get("mano_obra")))
         if d.get("pide_factura"):
             facturacion.pedir_factura(v, True, d.get("cliente_doc", ""), d.get("cliente_email", ""))
         compras = services.compras_de_arrastre(v, current_user, d.get("items"))
@@ -1230,6 +1233,40 @@ def facturacion_dian():
     tope = facturacion.tope_anual(cfg) if current_user.puede("admin") else None
     return render_template("facturacion_dian.html", pend=pend, hechas=hechas, nc_pend=nc_pend, tope=tope,
                            FE_URL=cfg.fe_url or facturacion.URL_DIAN)
+
+
+@app.route("/mecanico", methods=["GET", "POST"])
+@requiere("cajero")
+def mecanico():
+    """Mano de obra del mecánico: lo que se le cobró a los clientes y está por pagarle, y los pagos hechos."""
+    from models import ManoObra, PagoMecanico
+    cfg = config()
+    if request.method == "POST":
+        f = request.form
+        try:
+            if f.get("accion") == "nombre":
+                cfg.mecanico_nombre = (f.get("nombre") or "").strip()[:80] or None
+                db.session.commit()
+                flash("Nombre del mecánico guardado.", "ok")
+            elif f.get("accion") == "anular":
+                if not current_user.corrige:
+                    raise ErrorNegocio("Solo el administrador puede anular un pago al mecánico.")
+                services.anular_pago_mecanico(current_user, get_or_404(PagoMecanico, int(f.get("pago_id") or 0)))
+                db.session.commit()
+                flash("Pago al mecánico anulado: la plata volvió a la caja y esas manos de obra quedan otra vez por pagar.", "ok")
+            else:
+                ids = [int(x) for x in f.getlist("mo") if x.isdigit()]
+                pg = services.pagar_mecanico(current_user, ids, f.get("fuente"), f.get("nota"))
+                db.session.commit()
+                flash(f"Pago al mecánico registrado: {pesos(pg.valor)} en efectivo desde la "
+                      + ("caja mayor." if pg.fuente == "mayor" else "caja del día."), "ok")
+        except ErrorNegocio as e:
+            db.session.rollback()
+            errores_flash(e)
+        return redirect(url_for("mecanico"))
+    pend = (ManoObra.query.filter_by(pagado=False, anulado=False).order_by(ManoObra.fecha).all())
+    pagos = PagoMecanico.query.order_by(PagoMecanico.fecha.desc()).limit(30).all()
+    return render_template("mecanico.html", pend=pend, pagos=pagos, total=sum(m.valor for m in pend), turno=turno_abierto())
 
 
 @app.route("/ventas/<int:vid>/pide-factura", methods=["POST"])

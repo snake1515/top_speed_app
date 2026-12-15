@@ -196,7 +196,7 @@ def mov_caja(tipo, valor, medio, concepto, origen, ref_id, usuario_id, turno=Non
                 origen=origen, ref_id=ref_id, usuario_id=usuario_id)
     db.session.add(m)
     db.session.flush()
-    if tipo == "ingreso" and not medio.es_efectivo and origen in ("venta", "abono") and config().bancos_directo is not False:
+    if tipo == "ingreso" and not medio.es_efectivo and origen in ("venta", "abono", "mano_obra") and config().bancos_directo is not False:
         directo_a_caja_mayor(m, turno, usuario_id)
     return m
 
@@ -586,7 +586,7 @@ def _resincronizar_traslado(t, usuario):
 # =================================================================== ventas
 def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="",
                     lista="detal", descuento=0.0, credito=False, nota="", pedido=None, cotizacion=None, moto="",
-                    sin_conexion=False):
+                    sin_conexion=False, mano_obra=0):
     """items: [{producto_id, cantidad, precio}] · pagos: [{medio_id, valor, referencia}]
     sin_conexion: venta que se cobró en el POS sin internet y llega después: se registra tal como se cobró
     (aunque el stock quede en negativo o el precio quede bajo el costo; eso se avisa al administrador)."""
@@ -667,12 +667,19 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
     recibido = sum(v for _, v, _ in pagos_ok)
     no_efectivo = sum(v for m, v, _ in pagos_ok if not m.es_efectivo)
     efectivo_rec = recibido - no_efectivo
-    if no_efectivo > total + 0.5:
+    try:
+        mo = max(round(float(mano_obra or 0)), 0)   # mano de obra del mecánico: se cobra junto, pero no es venta
+    except (TypeError, ValueError):
+        mo = 0
+    cobrar = total + mo
+    if no_efectivo > cobrar + 0.5:
         raise ErrorNegocio("Lo pagado por transferencia o tarjeta supera el total; el cambio solo se da en efectivo.")
-    cambio = max(recibido - total, 0)
+    cambio = max(recibido - cobrar, 0)
     if cambio > efectivo_rec + 0.5:
         raise ErrorNegocio("El cambio no puede ser mayor que el efectivo recibido.")
-    pagado = min(recibido, total)
+    if mo and min(recibido, cobrar) + 0.5 < mo:
+        raise ErrorNegocio(f"La mano de obra del mecánico ({pesos(mo)}) se cobra de contado: recibe al menos ese valor.")
+    pagado = min(recibido, cobrar) - mo
     if pagado + 0.5 < total:
         if not credito:
             raise ErrorNegocio(f"Falta por pagar {pesos(total - pagado)}. Completa el pago o marca la venta a crédito.")
@@ -739,15 +746,23 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
                                  arrastre=pid in arrastre_virtual, credito=credito and (pid, pr) in fiados))
     v.costo = round(costo_total, 2)
     v.iva = round(iva_total)
-    # registra el dinero: el efectivo entra neto del cambio
+    # registra el dinero: el efectivo entra neto del cambio; primero se cubre la mano de obra del mecánico
     resto_cambio = cambio
     aplicado = 0
+    mo_movs, mo_aplicado = [], 0
     for m, val, ref in sorted(pagos_ok, key=lambda x: not x[0].es_efectivo):
         entra = val
         if m.es_efectivo and resto_cambio:
             quita = min(resto_cambio, val)
             entra -= quita
             resto_cambio -= quita
+        parte_mo = min(entra, mo - mo_aplicado)
+        if parte_mo > 0:
+            mm = mov_caja("ingreso", parte_mo, m, f"Mano de obra mecánico · Venta {doc}" + (f" · {v.cliente_nombre}" if v.cliente_nombre else ""),
+                          "mano_obra", v.id, usuario.id, turno)
+            mo_movs.append(str(mm.id))
+            mo_aplicado += parte_mo
+            entra -= parte_mo
         entra = min(entra, total - aplicado)
         if entra <= 0:
             continue
@@ -759,6 +774,10 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
                                  mov_caja_id=mov.id, usuario_id=usuario.id))
     v.pagado = aplicado
     v.cambio = cambio
+    if mo:
+        from models import ManoObra
+        v.mano_obra = mo
+        db.session.add(ManoObra(venta_id=v.id, valor=mo, movs=",".join(mo_movs), turno_id=turno.id, usuario_id=usuario.id))
     for cobro in usados_wompi:
         cobro.venta_id = v.id
     if pedido:
@@ -1109,6 +1128,15 @@ def anular_venta(venta, usuario, motivo):
         if q > TOL and not prods[it.producto_id].servicio:
             entrada(prods[it.producto_id], q, it.costo_unitario, "anula_venta", venta.folio, "venta", venta.id,
                     usuario.id, nota=motivo)
+    from models import ManoObra
+    manos = ManoObra.query.filter_by(venta_id=venta.id, anulado=False).all()
+    if any(mo.pagado for mo in manos):
+        raise ErrorNegocio("La mano de obra de esta venta ya se le pagó al mecánico: anula primero ese pago en «Mano de obra mecánico».")
+    for mo in manos:
+        for mid in (mo.movs or "").split(","):
+            if mid.strip():
+                anular_mov_caja(int(mid), usuario.id, f"Reembolso mano de obra por anulación {venta.folio}")
+        mo.anulado = True
     for p in pendientes:
         anular_mov_caja(p.mov_caja_id, usuario.id, f"Reembolso por anulación {venta.folio}")
         p.anulado = True
@@ -2929,3 +2957,43 @@ def rechazar_gasto_pendiente(gp, usuario, motivo):
         raise ErrorNegocio("Escribe por qué se rechaza (ej. repetido, no es un gasto).")
     gp.estado, gp.revisado_por_id, gp.revisado_fecha = "rechazado", usuario.id, ahora()
     gp.resultado = f"Rechazado: {motivo.strip()}"[:300]
+
+
+def pagar_mecanico(usuario, ids, fuente, nota=""):
+    """Le paga al mecánico la mano de obra recaudada (siempre en efectivo): desde la caja del día o la caja mayor."""
+    from models import ManoObra, PagoMecanico
+    manos = ManoObra.query.filter(ManoObra.id.in_(ids or [0]), ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).all()
+    if not manos:
+        raise ErrorNegocio("Elige al menos una mano de obra pendiente por pagar.")
+    total = round(sum(m.valor for m in manos))
+    nombre = (config().mecanico_nombre or "mecánico").strip()
+    pg = PagoMecanico(valor=total, fuente="mayor" if fuente == "mayor" else "caja", usuario_id=usuario.id,
+                      nota=(nota or "").strip()[:200] or None)
+    db.session.add(pg)
+    db.session.flush()
+    folios = ", ".join(sorted({m.venta.folio for m in manos if m.venta}))[:120]
+    concepto = f"Pago mano de obra a {nombre} ({len(manos)} servicio(s): {folios})"
+    if pg.fuente == "caja":
+        mc = mov_caja("egreso", total, efectivo(), concepto, "mecanico", pg.id, usuario.id)
+        pg.mov_caja_id = mc.id
+    else:
+        mm = mov_caja_mayor(usuario, "salida", total, efectivo(), concepto, categoria="Pago al mecánico", beneficiario=nombre, sin_gmf=True)
+        pg.mov_mayor_id = mm.id
+    for m in manos:
+        m.pagado, m.pago_id = True, pg.id
+    return pg
+
+
+def anular_pago_mecanico(usuario, pg):
+    if pg.anulado:
+        raise ErrorNegocio("Ese pago ya estaba anulado.")
+    if pg.mov_caja_id:
+        anular_mov_caja(pg.mov_caja_id, usuario.id, "Anulación pago al mecánico")
+    if pg.mov_mayor_id:
+        from models import MovCajaMayor
+        mm = db.session.get(MovCajaMayor, pg.mov_mayor_id)
+        if mm and not mm.anulado:
+            anular_caja_mayor(usuario, mm)
+    for m in pg.items:
+        m.pagado, m.pago_id = False, None
+    pg.anulado = True

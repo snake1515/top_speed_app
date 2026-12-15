@@ -52,6 +52,7 @@
       <a href="{{ url_for('cotizaciones') }}" class="{{ 'on' if ep.startswith('cotizacion') }}"><svg class="ico"><use href="#i-file-pen-line"/></svg>Cotizaciones</a>
       <a href="{{ url_for('cartera') }}" class="{{ 'on' if ep == 'cartera' }}"><svg class="ico"><use href="#i-wallet"/></svg>Cartera (crédito)</a>
       <a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><svg class="ico"><use href="#i-hand-coins"/></svg>Cuentas por pagar</a>
+      <a href="{{ url_for('mecanico') }}" class="{{ 'on' if ep == 'mecanico' }}"><svg class="ico"><use href="#i-wallet"/></svg>Mano de obra mecánico{% if MO_PEND %}<span class="cnt" title="Por pagar al mecánico">{{ pesos(MO_PEND) }}</span>{% endif %}</a>
       {% if current_user.corrige %}<a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}"><svg class="ico"><use href="#i-arrow-up-from-line"/></svg>Egresos de caja</a>{% endif %}
       <a href="{{ url_for('tienda') }}" target="_blank"><svg class="ico"><use href="#i-store"/></svg>Tienda online</a>
       <div class="nav-sep">Clientes y promos</div>

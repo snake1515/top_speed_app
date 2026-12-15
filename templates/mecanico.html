@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Mano de obra mecánico{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Mano de obra mecánico</h1><p>Lo que se le cobra al cliente por el trabajo del mecánico entra con la venta, pero es del mecánico: no cuenta como venta ni utilidad. Aquí se le paga.</p></div>
+</div>
+
+<form class="card" method="post" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;max-width:620px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="accion" value="nombre">
+  <div class="field" style="flex:1;margin:0"><label>Mecánico</label><input class="input" name="nombre" value="{{ cfg.mecanico_nombre or '' }}" placeholder="Nombre del mecánico"></div>
+  <button class="btn sec sm">Guardar</button>
+</form>
+
+<form class="card" method="post" id="f-pagar">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+    <h2 style="margin:0">Por pagar{% if cfg.mecanico_nombre %} a {{ cfg.mecanico_nombre }}{% endif %}</h2>
+    <b style="font-size:1.4rem">{{ total|pesos }}</b>
+  </div>
+  {% if pend %}
+  <table class="tbl" style="margin-top:10px">
+    <thead><tr><th style="width:30px"><input type="checkbox" id="mo-todos" checked></th><th>Fecha</th><th>Venta</th><th>Cliente</th><th class="num">Mano de obra</th></tr></thead>
+    <tbody>{% for m in pend %}<tr>
+      <td><input type="checkbox" name="mo" value="{{ m.id }}" data-v="{{ m.valor }}" checked></td>
+      <td>{{ m.fecha|fh }}</td>
+      <td>{% if m.venta %}<a href="{{ url_for('venta_detalle', vid=m.venta_id) }}">{{ m.venta.folio }}</a>{% endif %}</td>
+      <td>{{ (m.venta.cliente_nombre if m.venta else '') or 'Mostrador' }}</td>
+      <td class="num">{{ m.valor|pesos }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="form-row" style="margin-top:12px;align-items:flex-end">
+    <div class="field"><label>Pagar en efectivo desde</label>
+      <select class="input" name="fuente">
+        <option value="caja" {{ 'disabled' if not turno }}>Caja del día{{ ' (cerrada)' if not turno }}</option>
+        <option value="mayor" {{ 'selected' if not turno }}>Caja mayor</option>
+      </select></div>
+    <div class="field"><label>Nota (opcional)</label><input class="input" name="nota" placeholder="Ej. pago semana"></div>
+  </div>
+  <button class="btn lg" id="b-pagar">Pagar al mecánico</button>
+  {% else %}<p class="empty">No hay mano de obra por pagar.</p>{% endif %}
+</form>
+
+{% if pagos %}
+<div class="card">
+  <h2 style="margin-bottom:8px">Pagos hechos</h2>
+  <table class="tbl">
+    <thead><tr><th>Fecha</th><th>Desde</th><th>Servicios</th><th>Nota</th><th class="num">Valor</th><th></th></tr></thead>
+    <tbody>{% for p in pagos %}<tr style="{{ 'opacity:.5;text-decoration:line-through' if p.anulado }}">
+      <td>{{ p.fecha|fh }}</td><td>{{ 'Caja mayor' if p.fuente == 'mayor' else 'Caja del día' }}</td>
+      <td>{{ p.items|length }}</td><td>{{ p.nota or '' }}{{ ' · ANULADO' if p.anulado }}</td><td class="num">{{ p.valor|pesos }}</td>
+      <td>{% if current_user.corrige and not p.anulado %}<form method="post" style="margin:0"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="accion" value="anular"><input type="hidden" name="pago_id" value="{{ p.id }}"><button class="btn ghost sm" data-confirm-btn="¿Anular este pago? La plata vuelve a la caja y quedan otra vez por pagar.">Anular</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const chks = [...document.querySelectorAll('[name=mo]')], b = document.getElementById('b-pagar'); if (!b) return;
+  const upd = () => { const t = chks.filter(c => c.checked).reduce((a, c) => a + Number(c.dataset.v), 0); b.textContent = t ? 'Pagar al mecánico ' + COP(t) : 'Elige qué pagar'; b.disabled = !t; };
+  chks.forEach(c => c.addEventListener('change', upd));
+  document.getElementById('mo-todos').addEventListener('change', e => { chks.forEach(c => c.checked = e.target.checked); upd(); });
+  upd();
+})();
+</script>
+{% endblock %}
