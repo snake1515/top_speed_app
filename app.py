@@ -812,6 +812,7 @@ def producto_json(p, reservado=None, ver_costo=False):
          "marca": p.marca or "", "compat": p.compatibilidad or "", "ubicacion": p.ubicacion or "",
          "equiv": ", ".join(p.lista_equivalencias),
          "unidad": p.unidad, "stock": p.stock, "reservado": (reservado or {}).get(p.id, 0), "virtual": bool(p.virtual),
+         "servicio": bool(p.servicio),
          "arrastre": p.origen == "arrastre", "donde": p.donde_comprar or "",
          "promo": bool(p.promo_compra) and not p.virtual and (p.stock or 0) > 0, "promo_nota": p.promo_nota or "",
          "detal": p.precio_detal, "mayor": p.precio_mayor or p.precio_detal, "taller": p.precio_taller or p.precio_detal,
@@ -2933,8 +2934,10 @@ def producto_form(pid=None):
         errores = []
         if "virtual_form" in f:
             p.volver_virtual = bool(f.get("volver_virtual"))
-        quiere_virtual = bool(f.get("virtual"))
-        sin_precio = p.precio_detal <= 0
+        if "virtual_form" in f:
+            p.servicio = bool(f.get("servicio"))
+        quiere_virtual = bool(f.get("virtual")) and not p.servicio
+        sin_precio = p.precio_detal <= 0 and not p.servicio
         stock_ini_form = n(f.get("stock_inicial")) if nuevo else 0
         if sin_precio and not quiere_virtual and (p.virtual or ((p.stock or 0) <= TOL_STOCK and stock_ini_form <= 0)):
             quiere_virtual = True     # sin precio y sin unidades: entra a la bodega virtual hasta que tenga precio

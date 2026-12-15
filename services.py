@@ -716,7 +716,11 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
         neto = linea_total - desc_linea
         iva_pct = p.iva_pct if cfg.cobra_iva else 0
         iva_total += neto - neto / (1 + (iva_pct or 0) / 100)
-        if p.virtual and pid in pids_arrastre:
+        if getattr(p, "servicio", False):
+            # servicio (mano de obra): no toca inventario ni queda por surtir; su costo es el costo virtual (0 si no tiene)
+            costo = p.costo_virtual or 0
+            pend = 0
+        elif p.virtual and pid in pids_arrastre:
             # venta de arrastre: se compra afuera para entregarla de una vez; no pasa por "por surtir"
             # ni por el inventario, y la ganancia sale del costo que se pagó afuera
             costo = p.costo_virtual or 0
@@ -1102,7 +1106,7 @@ def anular_venta(venta, usuario, motivo):
     for it in venta.items:
         q = it.cantidad - (it.devuelto or 0) - (it.por_surtir or 0)   # lo por surtir nunca salió de bodega
         it.por_surtir = 0
-        if q > TOL:
+        if q > TOL and not prods[it.producto_id].servicio:
             entrada(prods[it.producto_id], q, it.costo_unitario, "anula_venta", venta.folio, "venta", venta.id,
                     usuario.id, nota=motivo)
     for p in pendientes:
@@ -1247,7 +1251,7 @@ def devolver(venta, usuario, cantidades, medio, motivo, modo="saldo", desde="caj
         costo += it.costo_unitario * q
         pend = min(q, it.por_surtir or 0)   # primero se cancela lo que aún no se había surtido
         it.por_surtir = (it.por_surtir or 0) - pend
-        if q - pend > TOL:
+        if q - pend > TOL and not prods[it.producto_id].servicio:
             entrada(prods[it.producto_id], q - pend, it.costo_unitario, "devolucion", venta.folio, "venta", venta.id,
                     usuario.id, nota=motivo)
         it.devuelto = (it.devuelto or 0) + q

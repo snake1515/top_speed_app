@@ -82,6 +82,8 @@
         <input type="hidden" name="virtual_form" value="1">
         {% set vv = (f.get('volver_virtual') if f else (p.volver_virtual if p.id else p.virtual)) %}
         <label class="check" style="margin-top:8px"><input type="checkbox" name="volver_virtual" value="1" {{ 'checked' if vv }}> Volver a la bodega virtual cuando se venda la última unidad</label>
+        {% set es_serv = (f.get('servicio') if f else p.servicio) %}
+        <label class="check" style="margin-top:12px"><input type="checkbox" name="servicio" value="1" {{ 'checked' if es_serv }}> <b>Es un servicio</b> (mano de obra): no maneja inventario ni queda por surtir; el valor se escribe en cada venta</label>
         <div class="hint">Al comprarlo entra al inventario real; cuando se agote por ventas, vuelve solo a virtual con el último costo de compra y se sigue vendiendo sin tenerlo.</div>
         <div class="field" id="campo-cv" style="margin-top:10px;{{ '' if es_virtual else 'display:none' }}"><label>Costo virtual *</label><input class="input" name="costo_virtual" id="cv" value="{{ (f.get('costo_virtual') if f else ((p.costo_virtual|round|int) if p.costo_virtual else '')) or '' }}" inputmode="numeric"><div class="hint">Lo que te costaría comprarlo (precio del proveedor).</div></div>
       </div>

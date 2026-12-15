@@ -315,6 +315,7 @@ class Producto(db.Model):
     # Bodega virtual: se vende como si hubiera, pero no hay unidades físicas. Usa un costo virtual
     # hasta que se compre de verdad; ahí pasa al inventario real con costo promedio.
     virtual = db.Column(db.Boolean, nullable=False, default=False)
+    servicio = db.Column(db.Boolean, default=False)   # mano de obra u otro servicio: no maneja inventario
     costo_virtual = db.Column(db.Float, nullable=False, default=0)
     # al vender la última unidad real vuelve solo a la bodega virtual (con el último costo de compra)
     volver_virtual = db.Column(db.Boolean, nullable=False, default=False)
