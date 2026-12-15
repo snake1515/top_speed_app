@@ -9,7 +9,7 @@ from datetime import date, datetime
 
 from models import Venta, ahora, db
 
-URL_DIAN = "https://catalogo-vpfe.dian.gov.co/User/Login"
+URL_DIAN = "https://facturaciongratuita.dian.gov.co"
 CONSUMIDOR_FINAL = "222222222222"
 
 
@@ -37,9 +37,43 @@ def tope_anual(cfg, anio=None):
             "proyeccion": proyeccion, "uvt": cfg.fe_uvt, "tope_uvt": cfg.fe_tope_uvt}
 
 
+def solo_pedidas(cfg):
+    return (cfg.fe_modo or "pedido") == "pedido"
+
+
+def documento_venta(v):
+    return (v.cliente_doc or (v.cliente.documento if v.cliente else "") or "").strip()
+
+
+def pedir_factura(v, on=True, documento="", email=""):
+    """Marca (o desmarca) que el cliente de esta venta pidió factura electrónica. Exige cédula o NIT."""
+    from services import ErrorNegocio
+    if not on:
+        if v.fe_numero:
+            raise ErrorNegocio("Esta venta ya está facturada: no se puede quitar.")
+        v.fe_pide = False
+        return
+    if v.estado == "anulada":
+        raise ErrorNegocio("La venta está anulada: no se factura.")
+    documento = (documento or "").strip()[:30]
+    email = (email or "").strip()[:120]
+    if documento:
+        v.cliente_doc = documento
+        if v.cliente and not (v.cliente.documento or "").strip():
+            v.cliente.documento = documento
+    if email and v.cliente:
+        v.cliente.email = email
+    doc = documento_venta(v)
+    if not doc or doc == CONSUMIDOR_FINAL:
+        raise ErrorNegocio("Para la factura electrónica escribe la cédula o el NIT del cliente.")
+    v.fe_pide = True
+
+
 def pendientes(cfg):
     """Ventas que faltan por facturar en la DIAN (desde la fecha configurada)."""
     q = Venta.query.filter(Venta.estado != "anulada", db.or_(Venta.fe_numero.is_(None), Venta.fe_numero == ""))
+    if solo_pedidas(cfg):
+        return q.filter(Venta.fe_pide.is_(True))
     if cfg.fe_desde:
         q = q.filter(Venta.fecha >= datetime.combine(cfg.fe_desde, datetime.min.time()))
     return q

@@ -191,9 +191,15 @@ document.getElementById('gps').addEventListener('click', e => { const b = e.targ
     <h2 style="margin-bottom:4px">Facturación electrónica DIAN</h2>
     <p class="hint" style="margin-top:0">Con el <b>facturador gratuito de la DIAN</b>: la factura se hace allá y aquí se lleva el control (qué ventas faltan, número y CUFE de cada una). Actívalo cuando te habilites como facturador.</p>
     <label class="check"><input type="checkbox" name="fe_activa" value="1" {{ 'checked' if cfg.fe_activa }}> Facturar electrónicamente las ventas</label>
+    <div class="field" style="margin-top:8px"><label>¿Qué ventas se facturan?</label>
+      <select class="input" name="fe_modo">
+        <option value="pedido" {{ 'selected' if (cfg.fe_modo or 'pedido') == 'pedido' }}>Solo cuando el cliente la pida (se marca en el POS o en la venta)</option>
+        <option value="todas" {{ 'selected' if cfg.fe_modo == 'todas' }}>Todas las ventas desde la fecha de abajo</option>
+      </select>
+      <div class="hint">Con «solo cuando el cliente la pida», en <b>Pendientes</b> salen únicamente las ventas marcadas «🧾 pide factura».</div></div>
     <div class="form-row" style="margin-top:8px">
-      <div class="field"><label>Facturar ventas desde</label><input class="input" type="date" name="fe_desde" value="{{ cfg.fe_desde.isoformat() if cfg.fe_desde else '' }}"><div class="hint">Las ventas anteriores no salen como pendientes.</div></div>
-      <div class="field"><label>Dirección del facturador</label><input class="input" name="fe_url" value="{{ cfg.fe_url or '' }}" placeholder="https://catalogo-vpfe.dian.gov.co/User/Login"></div>
+      <div class="field"><label>Facturar ventas desde</label><input class="input" type="date" name="fe_desde" value="{{ cfg.fe_desde.isoformat() if cfg.fe_desde else '' }}"><div class="hint">Solo para «todas las ventas»: las anteriores no salen como pendientes.</div></div>
+      <div class="field"><label>Dirección del facturador</label><input class="input" name="fe_url" value="{{ cfg.fe_url or '' }}" placeholder="https://facturaciongratuita.dian.gov.co"></div>
     </div>
     <h3 style="margin:10px 0 4px">Tope para estar obligado</h3>
     <div class="form-row">

@@ -87,6 +87,10 @@
     <div class="sum-row big" id="c-cambio-row"><span>Cambio</span><span id="c-cambio">$ 0</span></div>
     <label class="check" id="c-credito-lbl" style="margin-top:10px"><input type="checkbox" id="c-credito"> Dejar el saldo a crédito (cartera)</label>
     <div class="field" style="margin-top:10px"><input class="input" id="c-nota" placeholder="Nota (opcional): placa, mecánico, garantía…"></div>
+    {% if cfg.fe_activa and cfg.fe_modo != 'todas' %}
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="c-fe"> 🧾 El cliente pide <b>factura electrónica</b></label>
+    <div id="c-fe-datos" style="display:none;margin-top:6px"><input class="input" id="c-fe-email" type="email" placeholder="Correo del cliente para la factura (opcional)"><div class="hint">Necesita la cédula o el NIT del cliente (arriba, en el cliente).</div></div>
+    {% endif %}
     <div id="c-err"></div>
     <button class="btn lg ok" style="width:100%" id="c-confirmar" type="button">Confirmar venta</button>
   </div>
@@ -763,6 +767,11 @@ $('c-confirmar').addEventListener('click', async () => {
   const d = datosVenta();
   d.pagos = pagos.map(p => ({ medio_id: p.medio_id, valor: p.valor, referencia: p.referencia || '', wompi_cobro: p.cobro || null }));
   d.credito = $('c-credito').checked; d.nota = $('c-nota').value;
+  if ($('c-fe') && $('c-fe').checked) {
+    d.pide_factura = true; d.cliente_email = $('c-fe-email').value.trim();
+    const docFe = d.cliente_doc || (cliente && cliente.documento) || '';
+    if (!docFe || docFe === '222222222222') { $('c-err').innerHTML = '<div class="flash err">Para la factura electrónica escribe la cédula o NIT del cliente (campo «Cédula / NIT»).</div>'; enviando = false; $('c-confirmar').disabled = false; $('cli-doc').focus(); return; }
+  }
   if (envio) {
     if (!cliente) { $('c-err').innerHTML = '<div class="flash err">Para contraentrega elige un cliente registrado (con teléfono).</div>'; enviando = false; $('c-confirmar').disabled = false; return; }
     d.envio = { ciudad: $('e-ciudad').value, direccion: $('e-dir').value, nota: $('e-nota').value, transportadora: $('e-transp').value, mas_envio: $('e-mas').checked };
@@ -859,9 +868,10 @@ $('btn-cotizar').addEventListener('click', async () => {
   if (!j.ok) { alert(j.errores.join('\n')); return; }
   limpiar(true); location.href = j.url;
 });
+if ($('c-fe')) $('c-fe').addEventListener('change', () => { $('c-fe-datos').style.display = $('c-fe').checked ? '' : 'none'; if ($('c-fe').checked && cliente && cliente.email && !$('c-fe-email').value) $('c-fe-email').value = cliente.email; });
 function limpiar(silencioso) { uidVenta = null;
   carrito = []; cliente = null; usarCliente(null); $('cli-q').value = ''; $('cli-tel').value = ''; $('cli-doc').value = ''; $('cli-moto').value = '';
-  $('descuento').value = ''; $('lista').value = 'detal'; $('c-nota').value = '';
+  $('descuento').value = ''; $('lista').value = 'detal'; $('c-nota').value = ''; if ($('c-fe')) { $('c-fe').checked = false; $('c-fe-email').value = ''; $('c-fe-datos').style.display = 'none'; }
   ['e-ciudad', 'e-dir', 'e-nota'].forEach(k => { $(k).value = ''; }); envioOn(false);
   try { localStorage.removeItem(CLAVE); } catch (e) {}
   pintarCarrito();

@@ -2,7 +2,7 @@
 {% block title %}Factura DIAN{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Factura electrónica DIAN</h1><p>Ventas por facturar en el facturador gratuito de la DIAN{% if cfg.fe_desde %} (desde {{ cfg.fe_desde|f }}){% endif %}.</p></div>
+  <div><h1>Factura electrónica DIAN</h1><p>{% if cfg.fe_modo != 'todas' %}Ventas en las que el cliente pidió factura electrónica (se marcan en el POS o en la venta con «🧾 El cliente pide factura»).{% else %}Ventas por facturar en el facturador gratuito de la DIAN{% if cfg.fe_desde %} (desde {{ cfg.fe_desde|f }}){% endif %}.{% endif %}</p></div>
   <div class="actions"><a class="btn dark" href="{{ FE_URL }}" target="_blank" rel="noopener">↗ Abrir facturador DIAN</a></div>
 </div>
 {% if not cfg.fe_activa %}<div class="flash warn">La facturación electrónica está apagada. Actívala en <a href="{{ url_for('configuracion') }}#fe">Configuración</a> cuando te habilites en la DIAN.</div>{% endif %}

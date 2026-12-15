@@ -982,7 +982,7 @@ def api_productos():
 def cliente_json(c):
     return {"id": c.id, "nombre": c.nombre, "documento": c.documento or "", "telefono": c.telefono or "",
             "lista": c.lista, "cupo": c.cupo, "saldo": saldo_cliente(c), "moto": c.moto or "",
-            "direccion": c.direccion or "", "ciudad": c.ciudad or ""}
+            "direccion": c.direccion or "", "ciudad": c.ciudad or "", "email": c.email or ""}
 
 
 @app.route("/api/clientes")
@@ -1045,6 +1045,8 @@ def pos_venta():
                             descuento=n(d.get("descuento")), credito=bool(d.get("credito")), nota=d.get("nota", ""),
                             pedido=pedido, cotizacion=cot if cot and cot.estado == "abierta" else None,
                             moto=d.get("moto", ""), sin_conexion=bool(d.get("hecha_en")))
+        if d.get("pide_factura"):
+            facturacion.pedir_factura(v, True, d.get("cliente_doc", ""), d.get("cliente_email", ""))
         compras = services.compras_de_arrastre(v, current_user, d.get("items"))
         if d.get("envio"):
             services.marcar_contraentrega(v, d.get("envio"), current_user)
@@ -1227,6 +1229,22 @@ def facturacion_dian():
     tope = facturacion.tope_anual(cfg) if current_user.puede("admin") else None
     return render_template("facturacion_dian.html", pend=pend, hechas=hechas, nc_pend=nc_pend, tope=tope,
                            FE_URL=cfg.fe_url or facturacion.URL_DIAN)
+
+
+@app.route("/ventas/<int:vid>/pide-factura", methods=["POST"])
+@requiere("cajero")
+def venta_pide_factura(vid):
+    v = get_or_404(Venta, vid)
+    f = request.form
+    try:
+        facturacion.pedir_factura(v, f.get("accion") != "quitar", f.get("documento"), f.get("email"))
+        db.session.commit()
+        flash("Listo: la venta quedó pendiente por facturar en la DIAN." if v.fe_pide
+              else "La venta ya no está marcada para factura electrónica.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("venta_detalle", vid=vid) + "#fe")
 
 
 @app.route("/ventas/<int:vid>/factura-dian", methods=["POST"])
@@ -5105,6 +5123,7 @@ def configuracion():
             except ValueError:
                 cfg.fe_desde = cfg.fe_desde or (ahora().date() if cfg.fe_activa else None)
             cfg.fe_url = (f.get("fe_url") or "").strip()[:200] or None
+            cfg.fe_modo = "todas" if f.get("fe_modo") == "todas" else "pedido"
             cfg.fe_uvt = n(f.get("fe_uvt"), cfg.fe_uvt or 52374)
             cfg.fe_tope_uvt = n(f.get("fe_tope_uvt"), cfg.fe_tope_uvt or 3500)
             cfg.fe_aviso_pct = pct(f.get("fe_aviso_pct"), cfg.fe_aviso_pct or 80)

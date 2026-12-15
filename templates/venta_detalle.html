@@ -174,8 +174,18 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         {% endif %}
       {% elif v.anulada %}
         <p class="muted" style="margin:0">Venta anulada: no se factura.</p>
+      {% elif cfg.fe_modo != 'todas' and not v.fe_pide %}
+        <p class="muted" style="margin:0 0 8px">Esta venta va con recibo de caja. Si el cliente pide <b>factura electrónica</b>, márcala:</p>
+        <form method="post" action="{{ url_for('venta_pide_factura', vid=v.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-row">
+            <div class="field"><label>Cédula o NIT del cliente</label><input class="input mono" name="documento" value="{{ v.cliente_doc or (v.cliente.documento if v.cliente else '') or '' }}" required></div>
+            <div class="field"><label>Correo <small class="muted">(opcional, para enviarle la factura)</small></label><input class="input" type="email" name="email" value="{{ v.cliente.email if v.cliente and v.cliente.email else '' }}" {{ 'disabled placeholder="Elige un cliente registrado para guardar el correo"' if not v.cliente }}></div>
+          </div>
+          <button class="btn sm">🧾 El cliente pide factura electrónica</button>
+        </form>
       {% else %}
-        <p style="margin:0 0 8px"><span class="badge warn">Pendiente por facturar</span></p>
+        <p style="margin:0 0 8px"><span class="badge warn">Pendiente por facturar</span>{% if cfg.fe_modo != 'todas' %} <small class="muted">· el cliente pidió factura</small>{% endif %}</p>
         <ol class="muted" style="padding-left:18px;margin:0 0 10px">
           <li>Abre el facturador y crea la factura con estos datos (toca un dato para copiarlo).</li>
           <li>Cuando la DIAN la apruebe, escribe abajo el número y el CUFE.</li>
@@ -208,6 +218,12 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
           <div class="field"><label>CUFE <small class="muted">(opcional, recomendado)</small></label><input class="input mono" name="fe_cufe" placeholder="Pega el CUFE completo"></div>
           <button class="btn ok">✔ Marcar como facturada</button>
         </form>
+        {% if cfg.fe_modo != 'todas' %}
+        <form method="post" action="{{ url_for('venta_pide_factura', vid=v.id) }}" style="margin-top:8px">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="accion" value="quitar">
+          <button class="btn ghost sm">Ya no la pide: quitar de pendientes</button>
+        </form>
+        {% endif %}
       {% endif %}
     </div>
     {% endif %}
