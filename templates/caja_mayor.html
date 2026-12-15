@@ -14,6 +14,28 @@
     <div class="sub">{% for x in filas if not x.medio.es_efectivo and x.saldo %}{{ x.medio.nombre }} {{ x.saldo|pesos }}{{ ' · ' if not loop.last }}{% else %}Nequi, BOLD, Daviplata…{% endfor %}</div></div>
 </div>
 
+<details class="card" id="conteo-mayor" {{ 'open' if conteo }}>
+  <summary style="cursor:pointer"><b>🧮 Conteo del efectivo de la caja mayor</b> <small class="muted">— cuenta billetes y monedas y compáralo con lo que dice la app</small></summary>
+  <div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:10px">
+    <table class="lines">
+      {% for d in denominaciones %}
+      <tr><td style="width:45%">{{ d|pesos }}</td><td><input class="input den-m" data-v="{{ d }}" inputmode="numeric" placeholder="0" style="text-align:right" value="{{ conteo.cantidades.get(d|string, '') if conteo else '' }}"></td><td class="num" style="width:110px" id="sm_{{ d }}"></td></tr>
+      {% endfor %}
+    </table>
+    <div>
+      <div class="sum-row big"><span>Contado</span><span id="cm-contado">$ 0</span></div>
+      <div class="sum-row"><span>Debe haber (efectivo en la app)</span><b>{{ total_efectivo|pesos }}</b></div>
+      <div class="sum-row"><span>Diferencia</span><b id="cm-dif">$ 0</b></div>
+      <div class="field" style="margin-top:8px"><textarea class="input" id="cm-nota" rows="3" placeholder="Observaciones (ej. sobres, quién contó, en qué quedó la diferencia)">{{ conteo.nota if conteo else '' }}</textarea></div>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn" id="cm-guardar">💾 Guardar conteo</button>
+        <button type="button" class="btn ghost sm" id="cm-borrar" {{ '' if conteo else 'hidden' }}>Borrar conteo</button>
+      </div>
+      <small class="muted" id="cm-estado" style="display:block;margin-top:6px">{% if conteo %}✔ Último conteo guardado por {{ conteo.por }} · {{ conteo.hora }}{% if conteo.esperado is defined %} (la app decía {{ conteo.esperado|pesos }}){% endif %}{% else %}El conteo no mueve plata: solo queda guardado para revisar. Si hay diferencia, corrígela con un «Documento de ajuste».{% endif %}</small>
+    </div>
+  </div>
+</details>
+
 {% if por_pasar %}
 <div class="card" style="border-left:5px solid #ffc400">
   <b>Todavía en la caja del día ({{ por_pasar|sum(attribute='sugerido')|pesos }})</b> — pasa sola a la caja mayor al cerrar la caja:
@@ -144,6 +166,38 @@
       : 'Sale de la caja mayor y entra a la caja diaria abierta (ej. completar la base o el cambio).';
   };
   f.addEventListener('change', pinta); pinta();
+})();
+(function () {
+  const esperado = {{ total_efectivo|round|int }}, den = [...document.querySelectorAll('.den-m')];
+  const est = document.getElementById('cm-estado'), bB = document.getElementById('cm-borrar');
+  let cambios = false;
+  function contar() {
+    let tot = 0;
+    den.forEach(i => { const s = Math.max(Math.round(num(i.value)), 0) * Number(i.dataset.v); tot += s; document.getElementById('sm_' + i.dataset.v).textContent = s ? COP(s) : ''; });
+    document.getElementById('cm-contado').textContent = COP(tot);
+    const d = tot - esperado, el = document.getElementById('cm-dif');
+    el.textContent = (d > 0 ? '+' : '') + COP(d); el.className = d < 0 ? 'neg' : (d > 0 ? 'pos' : '');
+  }
+  function sinGuardar() { cambios = true; est.style.color = '#b7791f'; est.textContent = '● Hay cantidades sin guardar'; }
+  den.forEach(i => i.addEventListener('input', () => { contar(); sinGuardar(); }));
+  document.getElementById('cm-nota').addEventListener('input', sinGuardar);
+  async function guardar(borrar) {
+    const cant = {}; if (!borrar) den.forEach(i => { const v = Math.round(num(i.value)); if (v > 0) cant[i.dataset.v] = v; });
+    est.style.color = ''; est.textContent = 'Guardando…';
+    try {
+      const r = await fetch('{{ url_for("caja_mayor_conteo") }}', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': CSRF},
+        body: JSON.stringify({cantidades: cant, nota: borrar ? '' : document.getElementById('cm-nota').value})});
+      const j = await r.json(); if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo guardar');
+      cambios = false;
+      if (j.borrado) { est.textContent = 'Conteo borrado.'; bB.hidden = true; }
+      else { est.style.color = '#178a4c'; est.textContent = '✔ Conteo guardado (' + COP(j.total) + ') por ' + j.por + ' · ' + j.hora; bB.hidden = false; }
+    } catch (e) { est.style.color = '#c0392b'; est.textContent = '⚠ ' + e.message; }
+  }
+  document.getElementById('cm-guardar').onclick = () => guardar(false);
+  bB.onclick = () => { if (!confirm('¿Borrar las cantidades contadas de la caja mayor?')) return;
+    den.forEach(i => i.value = ''); document.getElementById('cm-nota').value = ''; contar(); guardar(true); };
+  window.addEventListener('beforeunload', e => { if (cambios) { e.preventDefault(); e.returnValue = ''; } });
+  contar();
 })();
 </script>
 {% endblock %}

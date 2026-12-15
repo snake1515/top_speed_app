@@ -224,7 +224,8 @@ class Config(db.Model):
     fe_url = db.Column(db.String(200))                  # dirección del facturador
     # "pedido": solo se facturan las ventas en las que el cliente pide factura · "todas": todas las ventas desde fe_desde
     fe_modo = db.Column(db.String(10), default="pedido")
-    mecanico_nombre = db.Column(db.String(80))          # el mecánico al que se le recauda la mano de obra
+    mecanico_nombre = db.Column(db.String(80))
+    conteo_mayor = db.Column(db.Text)                   # conteo de billetes y monedas de la caja mayor (JSON)          # el mecánico al que se le recauda la mano de obra
     fe_uvt = db.Column(db.Float, nullable=False, default=52374)      # valor UVT del año
     fe_tope_uvt = db.Column(db.Float, nullable=False, default=3500)  # tope de ingresos para no estar obligado
     fe_aviso_pct = db.Column(db.Float, nullable=False, default=80)   # avisar desde este % del tope

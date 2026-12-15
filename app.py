@@ -1981,7 +1981,38 @@ def caja_mayor():
                            total_efectivo=sum(x["saldo"] for x in filas if x["medio"].es_efectivo),
                            total_bancos=sum(x["saldo"] for x in filas if not x["medio"].es_efectivo), por_pasar=por_pasar,
                            medios=medios, categorias=CATEGORIAS_CAJA_MAYOR, t=turno_abierto(), compras_pend=compras_pend,
-                           cats_gasto=CATEGORIAS_GASTO, motivos_ajuste=MOTIVOS_AJUSTE_CAJA, hoy=ahora().date())
+                           cats_gasto=CATEGORIAS_GASTO, motivos_ajuste=MOTIVOS_AJUSTE_CAJA, hoy=ahora().date(),
+                           denominaciones=DENOMINACIONES, conteo=_conteo_mayor())
+
+
+def _conteo_mayor():
+    import json as _json
+    try:
+        return _json.loads(config().conteo_mayor) if config().conteo_mayor else None
+    except ValueError:
+        return None
+
+
+@app.route("/caja-mayor/conteo", methods=["POST"])
+@requiere("cajero")
+def caja_mayor_conteo():
+    """Guarda el conteo de billetes y monedas del efectivo de la caja mayor (no mueve plata)."""
+    import json as _json
+    cfg = config()
+    d = request.get_json(silent=True) or {}
+    cant = {str(int(k)): max(int(n(v)), 0) for k, v in (d.get("cantidades") or {}).items()
+            if str(k).isdigit() and int(k) in DENOMINACIONES and n(v)}
+    if not cant and not (d.get("nota") or "").strip():
+        cfg.conteo_mayor = None
+        db.session.commit()
+        return jsonify(ok=True, borrado=True)
+    hora = ahora()
+    total = sum(int(k) * v for k, v in cant.items())
+    esperado = sum(x["saldo"] for x in services.saldos_caja_mayor().values() if x["medio"].es_efectivo)
+    cfg.conteo_mayor = _json.dumps({"cantidades": cant, "nota": (d.get("nota") or "")[:500], "por": current_user.nombre,
+                                    "hora": hora.strftime("%d/%m/%Y %I:%M %p").lower(), "total": total, "esperado": round(esperado)})
+    db.session.commit()
+    return jsonify(ok=True, total=total, hora=hora.strftime("%d/%m %I:%M %p").lower(), por=current_user.nombre)
 
 
 ORIGEN_MAYOR = {("entrada", "traslado"): "Traslado desde la caja diaria", ("entrada", "manual"): "Entrada manual",
