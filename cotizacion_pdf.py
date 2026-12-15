@@ -7,6 +7,8 @@ import re
 from models import (Compra, CompraItem, Producto, ProveedorRef, db, normalizar)
 
 _LINEA = re.compile(r'^(\S+)\s+(\d{2})\s+(.+?)\s+(\d+(?:\.\d+)?)\s+([A-ZÑ]+)\s+([\d,]+(?:\.\d+)?)\s+([\d.,]+)\s+([\d,]+(?:\.\d+)?)$')
+# Formato «Pedido #N» de la tienda JK2M / Tiger: código, nombre, cant., $catálogo, desc., $neto, $subtotal (precios finales)
+_LINEA_PEDIDO = re.compile(r'^(\S+)\s+(.+?)\s+(\d+(?:[.,]\d+)?)\s+\$\s?([\d.]+)\s+(\d+(?:[.,]\d+)?\s?%|—|-|–)\s+\$\s?([\d.]+)\s+\$\s?([\d.]+)$')
 _RUIDO = {"jk2m", "jkm", "jk", "de", "la", "el", "con", "para", "y", "x", "unidad", "und", "c", "s", "n"}
 
 
@@ -32,6 +34,8 @@ def leer_pdf(archivo):
     except Exception:
         return None
     lineas = []
+    if re.search(r'Pedido\s*#\s*\d+', texto) and "Precio con desc" in texto:
+        return _leer_pedido(texto)
     for l in texto.splitlines():
         m = _LINEA.match(_limpiar(l))
         if not m:
@@ -52,6 +56,26 @@ def leer_pdf(archivo):
         if len(exactas) == 1:
             exactas[0]["iva"] = 0
     return {"numero": numero, "fecha": fecha, "lineas": lineas, "total": total, "base0": base0,
+            "subtotal": sum(x["subtotal"] for x in lineas)}
+
+
+def _miles(s):
+    return float(str(s or "0").replace(".", "").replace(",", ".")) if s else 0.0
+
+
+def _leer_pedido(texto):
+    """Pedido impreso desde la tienda (JK2M): los precios ya son finales, sin IVA aparte."""
+    lineas = []
+    for l in texto.splitlines():
+        m = _LINEA_PEDIDO.match(l.strip())
+        if not m:
+            continue
+        cod, nom, cant, _cat, _desc, neto, sub = m.groups()
+        lineas.append({"codigo": cod, "nombre": nom.strip(), "cantidad": _miles(cant), "unidad": "UNIDAD",
+                       "vunit": _miles(neto), "subtotal": _miles(sub), "iva": 0})
+    g = lambda pat: (re.search(pat, texto) or [None, None])[1]
+    return {"numero": "P" + (g(r'Pedido\s*#\s*(\d+)') or ""), "fecha": g(r'(\d{1,2}/\d{1,2}/\d{4})'),
+            "lineas": lineas, "total": _miles(g(r'Total a pagar\s*\$\s?([\d.]+)')), "base0": 0,
             "subtotal": sum(x["subtotal"] for x in lineas)}
 
 
