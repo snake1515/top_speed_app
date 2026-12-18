@@ -566,6 +566,14 @@ with app.app_context():
             except Exception:
                 db.session.rollback()
     db.session.remove()   # devuelve la conexión del arranque
+    # Ninguna conexión del arranque debe pasar a los procesos que gunicorn crea después: si dos procesos usan la
+    # misma conexión SSL, Postgres responde «decryption failed or bad record mac» en la primera consulta.
+    db.engine.dispose()
+    _motor = db.engine
+    try:
+        os.register_at_fork(after_in_child=lambda: _motor.dispose(close=False))
+    except AttributeError:   # sistemas sin fork
+        pass
 
 
 @app.route("/salud")
