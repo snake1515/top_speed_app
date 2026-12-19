@@ -5798,6 +5798,11 @@ def caja_facil():
     compra_ids = [m.ref_id for m in salidas if m.origen in ("compra", "proveedor") and m.ref_id]
     datos.update(fotos_gasto=adjuntos_de("gasto", gasto_ids),
                  compras_salida={c.id: c for c in Compra.query.filter(Compra.id.in_(compra_ids)).all()} if compra_ids else {})
+    try:
+        import json as _json
+        datos["conteo"] = _json.loads(t.conteo_guardado) if t.conteo_guardado else None
+    except ValueError:
+        datos["conteo"] = None
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)

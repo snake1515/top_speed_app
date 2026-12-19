@@ -22,6 +22,7 @@
   .cf-link { display: inline-block; margin: 8px 0 2px; font-weight: 700; font-size: .9rem; }
   .cf-det { width: 100%; margin-top: 8px; padding: 8px 12px; background: #faf8f2; border: 1px solid #eee6d3; border-radius: 10px; font-size: .92rem; }
   .cf-dl { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #e6dfcc; } .cf-dl:last-child { border-bottom: 0; }
+  .cc-guarda { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
   .cc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
   .calc { background: #15161a; color: #fff; border-radius: 14px; padding: 12px; position: sticky; top: 70px; }
   .calc-h { font: 700 .85rem var(--cond); text-transform: uppercase; letter-spacing: .05em; color: #aaa; }
@@ -237,12 +238,14 @@
     <div class="cc-wrap">
     <form method="post" action="{{ url_for('caja_facil_cerrar') }}" id="f-cerrar">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="d_{{ d }}" data-den="{{ d }}" inputmode="numeric" placeholder="0" tabindex="{{ loop.index }}" autocomplete="off"></label>{% endfor %}</div>
+      <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="d_{{ d }}" data-den="{{ d }}" inputmode="numeric" placeholder="0" tabindex="{{ loop.index }}" autocomplete="off" value="{{ (conteo.cantidades.get(d|string) if conteo else '') or '' }}"></label>{% endfor %}</div>
       <div class="sum-row" style="margin-top:12px"><span>Contaste</span><b id="cc-total">$ 0</b></div>
       <div class="sum-row"><span>Debía haber</span><b>{{ pesos(r.efectivo_esperado) }}</b></div>
       <div class="cf-res" id="cc-res">Empieza a contar</div>
       {% if cfg.caja_mayor_auto is not false %}<div class="cf-sobre" id="cc-sobre"></div>{% endif %}
-      <div class="field" id="cc-nota-box" style="display:none"><label>¿Qué pasó? (obligatorio si no cuadra)</label><input class="input" name="nota" id="cc-nota" placeholder="Ej. di mal un vuelto, faltó registrar un domicilio"></div>
+      <div class="field" id="cc-nota-box" style="display:none"><label>¿Qué pasó? (obligatorio si no cuadra)</label><input class="input" name="nota" id="cc-nota" placeholder="Ej. di mal un vuelto, faltó registrar un domicilio" value="{{ conteo.nota if conteo else '' }}"></div>
+      <div class="cc-guarda"><button type="button" class="btn sec" id="cc-guardar" tabindex="32">💾 Guardar conteo</button>
+        <span class="muted" id="cc-estado">{% if conteo %}Conteo guardado por {{ conteo.por }} · {{ conteo.hora }}{% else %}Se guarda solo mientras cuentas{% endif %}</span></div>
       <button class="btn lg ok" style="width:100%" id="cc-btn" tabindex="31">Cerrar la caja</button>
     </form>
     <aside class="calc" aria-label="Calculadora">
@@ -745,6 +748,33 @@
       });
     });
     $('cc-nota').tabIndex = 30;
+    // guardar el conteo (en el servidor) para seguir después aunque se cambie de pestaña o se cierre la página
+    let tg = null, sucio = false;
+    async function guardarConteo(manual) {
+      clearTimeout(tg); if (!sucio && !manual) return;
+      const cantidades = {}; dens.forEach(i => { const v = num(i.value); if (v) cantidades[i.dataset.den] = v; });
+      $('cc-estado').textContent = 'Guardando…';
+      try {
+        const r = await fetch('{{ url_for('caja_guardar_conteo') }}', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ cantidades, nota: $('cc-nota').value }) });
+        const j = await r.json();
+        sucio = false; try { localStorage.removeItem('ms_conteo_{{ turno.id }}'); } catch (e2) {}
+        $('cc-estado').textContent = j.borrado ? 'Conteo vacío' : `✔ Conteo guardado · ${j.hora} · ${COP(j.total)}`;
+      } catch (e) {
+        try { localStorage.setItem('ms_conteo_{{ turno.id }}', JSON.stringify({ cantidades, nota: $('cc-nota').value })); } catch (e2) {}
+        $('cc-estado').textContent = '📴 Sin conexión: quedó guardado en este equipo';
+      }
+    }
+    const marcar = () => { sucio = true; $('cc-estado').textContent = 'Cambios sin guardar…'; clearTimeout(tg); tg = setTimeout(() => guardarConteo(false), 1500); };
+    dens.forEach(i => i.addEventListener('input', marcar)); $('cc-nota').addEventListener('input', marcar);
+    $('cc-guardar').addEventListener('click', () => guardarConteo(true));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarConteo(false); });
+    window.addEventListener('pagehide', () => guardarConteo(false));
+    // si quedó un conteo guardado solo en este equipo (sin conexión) y el servidor no tiene, se recupera
+    try {
+      const loc = JSON.parse(localStorage.getItem('ms_conteo_{{ turno.id }}') || 'null');
+      if (loc && !dens.some(i => i.value)) { dens.forEach(i => { if (loc.cantidades[i.dataset.den]) i.value = loc.cantidades[i.dataset.den]; }); $('cc-nota').value = loc.nota || ''; sucio = true; }
+    } catch (e) {}
+    if (dens.some(i => i.value)) contar();
     // calculadora (como la de Windows: cada operación se aplica al tocar la siguiente)
     const cd = $('calc-disp'), cm = $('calc-mem');
     let acc = null, op = null, cur = '0', nuevo = false, ultimo = null;
