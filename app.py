@@ -5895,7 +5895,7 @@ def caja_facil_ingreso():
             raise ErrorNegocio("Escribe cuánta plata entró.")
         bold = medio_bold()
         if medio is None or medio.id not in (services.efectivo().id, bold.id if bold else -1):
-            raise ErrorNegocio("Elige cómo entró la plata: efectivo o transferencia bancaria.")
+            raise ErrorNegocio("Elige cómo entró la plata: efectivo o BOLD.")
         if motivo.lower() == "otro" and len(nota) < 3:
             raise ErrorNegocio("Cuando es «Otro», escribe de qué es el ingreso.")
         concepto = f"Ingreso extra · {motivo}" + (f": {nota}" if nota else "") + (f" · {quien}" if quien else "")
