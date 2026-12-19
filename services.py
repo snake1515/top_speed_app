@@ -791,6 +791,187 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
     return v
 
 
+
+def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="", moto="", nota="",
+                 items=None, pagos=None):
+    """Edita una venta ya registrada (administrador y cajero). Cambia cliente, nota, repuestos (cantidades y
+    precios: el inventario se ajusta solo con la diferencia y queda «Edición de venta» en el kardex) y los pagos
+    (medio y valor: lo que cambia se reversa y se registra de nuevo en la caja abierta). Si lo pagado no alcanza,
+    el saldo queda a crédito del cliente. Devuelve la lista de cambios para el aviso al administrador."""
+    from models import ManoObra
+    if v.anulada:
+        raise ErrorNegocio("La venta está anulada: no se puede editar.")
+    cfg = config()
+    cambios = []
+    doc = v.folio
+    # ---- encabezado
+    nombre_n = ((cliente.nombre if cliente else cliente_nombre) or "").strip()[:140] or None
+    doc_n = (((cliente.documento if cliente else "") or cliente_doc) or "").strip()[:30] or None
+    tel_n = ((cliente_tel or (cliente.telefono if cliente else "")) or "").strip()[:40] or None
+    if (cliente.id if cliente else None) != v.cliente_id or nombre_n != v.cliente_nombre:
+        cambios.append(f"Cliente: {v.cliente_nombre or 'mostrador'} → {nombre_n or 'mostrador'}")
+    v.cliente, v.cliente_nombre, v.cliente_doc, v.cliente_tel = cliente, nombre_n, doc_n, tel_n
+    if (moto or "").strip()[:80] != (v.moto or ""):
+        v.moto = (moto or "").strip()[:80] or None
+    if (nota or "").strip()[:300] != (v.nota or ""):
+        cambios.append("Nota cambiada")
+        v.nota = (nota or "").strip()[:300] or None
+    # ---- repuestos
+    if items is not None:
+        bloqueo = None
+        if v.devuelto:
+            bloqueo = "tiene devoluciones del cliente"
+        elif v.fe_cufe:
+            bloqueo = "ya tiene factura electrónica"
+        elif v.desc_extra:
+            bloqueo = "tiene un descuento dado después de la venta"
+        elif any(it.arrastre or it.por_surtir or (it.producto and (it.producto.virtual or it.producto.servicio)) for it in v.items):
+            bloqueo = "tiene repuestos de arrastre, por surtir o servicios"
+        nuevos, errores = {}, []
+        for it in items:
+            try:
+                pid, q, pr = int(it["producto_id"]), float(it["cantidad"]), round(float(it["precio"]))
+            except (KeyError, TypeError, ValueError):
+                errores.append("Hay una línea de repuestos con datos inválidos.")
+                continue
+            if q <= 0:
+                errores.append("Las cantidades deben ser mayores a 0.")
+            if pr <= 0:
+                errores.append("Todos los repuestos deben tener precio.")
+            nuevos[(pid, pr)] = nuevos.get((pid, pr), 0) + q
+        if not nuevos:
+            errores.append("La venta debe tener al menos un repuesto. Si no sirve, anúlala.")
+        if errores:
+            raise ErrorNegocio(sorted(set(errores)))
+        viejos = {}
+        for it in v.items:
+            viejos[(it.producto_id, round(it.precio))] = viejos.get((it.producto_id, round(it.precio)), 0) + it.cantidad
+        if nuevos != viejos:
+            if bloqueo:
+                raise ErrorNegocio(f"Los repuestos de esta venta no se pueden editar porque {bloqueo}. "
+                                   "Puedes cambiar el cliente, la nota y los pagos.")
+            q_old, c_old = {}, {}
+            for it in v.items:
+                q_old[it.producto_id] = q_old.get(it.producto_id, 0) + it.cantidad
+                c_old[it.producto_id] = c_old.get(it.producto_id, 0) + it.cantidad * (it.costo_unitario or 0)
+            q_new = {}
+            for (pid, pr), q in nuevos.items():
+                q_new[pid] = q_new.get(pid, 0) + q
+            prods = bloquear(list(set(q_old) | set(q_new)))
+            bruto = sum(q * pr for (pid, pr), q in nuevos.items())
+            descuento = min(round(v.descuento or 0), bruto)
+            for (pid, pr), q in nuevos.items():
+                p = prods.get(pid)
+                if p is None or (pid not in q_old and not p.activo):
+                    raise ErrorNegocio("Uno de los repuestos ya no existe o está inactivo.")
+                if pid not in q_old and (p.virtual or p.servicio):
+                    raise ErrorNegocio(f"«{p.nombre}» es de arrastre, por surtir o un servicio: véndelo en una venta nueva.")
+                factor = (1 - descuento / bruto) if bruto else 1
+                if not usuario.puede("admin") and p.costo_ref and pr * factor + 0.5 < p.costo_ref:
+                    raise ErrorNegocio(f"«{p.nombre}» quedaría por debajo del costo. Solo un administrador puede venderlo así.")
+            costo_u = {}
+            for pid in set(q_old) | set(q_new):
+                p = prods[pid]
+                qo, qn = q_old.get(pid, 0), q_new.get(pid, 0)
+                cu_old = (c_old.get(pid, 0) / qo) if qo else 0
+                d = qn - qo
+                if d > TOL:
+                    cu = salida(p, d, "edita_venta", doc, "venta", v.id, usuario.id, nota="Edición de venta (sale más)",
+                                permitir_negativo=cfg.permitir_sin_stock)
+                    costo_u[pid] = (qo * cu_old + d * cu) / qn
+                elif d < -TOL:
+                    entrada(p, -d, cu_old, "edita_venta", doc, "venta", v.id, usuario.id, nota="Edición de venta (vuelve al inventario)")
+                    costo_u[pid] = cu_old
+                else:
+                    costo_u[pid] = cu_old
+                if abs(d) > TOL:
+                    cambios.append(f"{p.nombre}: {cant(qo)} → {cant(qn)}")
+            for (pid, pr), q in nuevos.items():
+                if pid in q_old and (pid, pr) not in viejos:
+                    cambios.append(f"{prods[pid].nombre}: precio → {pesos(pr)}")
+            for it in list(v.items):
+                v.items.remove(it)
+                db.session.delete(it)
+            db.session.flush()
+            costo_total = iva_total = acumulado = 0.0
+            lineas = list(nuevos.items())
+            for i, ((pid, pr), q) in enumerate(lineas):
+                p = prods[pid]
+                lt = q * pr
+                dl = descuento - acumulado if i == len(lineas) - 1 else (round(descuento * lt / bruto) if bruto else 0)
+                acumulado += 0 if i == len(lineas) - 1 else dl
+                neto = lt - dl
+                iva_pct = p.iva_pct if cfg.cobra_iva else 0
+                iva_total += neto - neto / (1 + (iva_pct or 0) / 100)
+                costo_total += costo_u[pid] * q
+                v.items.append(VentaItem(producto=p, codigo=p.codigo, nombre=p.nombre, cantidad=q, precio=pr, total=lt,
+                                         neto=neto, iva_pct=iva_pct or 0, costo_unitario=costo_u[pid]))
+            if round(v.total) != round(bruto - descuento):
+                cambios.append(f"Total: {pesos(v.total)} → {pesos(bruto - descuento)}")
+            v.bruto, v.descuento, v.total = bruto, descuento, round(bruto - descuento)
+            v.costo, v.iva = round(costo_total, 2), round(iva_total)
+    # ---- pagos
+    if pagos is not None:
+        medios = {m.id: m for m in MedioPago.query.all()}
+        actuales = {pg.id: pg for pg in v.pagos if not pg.anulado}
+        quedan, nuevos_p = set(), []
+        for x in pagos:
+            try:
+                val = round(float(x.get("valor") or 0))
+                mid = int(x.get("medio_id") or 0)
+            except (TypeError, ValueError):
+                raise ErrorNegocio("Hay un pago con datos inválidos.")
+            pid = int(x["id"]) if str(x.get("id") or "").isdigit() else None
+            pg = actuales.get(pid)
+            if val <= 0:
+                continue
+            if mid not in medios:
+                raise ErrorNegocio("Hay un pago sin medio elegido.")
+            if pg is not None and pg.medio_id == mid and round(pg.valor) == val:
+                quedan.add(pg.id)
+                continue
+            if medios[mid].wompi:
+                raise ErrorNegocio("Los pagos con Wompi no se pueden registrar a mano.")
+            nuevos_p.append((medios[mid], val, (x.get("referencia") or "").strip()[:80] or None, pg))
+        quitar = [pg for i, pg in actuales.items() if i not in quedan]
+        if quitar or nuevos_p:
+            t = turno_abierto()
+            if t is None:
+                raise ErrorNegocio("Para cambiar los pagos abre la caja del día.")
+            for pg in quitar:
+                if pg.medio and pg.medio.wompi:
+                    raise ErrorNegocio("Un pago con Wompi no se puede quitar desde aquí.")
+            for pg in quitar:
+                anular_mov_caja(pg.mov_caja_id, usuario.id, f"Edición de venta {doc}: pago de {pesos(pg.valor)} ({pg.medio.nombre}) reversado")
+                pg.anulado = True
+                cambios.append(f"Pago quitado: {pg.medio.nombre} {pesos(pg.valor)}")
+            for m, val, ref, antes in nuevos_p:
+                tipo_p = antes.tipo if antes else "contado"
+                mov = mov_caja("ingreso", val, m, f"{'Abono' if tipo_p == 'abono' else 'Venta'} {doc} (edición)"
+                               + (f" · {v.cliente_nombre}" if v.cliente_nombre else ""), "abono" if tipo_p == "abono" else "venta",
+                               v.id, usuario.id, t)
+                v.pagos.append(PagoVenta(tipo=tipo_p, medio=m, valor=val, referencia=ref, turno_id=t.id,
+                                         mov_caja_id=mov.id, usuario_id=usuario.id))
+                cambios.append(f"Pago: {m.nombre} {pesos(val)}")
+            db.session.flush()
+        v.pagado = round(sum(pg.valor for pg in v.pagos if not pg.anulado))
+    if (v.pagado or 0) > (v.total or 0) + 0.5:
+        raise ErrorNegocio(f"Lo pagado ({pesos(v.pagado)}) supera el total de la venta ({pesos(v.total)}). "
+                           "Baja o quita un pago.")
+    if (v.total or 0) - (v.pagado or 0) > 0.5:
+        if v.cliente is None:
+            raise ErrorNegocio(f"Quedan {pesos(v.total - v.pagado)} sin pagar: para dejarlos a crédito elige un cliente registrado, "
+                               "o completa los pagos.")
+        if not v.credito:
+            v.credito = True
+            v.vence = v.vence or (v.fecha.date() if v.fecha else ahora().date()) + timedelta(days=v.cliente.plazo_dias or 30)
+            cambios.append(f"Quedó a crédito: {pesos(v.total - v.pagado)}")
+        v.estado = "credito"
+    else:
+        v.estado = "pagada"
+    return cambios
+
+
 def _cobro_wompi_para_venta(cobro_id, valor, pedido, usados):
     """Un pago con el medio Wompi solo vale si hay un cobro aprobado por ese valor que no se haya usado."""
     from models import CobroWompi

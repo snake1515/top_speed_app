@@ -3,7 +3,7 @@
 {% block content %}
 {% if c %}<div class="page-head"><div><h1>Editar compra C-{{ '%05d'|format(c.numero) }}</h1><p>Administrador y cajero. Se ajusta el stock y el costo promedio por la diferencia; los pagos hechos se conservan.</p></div><a class="btn sec" href="{{ url_for('compra_detalle', cid=c.id) }}">← Volver a la compra</a></div>
 {% else %}<div class="page-head"><div><h1>Registrar compra a proveedor</h1><p>Suma al inventario y recalcula el costo promedio ponderado de cada repuesto.</p></div><a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div>{% endif %}
-<form method="post" id="f-compra">
+<form method="post" id="f-compra"{% if c %} data-confirm="¿Guardar los cambios en la compra C-{{ '%05d'|format(c.numero) }}? El inventario, el costo promedio y lo que se le debe al proveedor se recalculan."{% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if desde_surtir %}<input type="hidden" name="desde_surtir" value="1">
   <div class="note" style="margin-bottom:12px">Cargado desde <a href="{{ url_for('por_surtir') }}">Por surtir</a>: las unidades pendientes y el costo estimado. Ajusta el costo real de la factura y registra; al guardar se entregan solas esas ventas y vuelves a Por surtir.</div>{% endif %}

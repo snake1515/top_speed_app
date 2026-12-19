@@ -16,6 +16,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     <p>{{ v.fecha|fh }} · {{ v.usuario.nombre if v.usuario else '' }} · caja #{{ v.turno.numero if v.turno else '' }}
       {% if v.origen in ('tienda', 'preventa') and v.pedido_id %}· <a href="{{ url_for('pedido_detalle', pid=v.pedido_id) }}">{{ 'pedido de preventa' if v.origen == 'preventa' else 'pedido web' }}</a>{% endif %}</p></div>
   <div class="actions">
+    {% if not v.anulada and current_user.corrige %}<a class="btn" href="{{ url_for('venta_editar', vid=v.id) }}">✎ Editar venta</a>{% endif %}
     <a class="btn dark" href="{{ url_for('venta_ticket', vid=v.id) }}" onclick="if (!event.ctrlKey) { event.preventDefault(); imprimirEnIframe(this.href); }">🖨 Imprimir ticket</a>
     {% if v.contraentrega %}<a class="btn dark" href="{{ url_for('venta_guia', vid=v.id) }}" target="_blank">📦 Guía {{ v.guia_folio }}</a>{% endif %}
     {% if v.anulada %}<a class="btn dark" href="{{ url_for('venta_anulacion_ticket', vid=v.id) }}" onclick="if (!event.ctrlKey) { event.preventDefault(); imprimirEnIframe(this.href); }">🖨 Comprobante de anulación {{ v.folio_anulacion }}</a>{% endif %}
@@ -62,7 +63,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         <br><small class="muted">Esto es aparte de lo que pagó el cliente (abajo, en «Lo que pagó el cliente»).</small></p>
       {% if not c.anulada and current_user.puede('bodega') %}
       <details class="reverso" style="margin:-4px 0 10px"><summary class="btn ghost sm">✏️ Cambiar proveedor de esta compra</summary>
-        <form method="post" action="{{ url_for('compra_cambiar_proveedor', cid=c.id) }}" style="margin-top:6px">
+        <form data-confirm="¿Cambiar el proveedor de esta compra?" method="post" action="{{ url_for('compra_cambiar_proveedor', cid=c.id) }}" style="margin-top:6px">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('venta_detalle', vid=v.id) }}">
           <div class="form-row" style="grid-template-columns:1fr 1fr">
             <select class="input" name="proveedor_id"><option value="">— Elige el proveedor —</option>{% for pv in proveedores %}<option value="{{ pv.id }}" {{ 'selected' if pv.id == c.proveedor_id }}>{{ pv.nombre }}</option>{% endfor %}</select>
@@ -249,7 +250,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     {% endif %}
 
     {% if v.saldo and not v.anulada %}
-    <form class="card" method="post" action="{{ url_for('venta_abono', vid=v.id) }}">
+    <form class="card" data-confirm="¿Registrar este abono?" method="post" action="{{ url_for('venta_abono', vid=v.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <h2 style="margin-bottom:10px">Registrar abono</h2>
       {% if not turno %}<p class="flash warn">Abre la caja para recibir abonos.</p>{% endif %}
@@ -292,7 +293,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
         <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id, formato='hoja') }}" target="_blank">📄 Guía en hoja carta</a>
       </div>
       {% endif %}
-      <form method="post" action="{{ url_for('venta_envio', vid=v.id) }}">
+      <form data-confirm="¿Guardar los datos del envío / guía?" method="post" action="{{ url_for('venta_envio', vid=v.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="field"><label>Nombre del destinatario</label><input class="input" name="nombre" required value="{{ v.cliente_nombre or (v.cliente.nombre if v.cliente else '') }}"></div>
         <div class="form-row">

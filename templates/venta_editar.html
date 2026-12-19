@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}Editar {{ v.folio }}{% endblock %}
+{% block head %}
+<style>
+  .ve { max-width: 920px; }
+  .ve-it { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .ve-it .nm b { display: block; } .ve-it .nm small { color: var(--muted); }
+  .ve-qty { display: flex; gap: 4px; align-items: center; } .ve-qty button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-weight: 800; cursor: pointer; }
+  .ve-qty input { width: 54px; text-align: center; padding: 6px 2px; }
+  .ve-num { width: 120px; text-align: right; font-weight: 700; }
+  .ve-sub { min-width: 100px; text-align: right; font-weight: 700; }
+  .ve-x { border: 0; background: none; color: var(--err); font-size: 1.15rem; cursor: pointer; }
+  .ve-pg { display: grid; grid-template-columns: 1.2fr 1fr 1.2fr auto; gap: 8px; align-items: center; padding: 6px 0; }
+  .ve-tot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; }
+  .ve-tot div { background: #fafaf7; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .ve-tot small { display: block; color: var(--muted); } .ve-tot b { font: 700 1.4rem var(--cond); }
+  .ve-res { border: 1px solid var(--line); border-radius: 10px; max-height: 280px; overflow: auto; background: #fff; margin-top: 6px; }
+  .ve-res button { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 9px 10px; cursor: pointer; font: inherit; }
+  .ve-res button:hover { background: var(--accent-soft); }
+  .ve-conf ul { margin: 8px 0 0; padding-left: 20px; } .ve-conf li { margin: 4px 0; }
+  .ve-bar { position: sticky; bottom: 0; background: var(--bg, #efede8); padding: 10px 0; display: flex; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 700px) { .ve-it { grid-template-columns: 1fr auto auto; } .ve-pg { grid-template-columns: 1fr 1fr; } .ve-tot { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ve">
+<div class="page-head"><div><h1>✎ Editar venta {{ v.folio }}</h1><p>{{ v.fecha|fh }} · total actual {{ v.total|pesos }}{% if v.saldo %} · saldo {{ v.saldo|pesos }}{% endif %}</p></div>
+  <a class="btn sec" href="{{ url_for('venta_detalle', vid=v.id) }}">Cancelar</a></div>
+
+<div class="card">
+  <h2>👤 Cliente</h2>
+  <div id="cli-sel" class="flash ok" style="display:none;justify-content:space-between;align-items:center;gap:8px"><span id="cli-txt"></span><button type="button" class="btn sm ghost" id="cli-quitar">Quitar / cambiar</button></div>
+  <div id="cli-busca">
+    <input class="input" id="cli-q" placeholder="Buscar cliente registrado (nombre, cédula o celular)" autocomplete="off">
+    <div class="ve-res" id="cli-res" style="display:none"></div>
+    <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
+      <div class="field"><label>Nombre (cliente de mostrador)</label><input class="input" id="c-nombre" value="{{ v.cliente_nombre or '' if not v.cliente else '' }}"></div>
+      <div class="field"><label>Cédula / NIT</label><input class="input" id="c-doc" value="{{ v.cliente_doc or '' if not v.cliente else '' }}"></div>
+      <div class="field"><label>Celular</label><input class="input" id="c-tel" value="{{ v.cliente_tel or '' if not v.cliente else '' }}"></div>
+    </div>
+  </div>
+  <div class="form-row" style="grid-template-columns:1fr 2fr;gap:8px">
+    <div class="field"><label>Moto</label><input class="input" id="c-moto" value="{{ v.moto or '' }}"></div>
+    <div class="field"><label>Nota</label><input class="input" id="c-nota" value="{{ v.nota or '' }}"></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>🧾 Repuestos</h2>
+  {% if bloqueo %}<div class="flash warn">Los repuestos de esta venta no se pueden cambiar porque {{ bloqueo }}. Sí puedes cambiar el cliente y los pagos.</div>{% endif %}
+  <div id="items"></div>
+  {% if not bloqueo %}
+  <div style="margin-top:10px"><input class="input" id="p-q" placeholder="＋ Agregar repuesto: busca por nombre, código o moto" autocomplete="off">
+    <div class="ve-res" id="p-res" style="display:none"></div></div>
+  {% endif %}
+  {% if v.descuento %}<p class="hint">Descuento de la venta: {{ v.descuento|pesos }} (se mantiene).</p>{% endif %}
+  {% if v.mano_obra %}<p class="hint">Mano de obra del mecánico: {{ v.mano_obra|pesos }} (no se edita aquí).</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>💳 Pagos</h2>
+  {% if not turno %}<div class="flash warn">La caja del día está cerrada: para cambiar pagos primero ábrela. Puedes cambiar el cliente y los repuestos.</div>{% endif %}
+  <div id="pagos"></div>
+  <button type="button" class="btn sec sm" id="pg-mas" style="margin-top:6px" {{ 'disabled' if not turno }}>＋ Agregar pago</button>
+  <p class="hint">Si cambias un pago, el anterior se reversa y el nuevo entra a la caja abierta de hoy. Lo que quede sin pagar queda a crédito del cliente (necesita cliente registrado).</p>
+  <div class="ve-tot"><div><small>Total de la venta</small><b id="t-total"></b></div><div><small>Pagado</small><b id="t-pagado"></b></div><div><small id="t-saldo-l">Saldo a crédito</small><b id="t-saldo"></b></div></div>
+</div>
+
+<div id="err"></div>
+<div class="ve-bar"><a class="btn sec" href="{{ url_for('venta_detalle', vid=v.id) }}">Cancelar</a><button type="button" class="btn ok lg" id="guardar">Revisar y guardar cambios</button></div>
+</div>
+
+<div class="modal-bg" id="m-conf"><div class="modal ve-conf" style="max-width:560px">
+  <h2 style="margin-top:0">⚠️ ¿Guardar estos cambios en {{ v.folio }}?</h2>
+  <ul id="conf-lista"></ul>
+  <p class="hint">El inventario y la caja se ajustan solos, y al administrador le llega un aviso con los cambios.</p>
+  <div class="row" style="gap:8px;justify-content:flex-end;margin-top:12px">
+    <button type="button" class="btn sec" id="conf-no">No, revisar</button>
+    <button type="button" class="btn ok" id="conf-si">Sí, guardar cambios</button></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const num = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0;
+  const COP = v => '$ ' + Math.round(v).toLocaleString('es-CO');
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const CSRF = document.querySelector('meta[name=csrf]')?.content || '';
+  const BLOQ = {{ 'true' if bloqueo else 'false' }}, HAY_CAJA = {{ 'true' if turno else 'false' }};
+  const DESC = {{ (v.descuento or 0)|round|int }};
+  const MEDIOS = {{ medios|map(attribute='id')|list|tojson }}.map((id, i) => ({ id, nombre: {{ medios|map(attribute='nombre')|list|tojson }}[i], activo: {{ medios|map(attribute='activo')|list|tojson }}[i], wompi: {{ medios|map(attribute='wompi')|list|tojson }}[i] }));
+  const ORIG = { items: {{ items|tojson }}, pagos: {{ pagos|tojson }}, cliente: {{ cliente|tojson }} };
+  let items = ORIG.items.map(x => ({ ...x })), pagos = ORIG.pagos.map(x => ({ ...x })), cliente = ORIG.cliente;
+  const nomMedio = id => (MEDIOS.find(m => m.id === Number(id)) || {}).nombre || '—';
+  const total = () => Math.max(items.reduce((a, it) => a + it.cantidad * it.precio, 0) - DESC, 0);
+  const pagado = () => pagos.reduce((a, p) => a + (Number(p.valor) || 0), 0);
+
+  function pintarItems() {
+    $('items').innerHTML = items.map((it, i) => `<div class="ve-it"><div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.p.stock !== undefined ? ' · stock ' + it.p.stock : ''}</small></div>
+      <div class="ve-qty"><button type="button" data-menos="${i}" ${BLOQ ? 'disabled' : ''}>−</button><input class="input" data-cant="${i}" value="${it.cantidad}" ${BLOQ ? 'disabled' : ''}><button type="button" data-mas="${i}" ${BLOQ ? 'disabled' : ''}>+</button></div>
+      <input class="input ve-num" data-precio="${i}" value="${Math.round(it.precio).toLocaleString('es-CO')}" ${BLOQ ? 'disabled' : ''}>
+      <span class="ve-sub">${COP(it.cantidad * it.precio)}</span>
+      ${BLOQ ? '<span></span>' : `<button type="button" class="ve-x" data-quitar="${i}" title="Quitar">✕</button>`}</div>`).join('') || '<p class="muted">Sin repuestos.</p>';
+    totales();
+  }
+  function pintarPagos() {
+    $('pagos').innerHTML = pagos.map((p, i) => `<div class="ve-pg">
+      <select class="input" data-pmedio="${i}" ${HAY_CAJA ? '' : 'disabled'}>${MEDIOS.filter(m => (m.activo && !m.wompi) || m.id === Number(p.medio_id)).map(m => `<option value="${m.id}" ${m.id === Number(p.medio_id) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}</select>
+      <input class="input ve-num" style="width:auto" data-pvalor="${i}" value="${Math.round(p.valor || 0).toLocaleString('es-CO')}" ${HAY_CAJA ? '' : 'disabled'}>
+      <input class="input" data-pref="${i}" placeholder="Referencia (opcional)" value="${esc(p.referencia || '')}" ${HAY_CAJA ? '' : 'disabled'}>
+      ${HAY_CAJA ? `<button type="button" class="ve-x" data-pquitar="${i}" title="Quitar pago">✕</button>` : '<span></span>'}
+      ${p.fecha ? `<small class="muted" style="grid-column:1/-1;margin-top:-4px">${p.tipo === 'abono' ? 'Abono' : 'Pago'} del ${esc(p.fecha)}</small>` : ''}</div>`).join('') || '<p class="muted">Sin pagos (todo a crédito).</p>';
+    totales();
+  }
+  function totales() {
+    const t = total(), pg = pagado(), s = t - pg;
+    $('t-total').textContent = COP(t); $('t-pagado').textContent = COP(pg);
+    $('t-saldo-l').textContent = s < 0 ? 'Pagado de más' : 'Saldo a crédito';
+    $('t-saldo').textContent = COP(Math.abs(s)); $('t-saldo').style.color = s < -0.5 ? 'var(--err)' : '';
+  }
+  $('items').addEventListener('click', e => {
+    const d = e.target.dataset;
+    if (d.mas !== undefined) items[d.mas].cantidad++;
+    else if (d.menos !== undefined) { if (items[d.menos].cantidad > 1) items[d.menos].cantidad--; }
+    else if (d.quitar !== undefined) { if (items.length === 1) { alert('La venta debe tener al menos un repuesto. Si no sirve, anúlala.'); return; } items.splice(d.quitar, 1); }
+    else return;
+    pintarItems();
+  });
+  $('items').addEventListener('change', e => {
+    const d = e.target.dataset;
+    if (d.cant !== undefined) { const c = Number(String(e.target.value).replace(',', '.')); if (c > 0) items[d.cant].cantidad = c; pintarItems(); }
+    if (d.precio !== undefined) { items[d.precio].precio = num(e.target.value); pintarItems(); }
+  });
+  $('pagos').addEventListener('change', e => {
+    const d = e.target.dataset;
+    if (d.pmedio !== undefined) pagos[d.pmedio].medio_id = Number(e.target.value);
+    if (d.pvalor !== undefined) { pagos[d.pvalor].valor = num(e.target.value); pintarPagos(); }
+    if (d.pref !== undefined) pagos[d.pref].referencia = e.target.value;
+  });
+  $('pagos').addEventListener('input', e => { if (e.target.dataset.pvalor !== undefined) { pagos[e.target.dataset.pvalor].valor = num(e.target.value); totales(); } });
+  $('pagos').addEventListener('click', e => { const i = e.target.dataset.pquitar; if (i === undefined) return; pagos.splice(i, 1); pintarPagos(); });
+  $('pg-mas').addEventListener('click', () => {
+    const ef = MEDIOS.find(m => m.activo && !m.wompi) || MEDIOS[0];
+    pagos.push({ id: null, medio_id: ef.id, valor: Math.max(total() - pagado(), 0), referencia: '' }); pintarPagos();
+  });
+
+  // buscar repuesto para agregar
+  let tp = null;
+  if ($('p-q')) $('p-q').addEventListener('input', () => {
+    clearTimeout(tp); const q = $('p-q').value.trim();
+    if (q.length < 2) { $('p-res').style.display = 'none'; return; }
+    tp = setTimeout(async () => {
+      let lista = []; try { lista = await (await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(q))).json(); } catch (e) {}
+      const res = $('p-res'); res.innerHTML = '';
+      lista.filter(p => !p.servicio && !p.virtual).slice(0, 12).forEach(p => {
+        const b = document.createElement('button'); b.type = 'button';
+        b.innerHTML = `<span><b>${esc(p.nombre)}</b><br><small class="muted">cód. ${esc(p.interno || p.codigo)} · stock ${p.stock}</small></span><b>${COP(p.detal || 0)}</b>`;
+        b.addEventListener('click', () => { const ya = items.find(x => x.p.id === p.id); if (ya) ya.cantidad++; else items.push({ p, cantidad: 1, precio: Math.round(p.detal || 0) }); $('p-q').value = ''; res.style.display = 'none'; pintarItems(); });
+        res.appendChild(b);
+      });
+      if (!lista.length) res.innerHTML = '<div class="muted" style="padding:10px">No se encontró. Si es nuevo, créalo primero (Compré un repuesto o Repuestos).</div>';
+      res.style.display = 'block';
+    }, 250);
+  });
+
+  // cliente
+  function pintarCliente() {
+    $('cli-sel').style.display = cliente ? 'flex' : 'none'; $('cli-busca').style.display = cliente ? 'none' : 'block';
+    if (cliente) $('cli-txt').innerHTML = `👤 <b>${esc(cliente.nombre)}</b> ${esc([cliente.documento, cliente.telefono].filter(Boolean).join(' · '))}`;
+  }
+  $('cli-quitar').addEventListener('click', () => { cliente = null; pintarCliente(); $('cli-q').focus(); });
+  let tc = null;
+  $('cli-q').addEventListener('input', () => {
+    clearTimeout(tc); const q = $('cli-q').value.trim();
+    if (q.length < 2) { $('cli-res').style.display = 'none'; return; }
+    tc = setTimeout(async () => {
+      let lista = []; try { lista = await (await fetch('{{ url_for('api_clientes') }}?q=' + encodeURIComponent(q))).json(); } catch (e) {}
+      const res = $('cli-res'); res.innerHTML = '';
+      lista.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<span><b>${esc(c.nombre)}</b><br><small class="muted">${esc([c.documento, c.telefono].filter(Boolean).join(' · '))}</small></span>`; b.addEventListener('click', () => { cliente = c; res.style.display = 'none'; $('cli-q').value = ''; pintarCliente(); }); res.appendChild(b); });
+      if (!lista.length) res.innerHTML = '<div class="muted" style="padding:10px">No hay clientes con ese dato. Escribe el nombre abajo (cliente de mostrador) o créalo en Clientes.</div>';
+      res.style.display = 'block';
+    }, 250);
+  });
+
+  // confirmar y guardar
+  function resumen() {
+    const l = [];
+    const cOrig = ORIG.cliente ? ORIG.cliente.nombre : '{{ (v.cliente_nombre or "")|e }}' || 'mostrador';
+    const cNuevo = cliente ? cliente.nombre : ($('c-nombre').value.trim() || 'mostrador');
+    if (cOrig !== cNuevo) l.push(`Cliente: <b>${esc(cOrig)}</b> → <b>${esc(cNuevo)}</b>`);
+    if ($('c-nota').value.trim() !== {{ (v.nota or '')|tojson }}) l.push('Nota cambiada');
+    if ($('c-moto').value.trim() !== {{ (v.moto or '')|tojson }}) l.push('Moto cambiada');
+    const mapa = a => { const m = {}; a.forEach(it => { const k = it.p.id; m[k] = m[k] || { n: it.p.nombre, q: 0, v: 0 }; m[k].q += it.cantidad; m[k].v += it.cantidad * it.precio; }); return m; };
+    const a = mapa(ORIG.items), b = mapa(items);
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => {
+      const x = a[k], y = b[k];
+      if (!x) l.push(`➕ Agrega <b>${y.q} × ${esc(y.n)}</b> (${COP(y.v)}) · sale del inventario`);
+      else if (!y) l.push(`➖ Quita <b>${esc(x.n)}</b> · vuelve al inventario`);
+      else if (x.q !== y.q || Math.round(x.v) !== Math.round(y.v)) l.push(`${esc(x.n)}: ${x.q} → <b>${y.q}</b> und · ${COP(x.v)} → <b>${COP(y.v)}</b>`);
+    });
+    const t0 = Math.max(ORIG.items.reduce((s, it) => s + it.cantidad * it.precio, 0) - DESC, 0);
+    if (Math.round(t0) !== Math.round(total())) l.push(`Total: ${COP(t0)} → <b>${COP(total())}</b>`);
+    const pkey = p => `${p.medio_id}|${Math.round(p.valor)}`;
+    const quedan = new Set(pagos.filter(p => p.id).map(p => p.id));
+    ORIG.pagos.forEach(p => { const n = pagos.find(x => x.id === p.id); if (!n) l.push(`❌ Quita el pago ${esc(nomMedio(p.medio_id))} ${COP(p.valor)} (se reversa de la caja)`); else if (pkey(n) !== pkey(p)) l.push(`Pago: ${esc(nomMedio(p.medio_id))} ${COP(p.valor)} → <b>${esc(nomMedio(n.medio_id))} ${COP(n.valor)}</b>`); });
+    pagos.filter(p => !p.id && p.valor > 0).forEach(p => l.push(`➕ Nuevo pago <b>${esc(nomMedio(p.medio_id))} ${COP(p.valor)}</b> (entra a la caja de hoy)`));
+    const s = total() - pagado();
+    if (s > 0.5) l.push(`<b>Quedan ${COP(s)} a crédito</b> del cliente`);
+    return l;
+  }
+  $('guardar').addEventListener('click', () => {
+    $('err').innerHTML = '';
+    if (pagado() > total() + 0.5) { $('err').innerHTML = `<div class="flash err">Lo pagado (${COP(pagado())}) supera el total (${COP(total())}). Baja o quita un pago.</div>`; return; }
+    const l = resumen();
+    if (!l.length) { alert('No hiciste ningún cambio.'); return; }
+    $('conf-lista').innerHTML = l.map(x => `<li>${x}</li>`).join('');
+    $('m-conf').classList.add('on');
+  });
+  $('conf-no').addEventListener('click', () => $('m-conf').classList.remove('on'));
+  $('conf-si').addEventListener('click', async () => {
+    $('conf-si').disabled = true; $('conf-si').textContent = 'Guardando…';
+    const d = { cliente_id: cliente ? cliente.id : null, cliente_nombre: cliente ? '' : $('c-nombre').value.trim(), cliente_doc: cliente ? '' : $('c-doc').value.trim(),
+                cliente_tel: cliente ? '' : $('c-tel').value.trim(), moto: $('c-moto').value.trim(), nota: $('c-nota').value.trim(),
+                items: BLOQ ? null : items.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio })),
+                pagos: HAY_CAJA ? pagos.map(p => ({ id: p.id, medio_id: p.medio_id, valor: p.valor, referencia: p.referencia || '' })) : null };
+    let j; try { const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) }); j = await r.json(); }
+    catch (e) { j = { ok: false, errores: ['No hubo conexión. Intenta otra vez.'] }; }
+    $('conf-si').disabled = false; $('conf-si').textContent = 'Sí, guardar cambios';
+    if (j.ok) { location.href = j.url; return; }
+    $('m-conf').classList.remove('on');
+    $('err').innerHTML = (j.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join('');
+    $('err').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  pintarItems(); pintarPagos(); pintarCliente();
+})();
+</script>
+{% endblock %}

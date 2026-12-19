@@ -66,6 +66,7 @@ TIPOS_MOV = {
     "devolucion_compra": "Devolución a proveedor",
     "venta": "Venta",
     "anula_venta": "Anulación de venta",
+    "edita_venta": "Edición de venta",
     "devolucion": "Devolución de cliente",
     "ajuste_entrada": "Ajuste (entrada)",
     "ajuste_salida": "Ajuste (salida)",

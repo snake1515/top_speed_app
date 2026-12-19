@@ -59,7 +59,7 @@
       {% for pg in c.pagos %}<div class="sum-row"><small>{{ pg.fecha|f }} · {{ pg.medio.nombre if pg.medio else '' }}{{ ' · caja' if pg.desde_caja }}{% if pg.concepto %}{{ pg.concepto }}{% elif c.socio %} · a {{ c.socio.nombre }}{% endif %}
           {% if pg.soporte_mime %} · <a href="{{ url_for('compra_pago_soporte', pid=pg.id) }}" target="_blank">📎 Ver soporte</a>{% endif %}</small><small>{{ pg.valor|pesos }}</small></div>
         {% if current_user.rol == 'admin' and not c.anulada %}
-        <form method="post" action="{{ url_for('compra_pago_medio', pid=pg.id) }}" style="display:flex;gap:6px;margin:0 0 6px;align-items:center"
+        <form data-confirm="¿Cambiar el medio de pago de esta compra? El pago anterior se reversa de su caja." method="post" action="{{ url_for('compra_pago_medio', pid=pg.id) }}" style="display:flex;gap:6px;margin:0 0 6px;align-items:center"
               onsubmit="return confirm('¿Cambiar el medio de pago de este pago de {{ pg.valor|pesos }}?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <select class="input" name="medio_id" style="padding:4px 8px;font-size:.82rem;height:auto">
@@ -91,7 +91,7 @@
       {% endif %}
       {% if c.saldo and not c.anulada %}
       {% if c.socio %}<h3 style="margin:12px 0 0">Devolverle la plata a {{ c.socio.nombre }}</h3>{% endif %}
-      <form id="pago" method="post" action="{{ url_for('compra_pago', cid=c.id) }}" enctype="multipart/form-data" style="margin-top:12px">
+      <form id="pago" data-confirm="¿Registrar este pago al proveedor?" method="post" action="{{ url_for('compra_pago', cid=c.id) }}" enctype="multipart/form-data" style="margin-top:12px">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-row" style="grid-template-columns:1fr 1fr">
           <input class="input" name="valor" value="{{ c.saldo|round|int }}" inputmode="numeric">

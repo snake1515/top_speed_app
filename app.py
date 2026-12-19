@@ -1524,6 +1524,43 @@ def venta_pago_medio(vid, pid):
     return redirect(url_for("venta_detalle", vid=vid))
 
 
+@app.route("/ventas/<int:vid>/editar", methods=["GET", "POST"])
+@requiere("cajero")
+def venta_editar(vid):
+    """Editar todo de una venta: cliente, repuestos, precios, cantidades y pagos (medio y valor)."""
+    v = get_or_404(Venta, vid)
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        cli = db.session.get(Cliente, int(d["cliente_id"])) if str(d.get("cliente_id") or "").isdigit() else None
+        try:
+            cambios = services.editar_venta(v, current_user, cli, d.get("cliente_nombre", ""), d.get("cliente_doc", ""),
+                                            d.get("cliente_tel", ""), d.get("moto", ""), d.get("nota", ""),
+                                            d.get("items"), d.get("pagos"))
+            if cambios:
+                avisar_cambio("Ventas", f"Venta {v.folio} editada por {current_user.nombre}", "\n".join(cambios[:15]),
+                              url_for("venta_detalle", vid=v.id))
+            db.session.commit()
+            flash(f"Venta {v.folio} actualizada." if cambios else "No hubo cambios.", "ok")
+            return jsonify(ok=True, url=url_for("venta_detalle", vid=v.id))
+        except ErrorNegocio as e:
+            db.session.rollback()
+            return jsonify(ok=False, errores=e.errores), 400
+    if v.anulada:
+        flash("La venta está anulada: no se puede editar.", "err")
+        return redirect(url_for("venta_detalle", vid=vid))
+    medios = MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all()
+    items = [{"p": producto_json(it.producto), "cantidad": it.cantidad, "precio": round(it.precio)} for it in v.items if it.producto]
+    pagos = [{"id": pg.id, "medio_id": pg.medio_id, "valor": round(pg.valor), "referencia": pg.referencia or "", "tipo": pg.tipo,
+              "fecha": pg.fecha.strftime("%d/%m %I:%M %p")} for pg in v.pagos if not pg.anulado]
+    bloqueo = ("tiene devoluciones del cliente" if v.devuelto else "ya tiene factura electrónica" if v.fe_cufe
+               else "tiene un descuento dado después de la venta" if v.desc_extra
+               else "tiene repuestos de arrastre, por surtir o servicios"
+               if any(it.arrastre or it.por_surtir or (it.producto and (it.producto.virtual or it.producto.servicio)) for it in v.items)
+               else "")
+    return render_template("venta_editar.html", v=v, medios=medios, items=items, pagos=pagos, bloqueo=bloqueo,
+                           cliente=cliente_json(v.cliente) if v.cliente else None, turno=turno_abierto())
+
+
 @app.route("/ventas/<int:vid>/anular", methods=["POST"])
 @requiere("cajero")
 def venta_anular(vid):
