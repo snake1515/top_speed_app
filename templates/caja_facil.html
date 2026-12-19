@@ -47,6 +47,27 @@
   .cf-vres .pr { font: 700 1.15rem var(--cond); white-space: nowrap; }
   .cf-vres .ag { color: var(--err); font-weight: 700; }
   .cf-vres .nuevo { width: 100%; margin-top: 8px; }
+  .v-it { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .v-it .nm b { display: block; } .v-it .nm small { color: var(--muted); }
+  .v-qty { display: flex; align-items: center; gap: 4px; } .v-qty button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-weight: 800; cursor: pointer; }
+  .v-qty input { width: 46px; text-align: center; padding: 6px 2px; }
+  .v-it .pr { width: 110px; text-align: right; font-weight: 700; padding: 6px 8px; }
+  .v-it .x { border: 0; background: none; color: var(--err); font-size: 1.2rem; cursor: pointer; }
+  .v-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 8px 0; }
+  .v-num { max-width: 160px; text-align: right; font-weight: 700; } .v-num.big { font: 700 1.5rem var(--cond); max-width: 200px; }
+  .v-total { display: flex; justify-content: space-between; align-items: baseline; margin: 10px 0 12px; padding-top: 10px; border-top: 2px solid var(--ink); }
+  .v-total b { font: 700 2.2rem var(--cond); }
+  .v-medios { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 10px; }
+  .v-medios button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 6px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font: 700 1rem var(--cond); text-transform: uppercase; cursor: pointer; }
+  .v-medios button span { font-size: 1.5rem; } .v-medios button small { font: 600 .72rem var(--sans, inherit); text-transform: none; color: var(--muted); }
+  .v-medios button.on { background: var(--ink); color: #fff; border-color: var(--ink); } .v-medios button.on small { color: #ddd; }
+  .v-sub { background: #fafaf7; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .v-rapido { display: flex; flex-wrap: wrap; gap: 6px; } .v-rapido button { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-weight: 700; cursor: pointer; }
+  .v-dev { margin-top: 8px; font: 700 1.3rem var(--cond); text-align: center; } .v-dev.big { font-size: 2rem; color: var(--ok); margin: 10px 0; }
+  .v-nuevo { margin-top: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; background: #fff; }
+  .v-okbtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+  .cf-vres .it { cursor: pointer; } .cf-vres .it:hover { background: var(--accent-soft); }
+  @media (max-width: 700px) { .v-medios { grid-template-columns: 1fr 1fr; } .v-it { grid-template-columns: 1fr auto auto; } .v-it .pr { grid-column: 2 / 3; } }
   @media (max-width: 700px) { .cf-grid { grid-template-columns: repeat(2, 1fr); } .cf-sum { grid-template-columns: 1fr 1fr; } .cf-sum div:first-child { grid-column: 1 / -1; } }
 </style>
 {% endblock %}
@@ -72,7 +93,7 @@
   <p class="cf-sub">Caja #{{ turno.numero }} abierta {{ turno.apertura.strftime('%I:%M %p') if turno.apertura else '' }} con {{ pesos(turno.base) }} de base</p>
 
   {% if request.args.get('vender') %}
-  <div class="flash ok">Ya está en el inventario. <a href="{{ url_for('pos', q=request.args.get('vender'), add=request.args.get('vid')) }}">🛒 Venderlo ahora →</a></div>
+  <div class="flash ok" id="ya-inv" data-q="{{ request.args.get('vender') }}" data-id="{{ request.args.get('vid') }}">Ya está en el inventario. <a href="#" id="ya-vender">🛒 Agregarlo a la venta →</a></div>
   {% endif %}
 
   <div class="cf-sum">
@@ -81,17 +102,98 @@
     <div><small>Por bancos (no está en el cajón)</small>{% if por_medio %}{% for nom, v in por_medio %}<div style="padding:0;box-shadow:none">{{ nom }} <b style="font-size:1rem">{{ pesos(v) }}</b></div>{% endfor %}{% else %}<b>$ 0</b>{% endif %}</div>
   </div>
 
-  <div class="card cf-buscar">
-    <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto para vender: nombre, código o moto" autocomplete="off" autofocus></div>
-    <div id="vb-res" class="cf-vres" style="display:none"></div>
-  </div>
-
   <div class="cf-grid">
-    <a class="cf-big main" href="{{ url_for('pos') }}"><span class="e">🛒</span>Vender</a>
+    <button type="button" class="cf-big main" data-panel="vender"><span class="e">🛒</span>Vender</button>
     <button type="button" class="cf-big" data-panel="salidas"><span class="e">💸</span>Saqué plata</button>
     <button type="button" class="cf-big" data-panel="compra"><span class="e">📦</span>Compré un repuesto</button>
     <button type="button" class="cf-big" data-panel="contar"><span class="e">🧮</span>Contar y cerrar</button>
   </div>
+
+  <!-- vender -->
+  <section class="card cf-panel" id="vender">
+    <div id="v-arma">
+      <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto: nombre, código o moto" autocomplete="off"></div>
+      <div id="vb-res" class="cf-vres" style="display:none"></div>
+
+      <div id="v-vacio" class="muted" style="text-align:center;padding:18px 0 6px">Busca el repuesto y tócalo para agregarlo a la venta.</div>
+      <div id="v-items"></div>
+      <div id="v-extra" style="display:none">
+        <div class="v-row"><span>🔧 Mano de obra del mecánico <small class="muted">(opcional)</small></span><input class="input v-num" id="v-mo" inputmode="numeric" placeholder="0"></div>
+        <div class="v-total"><span>Total</span><b id="v-total">$ 0</b></div>
+
+        <label class="muted" style="font-weight:600">¿Cómo paga?</label>
+        <div class="v-medios">
+          <button type="button" data-medio="efectivo"><span>💵</span>Efectivo</button>
+          <button type="button" data-medio="bold"><span>💳</span>BOLD<small>Transferencias y QR</small></button>
+          <button type="button" data-medio="credito"><span>📒</span>Crédito<small>{{ 30 }} días</small></button>
+          <button type="button" data-medio="contra"><span>📦</span>Contraentrega<small>{{ cfg.guia_transportadora or 'Interrapidísimo' }}</small></button>
+        </div>
+
+        <div id="m-efectivo" class="v-sub" style="display:none">
+          <div class="v-row"><span>¿Con cuánto pagó?</span><input class="input v-num big" id="v-recibe" inputmode="numeric" placeholder="0"></div>
+          <div class="v-rapido" id="v-rapido"></div>
+          <label class="check" style="margin-top:6px"><input type="checkbox" id="v-mixto"> Una parte la pagó por BOLD</label>
+          <div class="v-row" id="v-mixto-box" style="display:none"><span>Valor por BOLD</span><input class="input v-num" id="v-bold-parte" inputmode="numeric" placeholder="0"></div>
+          <div class="v-dev" id="v-dev"></div>
+        </div>
+        <div id="m-bold" class="v-sub" style="display:none">
+          <div class="v-row"><span>Referencia o últimos dígitos <small class="muted">(opcional)</small></span><input class="input" id="v-ref" style="max-width:200px"></div>
+        </div>
+        <div id="m-cliente" class="v-sub" style="display:none">
+          <div id="v-cli-sel" class="cf-sel" style="display:none"><span id="v-cli-txt"></span><button type="button" class="btn ghost sm" id="v-cli-quitar">Cambiar</button></div>
+          <div id="v-cli-busca">
+            <label>Cliente <small class="muted">(obligatorio)</small></label>
+            <input class="input" id="v-cli-q" placeholder="Busca por nombre, cédula o celular" autocomplete="off">
+            <div class="cf-res-list" id="v-cli-res" style="display:none"></div>
+          </div>
+          <div id="v-cli-nuevo" style="display:none" class="v-nuevo">
+            <b>🆕 Cliente nuevo</b>
+            <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:6px">
+              <input class="input" id="nc-nombre" placeholder="Nombre completo">
+              <input class="input" id="nc-doc" placeholder="Cédula / NIT" inputmode="numeric">
+              <input class="input" id="nc-tel" placeholder="Celular" inputmode="tel">
+            </div>
+            <button type="button" class="btn sm ok" id="nc-guardar" style="margin-top:6px">Guardar cliente</button>
+          </div>
+          <div id="m-credito-extra" style="display:none">
+            <div class="v-row"><span>Abono en efectivo <small class="muted">(opcional)</small></span><input class="input v-num" id="v-abono" inputmode="numeric" placeholder="0"></div>
+            <p class="hint" id="v-cred-txt"></p>
+          </div>
+          <div id="m-contra-extra" style="display:none">
+            <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+              <div class="field"><label>Celular para la guía</label><input class="input" id="e-tel" inputmode="tel"></div>
+              <div class="field"><label>Ciudad destino</label><input class="input" id="e-ciudad" placeholder="Ej. Lebrija, Santander"></div>
+            </div>
+            <div class="field"><label>Dirección de entrega</label><input class="input" id="e-dir" placeholder="Dirección u «Oficina Interrapidísimo»"></div>
+            <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+              <div class="field"><label>Transportadora</label><input class="input" id="e-transp" value="{{ cfg.guia_transportadora or 'INTERRAPIDISIMO' }}"></div>
+              <div class="field"><label>Nota para la guía <small class="muted">(opcional)</small></label><input class="input" id="e-nota"></div>
+            </div>
+            <label class="check"><input type="checkbox" id="e-mas" checked> El cliente paga también el envío («más envío»)</label>
+            <p class="hint">La venta queda a crédito del cliente hasta que la transportadora pague. Se imprime la guía al terminar.</p>
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px"><input class="input" id="v-nota" placeholder="Nota (opcional): placa, garantía…"></div>
+        <div id="v-err"></div>
+        <button type="button" class="btn lg ok" style="width:100%" id="v-cobrar" disabled>Cobrar</button>
+      </div>
+    </div>
+
+    <div id="v-ok" style="display:none;text-align:center">
+      <div style="font-size:2.4rem">✅</div>
+      <h2 id="ok-folio" style="margin:4px 0"></h2>
+      <div id="ok-total" class="muted"></div>
+      <div id="ok-dev" class="v-dev big" style="display:none"></div>
+      <div id="ok-saldo" class="flash warn" style="display:none;margin-top:8px"></div>
+      <div class="v-okbtns">
+        <button type="button" class="btn sec" id="ok-ticket">🖨 Imprimir recibo</button>
+        <button type="button" class="btn sec" id="ok-guia" style="display:none">📦 Imprimir guía</button>
+        <button type="button" class="btn sec" id="ok-guia-h" style="display:none">📄 Guía en hoja</button>
+        <a class="btn sec" id="ok-wa" target="_blank" rel="noopener" style="display:none">📲 Recibo por WhatsApp</a>
+      </div>
+      <button type="button" class="btn lg ok" style="width:100%;margin-top:10px" id="ok-nueva">Nueva venta</button>
+    </div>
+  </section>
 
   <!-- saqué plata -->
   <section class="card cf-panel" id="salidas">
@@ -216,42 +318,200 @@
   }));
   const h = location.hash.replace('#', '');
   if (h && $(h) && $(h).classList.contains('cf-panel')) abrir(h, false);
+  else if ($('vender')) abrir('vender', false);
 
-  // buscar para vender
-  const VENDER = '{{ url_for('pos') }}';
+  // ======================= vender aquí mismo
+  const CSRF = document.querySelector('meta[name=csrf]')?.content || '';
+  const MEDIO = { efectivo: {{ efectivo_id or 0 }}, bold: {{ bold_id or 0 }} };
+  const API_P = '{{ url_for('api_productos') }}', API_C = '{{ url_for('api_clientes') }}', VENTA = '{{ url_for('pos_venta') }}';
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  async function postJ(url, d) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    return j || { ok: false, errores: ['Error ' + r.status + ' del servidor. Intenta otra vez.'] };
+  }
   if ($('vb-q')) {
-    let tv = null;
-    const pinta = (lista, q) => {
+    let carrito = [], medio = null, cliente = null, tv = null, uid = null, enviando = false;
+    const totalV = () => carrito.reduce((a, it) => a + it.cantidad * it.precio, 0) + num($('v-mo').value);
+    function pintarCarrito() {
+      $('v-vacio').style.display = carrito.length ? 'none' : 'block';
+      $('v-extra').style.display = carrito.length ? 'block' : 'none';
+      $('v-items').innerHTML = carrito.map((it, i) => `<div class="v-it"><div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.p.stock !== undefined ? ' · quedan ' + it.p.stock : ''}</small></div>
+        <div class="v-qty"><button type="button" data-menos="${i}">−</button><input class="input" data-cant="${i}" value="${it.cantidad}" inputmode="numeric"><button type="button" data-mas="${i}">+</button></div>
+        <input class="input pr" data-precio="${i}" value="${Math.round(it.precio).toLocaleString('es-CO')}" inputmode="numeric">
+        <button type="button" class="x" data-quitar="${i}" title="Quitar">✕</button></div>`).join('');
+      recalcular();
+    }
+    function recalcular() {
+      const t = totalV();
+      $('v-total').textContent = COP(t);
+      $('v-cobrar').textContent = 'Cobrar ' + COP(t);
+      $('v-cobrar').disabled = !carrito.length || !medio;
+      if (medio === 'efectivo') {
+        const parte = $('v-mixto').checked ? num($('v-bold-parte').value) : 0;
+        const debe = Math.max(t - parte, 0);
+        const quick = [debe, ...[10000, 20000, 50000, 100000].map(b => Math.ceil(debe / b) * b)].filter((v, k, a) => v > 0 && a.indexOf(v) === k).slice(0, 5);
+        $('v-rapido').innerHTML = quick.map((v, k) => `<button type="button" data-rap="${v}">${k === 0 ? 'Exacto ' : ''}${COP(v)}</button>`).join('');
+        const rec = num($('v-recibe').value);
+        $('v-dev').innerHTML = !rec ? (parte ? `En efectivo: <b>${COP(debe)}</b>` : '') : rec < debe ? `<span style="color:var(--err)">Faltan ${COP(debe - rec)}</span>` : `Devuelta: <b>${COP(rec - debe)}</b>`;
+      }
+      if (medio === 'credito') $('v-cred-txt').textContent = cliente ? `Quedan ${COP(Math.max(t - num($('v-abono').value), 0))} en la cartera de ${cliente.nombre}, a ${cliente.plazo || 30} días.` : '';
+    }
+    $('v-items').addEventListener('click', e => {
+      const d = e.target.dataset;
+      if (d.mas !== undefined) carrito[d.mas].cantidad++;
+      else if (d.menos !== undefined) { if (carrito[d.menos].cantidad > 1) carrito[d.menos].cantidad--; else carrito.splice(d.menos, 1); }
+      else if (d.quitar !== undefined) carrito.splice(d.quitar, 1);
+      else return;
+      pintarCarrito();
+    });
+    $('v-items').addEventListener('change', e => {
+      const d = e.target.dataset;
+      if (d.cant !== undefined) { const c = num(e.target.value); if (c > 0) carrito[d.cant].cantidad = c; else carrito.splice(d.cant, 1); pintarCarrito(); }
+      if (d.precio !== undefined) { carrito[d.precio].precio = num(e.target.value); pintarCarrito(); }
+    });
+    $('v-items').addEventListener('input', e => { if (e.target.dataset.precio !== undefined) { carrito[e.target.dataset.precio].precio = num(e.target.value); recalcular(); } });
+    function agregar(p) {
+      if (p.virtual) { alert('Ese repuesto no está en el local. Si lo compraste afuera, regístralo en «Compré un repuesto» y luego lo vendes.'); return; }
+      if (!(Number(p.stock) > 0) && !confirm(`El sistema dice que no quedan «${p.nombre}». ¿Venderlo de todas formas?`)) return;
+      const ya = carrito.find(it => it.p.id === p.id);
+      if (ya) ya.cantidad++; else carrito.push({ p, cantidad: 1, precio: Number(p.detal) || 0 });
+      $('vb-q').value = ''; $('vb-res').style.display = 'none'; pintarCarrito(); $('vb-q').focus();
+    }
+    function pintaRes(lista, q) {
       const res = $('vb-res'); res.innerHTML = '';
       lista.filter(p => !p.servicio).slice(0, 10).forEach(p => {
         const d = document.createElement('div'); d.className = 'it';
         const sin = !p.virtual && !(Number(p.stock) > 0);
-        d.innerHTML = '<div class="nm"><b></b><small></small></div><span class="pr"></span><a class="btn ok sm">Vender</a>';
+        d.innerHTML = '<div class="nm"><b></b><small></small></div><span class="pr"></span><span class="btn ok sm">+ Agregar</span>';
         d.querySelector('b').textContent = p.nombre;
         d.querySelector('small').textContent = `cód. ${p.interno || p.codigo}` + (p.virtual ? ' · no está en el local' : sin ? ' · AGOTADO' : ` · quedan ${p.stock}`);
         if (sin || p.virtual) d.querySelector('small').classList.add('ag');
         d.querySelector('.pr').textContent = COP(p.detal || 0);
-        d.querySelector('a').href = VENDER + '?q=' + encodeURIComponent(p.interno || p.codigo || p.nombre) + '&add=' + p.id;
+        d.addEventListener('click', () => agregar(p));
         res.appendChild(d);
       });
       const n = document.createElement('button'); n.type = 'button'; n.className = 'btn sec nuevo';
       n.textContent = lista.length ? '🆕 No es ninguno: agregar repuesto nuevo' : `🆕 No está «${q}»: agregarlo`;
-      n.addEventListener('click', () => {
-        abrir('compra', true); $('vb-res').style.display = 'none';
-        $('cp-q').value = q; if (typeof window.cpNuevo === 'function') window.cpNuevo(q);
-      });
+      n.addEventListener('click', () => { $('vb-res').style.display = 'none'; abrir('compra', true); if (window.cpNuevo) window.cpNuevo(q); });
       res.appendChild(n); res.style.display = 'block';
-    };
+    }
     $('vb-q').addEventListener('input', () => {
       clearTimeout(tv); const q = $('vb-q').value.trim();
       if (q.length < 2) { $('vb-res').style.display = 'none'; return; }
       tv = setTimeout(async () => {
         let lista = [];
-        try { const r = await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(q)); lista = await r.json(); } catch (e) {}
-        if ($('vb-q').value.trim() === q) pinta(lista, q);
+        try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); lista = await r.json(); }
+        catch (e) { $('vb-res').innerHTML = '<div class="flash err">Sin internet. Si se cayó la conexión, usa el Punto de venta completo (menú «Vender (POS)»), que sí funciona sin internet.</div>'; $('vb-res').style.display = 'block'; return; }
+        if ($('vb-q').value.trim() === q) pintaRes(lista, q);
       }, 250);
     });
-    $('vb-q').addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $('vb-res').querySelector('.it a'); if (a) location.href = a.href; } });
+    $('vb-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const it = $('vb-res').querySelector('.it'); if (it) it.click(); } });
+    $('v-mo').addEventListener('input', recalcular);
+
+    // medios de pago
+    document.querySelectorAll('[data-medio]').forEach(b => b.addEventListener('click', () => {
+      medio = b.dataset.medio;
+      document.querySelectorAll('[data-medio]').forEach(x => x.classList.toggle('on', x === b));
+      $('m-efectivo').style.display = medio === 'efectivo' ? 'block' : 'none';
+      $('m-bold').style.display = medio === 'bold' ? 'block' : 'none';
+      $('m-cliente').style.display = medio === 'credito' || medio === 'contra' ? 'block' : 'none';
+      $('m-credito-extra').style.display = medio === 'credito' ? 'block' : 'none';
+      $('m-contra-extra').style.display = medio === 'contra' ? 'block' : 'none';
+      $('v-err').innerHTML = '';
+      recalcular();
+      if (medio === 'efectivo') $('v-recibe').focus();
+      if ((medio === 'credito' || medio === 'contra') && !cliente) $('v-cli-q').focus();
+    }));
+    ['v-recibe', 'v-bold-parte', 'v-abono'].forEach(id => $(id).addEventListener('input', recalcular));
+    $('v-mixto').addEventListener('change', () => { $('v-mixto-box').style.display = $('v-mixto').checked ? 'flex' : 'none'; recalcular(); });
+    $('v-rapido').addEventListener('click', e => { const b = e.target.closest('[data-rap]'); if (!b) return; $('v-recibe').value = Number(b.dataset.rap).toLocaleString('es-CO'); recalcular(); });
+
+    // cliente
+    function ponerCliente(c) {
+      cliente = c;
+      $('v-cli-sel').style.display = c ? 'flex' : 'none'; $('v-cli-busca').style.display = c ? 'none' : 'block'; $('v-cli-nuevo').style.display = 'none';
+      if (c) {
+        $('v-cli-txt').textContent = `👤 ${c.nombre}${c.documento ? ' · ' + c.documento : ''}${c.telefono ? ' · ' + c.telefono : ''}${c.saldo > 0 ? ' · debe ' + COP(c.saldo) : ''}`;
+        if (!$('e-tel').value) $('e-tel').value = c.telefono || '';
+        if (!$('e-ciudad').value) $('e-ciudad').value = c.ciudad || '';
+        if (!$('e-dir').value) $('e-dir').value = c.direccion || '';
+      }
+      recalcular();
+    }
+    $('v-cli-quitar').addEventListener('click', () => { ponerCliente(null); $('v-cli-q').value = ''; $('v-cli-q').focus(); });
+    let tc = null;
+    $('v-cli-q').addEventListener('input', () => {
+      clearTimeout(tc); const q = $('v-cli-q').value.trim();
+      if (q.length < 2) { $('v-cli-res').style.display = 'none'; return; }
+      tc = setTimeout(async () => {
+        let lista = []; try { const r = await fetch(API_C + '?q=' + encodeURIComponent(q)); lista = await r.json(); } catch (e) {}
+        const res = $('v-cli-res'); res.innerHTML = '';
+        lista.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<b>${esc(c.nombre)}</b><br><small class="muted">${esc([c.documento, c.telefono, c.ciudad].filter(Boolean).join(' · '))}</small>`; b.addEventListener('click', () => { res.style.display = 'none'; ponerCliente(c); }); res.appendChild(b); });
+        const n = document.createElement('button'); n.type = 'button'; n.innerHTML = '<b>🆕 Crear cliente nuevo</b>';
+        n.addEventListener('click', () => { res.style.display = 'none'; $('v-cli-nuevo').style.display = 'block'; const q2 = $('v-cli-q').value.trim(); if (/^\d{5,}$/.test(q2)) { (q2.length >= 10 && q2.startsWith('3') ? $('nc-tel') : $('nc-doc')).value = q2; $('nc-nombre').focus(); } else { $('nc-nombre').value = q2; $('nc-doc').focus(); } });
+        res.appendChild(n); res.style.display = 'block';
+      }, 250);
+    });
+    $('nc-guardar').addEventListener('click', async () => {
+      const d = { nombre: $('nc-nombre').value.trim(), documento: $('nc-doc').value.trim(), telefono: $('nc-tel').value.trim() };
+      if (d.nombre.length < 3) { alert('Escribe el nombre del cliente.'); $('nc-nombre').focus(); return; }
+      if (medio === 'contra' && !d.telefono) { alert('Para el envío se necesita el celular del cliente.'); $('nc-tel').focus(); return; }
+      const j = await postJ(API_C, d);
+      if (!j.ok) { alert((j.errores || ['No se pudo guardar']).join('\n')); return; }
+      ponerCliente(j.cliente);
+    });
+
+    // cobrar
+    $('v-cobrar').addEventListener('click', async () => {
+      if (enviando) return;
+      const t = totalV(), mo = num($('v-mo').value), err = m => { $('v-err').innerHTML = `<div class="flash err">${esc(m)}</div>`; };
+      if (carrito.some(it => !(it.precio > 0))) return err('Hay un repuesto sin precio.');
+      const d = { items: carrito.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio })), descuento: 0, mano_obra: mo, lista: 'detal',
+                  cliente_id: null, cliente_nombre: '', cliente_doc: '', cliente_tel: '', moto: '', nota: $('v-nota').value.trim(), pagos: [], credito: false };
+      if (medio === 'efectivo') {
+        const parte = $('v-mixto').checked ? num($('v-bold-parte').value) : 0;
+        if (parte >= t) return err('Si todo fue por BOLD, toca el botón BOLD.');
+        const debe = t - parte; let rec = num($('v-recibe').value) || debe;
+        if (rec < debe) return err(`Faltan ${COP(debe - rec)}: revisa con cuánto pagó.`);
+        if (parte > 0) d.pagos.push({ medio_id: MEDIO.bold, valor: parte, referencia: '' });
+        d.pagos.push({ medio_id: MEDIO.efectivo, valor: rec, referencia: '' });
+      } else if (medio === 'bold') {
+        d.pagos.push({ medio_id: MEDIO.bold, valor: t, referencia: $('v-ref').value.trim() });
+      } else {
+        if (!cliente) return err('Elige o crea el cliente.');
+        d.cliente_id = cliente.id; d.credito = true;
+        if (medio === 'credito') { const ab = num($('v-abono').value); if (ab >= t) return err('El abono cubre todo: mejor cóbralo en Efectivo.'); if (ab > 0) d.pagos.push({ medio_id: MEDIO.efectivo, valor: ab, referencia: '' }); }
+        else {
+          d.cliente_tel = $('e-tel').value.trim();
+          if (!d.cliente_tel) return err('Escribe el celular para la guía.');
+          if (!$('e-ciudad').value.trim()) return err('Escribe la ciudad destino.');
+          if (!$('e-dir').value.trim()) return err('Escribe la dirección de entrega (u «Oficina»).');
+          d.envio = { ciudad: $('e-ciudad').value.trim(), direccion: $('e-dir').value.trim(), nota: $('e-nota').value.trim(), transportadora: $('e-transp').value.trim(), mas_envio: $('e-mas').checked };
+        }
+      }
+      d.uid = uid || (uid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)));
+      enviando = true; $('v-cobrar').disabled = true; $('v-cobrar').textContent = 'Guardando…';
+      let j; try { j = await postJ(VENTA, d); } catch (e) { j = { ok: false, errores: ['No hubo conexión. Revisa el internet y toca Cobrar otra vez (no se registra doble).'] }; }
+      enviando = false; recalcular();
+      if (!j.ok) { $('v-err').innerHTML = (j.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+      uid = null;
+      $('v-arma').style.display = 'none'; $('v-ok').style.display = 'block';
+      $('ok-folio').textContent = 'Venta ' + j.folio; $('ok-total').textContent = 'Total ' + COP(j.total);
+      $('ok-dev').style.display = j.cambio > 0 ? 'block' : 'none'; $('ok-dev').textContent = 'Devuelta: ' + COP(j.cambio);
+      $('ok-saldo').style.display = j.saldo > 0 ? 'block' : 'none'; $('ok-saldo').textContent = (j.guia ? 'Contraentrega: ' : 'Quedó a crédito: ') + COP(j.saldo);
+      $('ok-ticket').onclick = () => imprimirEnIframe(j.ticket);
+      $('ok-guia').style.display = $('ok-guia-h').style.display = j.guia ? '' : 'none';
+      $('ok-guia').onclick = () => imprimirEnIframe(j.guia); $('ok-guia-h').onclick = () => imprimirEnIframe(j.guia + '?formato=hoja');
+      $('ok-wa').style.display = j.whatsapp ? '' : 'none'; $('ok-wa').href = j.whatsapp || '#';
+      try { if (localStorage.getItem('ms_auto_print') === '1') imprimirEnIframe(j.ticket); } catch (e) {}
+      if (j.guia) imprimirEnIframe(j.guia);
+    });
+    if ($('ya-vender')) $('ya-vender').addEventListener('click', async e => {
+      e.preventDefault(); const q = $('ya-inv').dataset.q, id = Number($('ya-inv').dataset.id);
+      try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); const p = (await r.json()).find(x => Number(x.id) === id); if (p) { abrir('vender', true); agregar(p); $('ya-inv').remove(); } } catch (err) {}
+    });
+    $('ok-nueva').addEventListener('click', () => { location.href = location.pathname + '#vender'; location.reload(); });
   }
 
   // compré un repuesto

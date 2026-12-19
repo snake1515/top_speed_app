@@ -1000,7 +1000,7 @@ def api_productos():
 def cliente_json(c):
     return {"id": c.id, "nombre": c.nombre, "documento": c.documento or "", "telefono": c.telefono or "",
             "lista": c.lista, "cupo": c.cupo, "saldo": saldo_cliente(c), "moto": c.moto or "",
-            "direccion": c.direccion or "", "ciudad": c.ciudad or "", "email": c.email or ""}
+            "direccion": c.direccion or "", "ciudad": c.ciudad or "", "email": c.email or "", "plazo": c.plazo_dias or 30}
 
 
 @app.route("/api/clientes")
@@ -1026,7 +1026,7 @@ def api_cliente_nuevo():
         return jsonify(ok=False, errores=["Ya existe un cliente con ese documento."]), 400
     c = Cliente(nombre=nombre[:140], documento=doc, telefono=(d.get("telefono") or "").strip()[:40] or None,
                 moto=(d.get("moto") or "").strip()[:80] or None,
-                lista=d.get("lista") if d.get("lista") in LISTAS_PRECIO else "detal")
+                lista=d.get("lista") if d.get("lista") in LISTAS_PRECIO else "detal", plazo_dias=30)
     db.session.add(c)
     db.session.commit()
     return jsonify(ok=True, cliente=cliente_json(c))
@@ -5751,8 +5751,11 @@ def caja_facil():
     for d in r["medios"]:
         if d["medio"].id != ef.id and round(d["ingresos"]) > 0:
             por_medio.append((d["medio"].nombre, round(d["ingresos"])))
+    activos = [m for m in datos["medios"] if m.activo and not m.wompi and m.id != ef.id]
+    bold = next((m for m in activos if "bold" in (m.nombre or "").lower()), None) \
+        or next((m for m in activos if m.tipo in ("tarjeta", "transferencia")), None) or (activos[0] if activos else None)
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
-                 por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id)
+                 por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
 
 
