@@ -92,6 +92,19 @@
   const MEDIOS = {{ medios|map(attribute='id')|list|tojson }}.map((id, i) => ({ id, nombre: {{ medios|map(attribute='nombre')|list|tojson }}[i], activo: {{ medios|map(attribute='activo')|list|tojson }}[i], wompi: {{ medios|map(attribute='wompi')|list|tojson }}[i] }));
   const ORIG = { items: {{ items|tojson }}, pagos: {{ pagos|tojson }}, cliente: {{ cliente|tojson }} };
   let items = ORIG.items.map(x => ({ ...x })), pagos = ORIG.pagos.map(x => ({ ...x })), cliente = ORIG.cliente;
+  // si la venta estaba pagada completa y se cambian repuestos o precios, la diferencia va al mismo medio de pago
+  // (al último pago), mientras el cajero no toque los pagos a mano
+  const T0 = Math.max(ORIG.items.reduce((a, it) => a + it.cantidad * it.precio, 0) - {{ (v.descuento or 0)|round|int }}, 0);
+  const PAGADA = ORIG.pagos.length > 0 && ORIG.pagos.reduce((a, p) => a + p.valor, 0) >= T0 - 0.5;
+  let pagosTocados = false;
+  function ajustarPago() {
+    if (!PAGADA || pagosTocados || !HAY_CAJA || !pagos.length) return;
+    const k = pagos.length - 1, base = ORIG.pagos.find(p => p.id === pagos[k].id);
+    if (!base) return;
+    const otros = pagos.slice(0, k).reduce((a, p) => a + (Number(p.valor) || 0), 0);
+    pagos[k].valor = Math.max(total() - otros, 0);
+    pintarPagos();
+  }
   const nomMedio = id => (MEDIOS.find(m => m.id === Number(id)) || {}).nombre || '—';
   const total = () => Math.max(items.reduce((a, it) => a + it.cantidad * it.precio, 0) - DESC, 0);
   const pagado = () => pagos.reduce((a, p) => a + (Number(p.valor) || 0), 0);
@@ -102,7 +115,7 @@
       <input class="input ve-num" data-precio="${i}" value="${Math.round(it.precio).toLocaleString('es-CO')}" ${BLOQ ? 'disabled' : ''}>
       <span class="ve-sub">${COP(it.cantidad * it.precio)}</span>
       ${BLOQ ? '<span></span>' : `<button type="button" class="ve-x" data-quitar="${i}" title="Quitar">✕</button>`}</div>`).join('') || '<p class="muted">Sin repuestos.</p>';
-    totales();
+    totales(); if (typeof ajustarPago === 'function') ajustarPago();
   }
   function pintarPagos() {
     $('pagos').innerHTML = pagos.map((p, i) => `<div class="ve-pg">
@@ -133,14 +146,14 @@
     if (d.precio !== undefined) { items[d.precio].precio = num(e.target.value); pintarItems(); }
   });
   $('pagos').addEventListener('change', e => {
-    const d = e.target.dataset;
+    const d = e.target.dataset; if (d.pvalor !== undefined || d.pmedio !== undefined) pagosTocados = true;
     if (d.pmedio !== undefined) pagos[d.pmedio].medio_id = Number(e.target.value);
     if (d.pvalor !== undefined) { pagos[d.pvalor].valor = num(e.target.value); pintarPagos(); }
     if (d.pref !== undefined) pagos[d.pref].referencia = e.target.value;
   });
-  $('pagos').addEventListener('input', e => { if (e.target.dataset.pvalor !== undefined) { pagos[e.target.dataset.pvalor].valor = num(e.target.value); totales(); } });
-  $('pagos').addEventListener('click', e => { const i = e.target.dataset.pquitar; if (i === undefined) return; pagos.splice(i, 1); pintarPagos(); });
-  $('pg-mas').addEventListener('click', () => {
+  $('pagos').addEventListener('input', e => { if (e.target.dataset.pvalor !== undefined) { pagosTocados = true; pagos[e.target.dataset.pvalor].valor = num(e.target.value); totales(); } });
+  $('pagos').addEventListener('click', e => { const i = e.target.dataset.pquitar; if (i === undefined) return; pagosTocados = true; pagos.splice(i, 1); pintarPagos(); });
+  $('pg-mas').addEventListener('click', () => { pagosTocados = true;
     const ef = MEDIOS.find(m => m.activo && !m.wompi) || MEDIOS[0];
     pagos.push({ id: null, medio_id: ef.id, valor: Math.max(total() - pagado(), 0), referencia: '' }); pintarPagos();
   });
