@@ -20,6 +20,8 @@
   .cf-linea { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .95rem; color: var(--muted); margin: 0 0 12px; }
   .cf-linea b { color: var(--ink); font: 700 1.1rem var(--cond); margin-left: 4px; }
   .cf-link { display: inline-block; margin: 8px 0 2px; font-weight: 700; font-size: .9rem; }
+  .cf-det { width: 100%; margin-top: 8px; padding: 8px 12px; background: #faf8f2; border: 1px solid #eee6d3; border-radius: 10px; font-size: .92rem; }
+  .cf-dl { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #e6dfcc; } .cf-dl:last-child { border-bottom: 0; }
   .cf-hoy summary { cursor: pointer; padding: 4px 0; } .cf-hoy[open] summary { margin-bottom: 8px; }
   #vender .cf-q input { font-size: 1.25rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
@@ -130,10 +132,22 @@
     <h3 style="margin-top:18px">Salidas de hoy</h3>
     {% if salidas %}
     <ul class="cf-list">{% for m in salidas %}
-      <li><div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · ' ~ m.folio_vale if m.folio_vale }}</small></div>
-        <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(m.valor) }}</b>
+      <li style="flex-wrap:wrap"><div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · ' ~ m.folio_vale if m.folio_vale }}</small></div>
+        <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(m.valor) }}</b><button type="button" class="btn ghost sm cf-tg" data-t="sd-{{ m.id }}">Detalle ▾</button>
         {% if m.origen == 'caja_menor' %}<form method="post" action="{{ url_for('caja_facil_saque_borrar', mid=m.id) }}" onsubmit="return confirm('¿Quitar esta salida? Si el valor estaba mal, la vuelves a registrar.')">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar (se equivocó)">✕ Quitar</button></form>{% endif %}</div></li>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar (se equivocó)">✕ Quitar</button></form>{% endif %}</div>
+        <div class="cf-det" id="sd-{{ m.id }}" hidden>
+          {% set cc = compras_salida.get(m.ref_id) if m.origen in ('compra', 'proveedor') else none %}
+          {% if cc %}
+            <div class="muted">Compra <a href="{{ url_for('compra_detalle', cid=cc.id) }}" data-modal="Compra C-{{ '%05d'|format(cc.numero) }}">C-{{ '%05d'|format(cc.numero) }}</a> · {{ cc.proveedor.nombre if cc.proveedor else '—' }}</div>
+            {% for it in cc.items %}<div class="cf-dl"><span>{{ it.cantidad|cant }} × {{ it.producto.nombre if it.producto else '' }} <small class="muted">{{ it.producto.codigo if it.producto else '' }}</small></span><b>{{ pesos(it.cantidad * it.costo_unitario) }}</b></div>{% endfor %}
+          {% else %}
+            <div class="cf-dl"><span>Tipo</span><b>{{ {'caja_menor': 'Gasto de caja menor', 'mecanico': 'Pago al mecánico', 'egreso': 'Salida', 'reverso': 'Reverso'}.get(m.origen, m.origen or 'Salida') }}</b></div>
+            {% if m.beneficiario %}<div class="cf-dl"><span>Se le pagó a</span><b>{{ m.beneficiario }}</b></div>{% endif %}
+            {% if m.usuario %}<div class="cf-dl"><span>Registró</span><b>{{ m.usuario.nombre }}</b></div>{% endif %}
+            {% if fotos_gasto.get(m.ref_id) %}<a class="btn sm sec" href="{{ url_for('adjunto_ver', aid=fotos_gasto[m.ref_id]) }}" data-modal="Recibo">📷 Ver foto del recibo</a>{% endif %}
+          {% endif %}
+        </div></li>
     {% endfor %}</ul>
     {% else %}<p class="muted">Todavía no ha salido plata del cajón.</p>{% endif %}
   </section>
@@ -171,8 +185,13 @@
           <div><b>{% if c.items|length == 1 %}{{ it.cantidad|cant }} × {{ it.producto.nombre }}{% else %}{{ c.items|length }} repuestos{% endif %}</b><br>
             <small class="muted"><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a> · {{ c.fecha.strftime('%I:%M %p') }} · {{ c.proveedor.nombre if c.proveedor else '—' }} · {{ 'pagada' if c.saldo < 0.5 else 'debe ' ~ pesos(c.saldo) }}</small></div>
           <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(c.total) }}</b>
+            <button type="button" class="btn ghost sm cf-tg" data-t="ci-{{ c.id }}">Ítems ▾</button>
             {% if c.items|length == 1 and not c.devoluciones %}<button type="button" class="btn ghost sm" onclick="const f=this.closest('li').querySelector('form.cp-ed');f.hidden=!f.hidden">✎ Editar</button>
             {% else %}<a class="btn ghost sm" href="{{ url_for('compra_editar', cid=c.id) }}" data-modal="Editar compra C-{{ '%05d'|format(c.numero) }}">✎ Editar</a>{% endif %}</div>
+        </div>
+        <div class="cf-det" id="ci-{{ c.id }}" hidden>
+          {% for it in c.items %}<div class="cf-dl"><span>{{ it.cantidad|cant }} × {{ it.producto.nombre if it.producto else '' }} <small class="muted">{{ it.producto.codigo if it.producto else '' }} · {{ pesos(it.costo_unitario) }} c/u</small></span><b>{{ pesos(it.cantidad * it.costo_unitario) }}</b></div>{% endfor %}
+          <div class="muted" style="margin-top:4px">Pagos: {% for pg in c.pagos %}{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }} {{ pesos(pg.valor) }}{{ ', ' if not loop.last }}{% else %}ninguno (a crédito){% endfor %}{% if c.factura %} · Factura {{ c.factura }}{% endif %}</div>
         </div>
         {% if c.items|length == 1 and not c.devoluciones %}
         <form class="cp-ed v-sub" hidden method="post" action="{{ url_for('caja_facil_compra_editar', cid=c.id) }}" style="margin-top:8px"
@@ -309,7 +328,7 @@
     <summary><b>{% if ventas|length == 1 %}Ver la venta de hoy{% else %}Ver las {{ ventas|length }} ventas de hoy{% endif %}</b> <span class="muted">· corregir medio de pago o editar</span></summary>
     {% if ventas %}
     <ul class="cf-list">{% for v in ventas %}
-      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
+      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
         {% if v.estado == 'anulada' %}<span class="badge err">Anulada</span>{% endif %}
         {% for p in v.pagos if not p.anulado and v.estado != 'anulada' %}
         <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=p.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">
@@ -319,6 +338,11 @@
             {% for m in medios if (m.activo and not m.wompi) or m.id == p.medio_id %}<option value="{{ m.id }}" {{ 'selected' if m.id == p.medio_id }}>{{ m.nombre }}</option>{% endfor %}</select>
         </form>{% endfor %}
         {% if v.credito and v.total - v.pagado > 0.5 and v.estado != 'anulada' %}<div><span class="badge warn">Fiado {{ pesos(v.total - v.pagado) }}</span></div>{% endif %}
+        <div class="cf-det" id="vi-{{ v.id }}" hidden>
+          {% for it in v.items %}<div class="cf-dl"><span>{{ it.cantidad|cant }} × {{ it.nombre }} <small class="muted">{{ it.codigo or '' }} · {{ pesos(it.precio) }} c/u</small></span><b>{{ pesos(it.neto) }}</b></div>{% endfor %}
+          {% if v.mano_obra %}<div class="cf-dl"><span>🔧 Mano de obra mecánico</span><b>{{ pesos(v.mano_obra) }}</b></div>{% endif %}
+          {% if v.nota %}<div class="muted">Nota: {{ v.nota }}</div>{% endif %}
+        </div>
       </div><b>{{ pesos(v.total) }}</b></li>
     {% endfor %}</ul>
     <p class="hint">¿Marcaste mal cómo pagó el cliente? Cámbialo en la lista: el cuadre se corrige solo.</p>
@@ -336,6 +360,12 @@
   const fmt = el => { const v = num(el.value); el.value = v ? v.toLocaleString('es-CO') : ''; };
   document.querySelectorAll('[data-pesos]').forEach(el => el.addEventListener('blur', () => fmt(el)));
 
+  // desplegar ítems / detalle
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.cf-tg'); if (!b) return;
+    const d = document.getElementById(b.dataset.t); if (!d) return;
+    d.hidden = !d.hidden; b.textContent = b.textContent.replace(d.hidden ? '▴' : '▾', d.hidden ? '▾' : '▴');
+  });
   // paneles
   const botones = document.querySelectorAll('[data-panel]');
   function abrir(id, scroll) {

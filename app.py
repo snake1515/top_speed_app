@@ -5793,6 +5793,11 @@ def caja_facil():
         or next((m for m in activos if m.tipo in ("tarjeta", "transferencia")), None) or (activos[0] if activos else None)
     compras_hoy = Compra.query.filter(Compra.fecha >= t.apertura, Compra.anulada.is_(False)).order_by(Compra.id.desc()).limit(40).all()
     datos.update(compras_hoy=compras_hoy)
+    from models import adjuntos_de
+    gasto_ids = [m.ref_id for m in salidas if m.origen == "caja_menor" and m.ref_id]
+    compra_ids = [m.ref_id for m in salidas if m.origen in ("compra", "proveedor") and m.ref_id]
+    datos.update(fotos_gasto=adjuntos_de("gasto", gasto_ids),
+                 compras_salida={c.id: c for c in Compra.query.filter(Compra.id.in_(compra_ids)).all()} if compra_ids else {})
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
