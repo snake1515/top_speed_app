@@ -17,8 +17,8 @@
   <thead><tr><th>Folio</th><th>Fecha</th><th>Cliente</th><th>Vendedor</th><th class="num">Total</th>{% if current_user.ve_costos %}<th class="num">Utilidad</th>{% endif %}<th class="num">Saldo</th><th>Estado</th><th></th></tr></thead>
   <tbody>
   {% for v in ventas %}
-  <tr class="clic {{ 'anulada' if v.anulada }}" onclick="location.href='{{ url_for('venta_detalle', vid=v.id) }}'">
-    <td><a href="{{ url_for('venta_detalle', vid=v.id) }}"><b>{{ v.folio }}</b></a>{% if v.origen == 'tienda' %} <span class="badge blue">web</span>{% elif v.origen == 'preventa' %} <span class="badge yellow">ruta</span>{% endif %}{% if v.arrastre %} <span class="badge virtual">arrastre</span>{% endif %}{% if v.ce_rechazada %} <span class="badge warn" title="Contraentrega no recibida">↩ no recibida</span>{% elif v.contraentrega %} <span class="badge">contraentrega</span>{% endif %}</td>
+  <tr class="clic {{ 'anulada' if v.anulada }}" onclick="if (!event.target.closest('a,button')) this.querySelector('a[data-modal]').click()">
+    <td><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.origen == 'tienda' %} <span class="badge blue">web</span>{% elif v.origen == 'preventa' %} <span class="badge yellow">ruta</span>{% endif %}{% if v.arrastre %} <span class="badge virtual">arrastre</span>{% endif %}{% if v.ce_rechazada %} <span class="badge warn" title="Contraentrega no recibida">↩ no recibida</span>{% elif v.contraentrega %} <span class="badge">contraentrega</span>{% endif %}</td>
     <td>{{ v.fecha|fh }}</td><td>{{ v.cliente_nombre or '—' }}</td><td>{{ (v.vendedor or v.usuario).nombre if (v.vendedor or v.usuario) else '' }}</td>
     <td class="num">{{ v.neto|pesos if not v.anulada else v.total|pesos }}</td>
     {% if current_user.ve_costos %}<td class="num">{{ v.ganancia|pesos }}</td>{% endif %}
@@ -35,7 +35,8 @@
         {% if current_user.ve_costos %}<td class="num muted">{{ it.costo_unitario|pesos }}</td>{% endif %}
         <td>{% if it.devuelto %}<span class="badge">devuelto {{ it.devuelto|cant }}</span>{% endif %}{% if it.credito %} <span class="badge warn">fiado</span>{% endif %}</td>
       </tr>{% endfor %}</tbody></table>
-      <a class="btn sm" href="{{ url_for('venta_detalle', vid=v.id) }}">Ver venta completa →</a>
+      <a class="btn sm" href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}">Ver venta completa</a>
+      {% if not v.anulada and current_user.corrige %}<a class="btn sm sec" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar venta</a>{% endif %}
     </div>
   </td></tr>
   {% else %}<tr><td colspan="9" class="empty">No hay ventas en ese periodo.</td></tr>{% endfor %}

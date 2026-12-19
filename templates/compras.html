@@ -10,8 +10,8 @@
 {% endif %}
 <div class="card"><div class="table-wrap"><table>
   <thead><tr><th>Nº</th><th>Fecha</th><th>Proveedor</th><th>Factura</th><th class="num">Total</th><th class="num">Saldo</th><th>Vence</th><th></th></tr></thead>
-  <tbody>{% for c in compras %}<tr class="{{ 'anulada' if c.anulada }}">
-    <td><a href="{{ url_for('compra_detalle', cid=c.id) }}"><b>C-{{ '%05d'|format(c.numero) }}</b></a></td><td>{{ c.fecha|f }}</td><td>{{ c.proveedor.nombre if c.proveedor else '—' }}{% if c.socio %}<br><small class="badge">la pagó {{ c.socio.nombre }}</small>{% endif %}{% if c.anulada %} <span class="badge err">anulada</span>{% endif %}</td><td>{{ c.factura or '' }}</td>
+  <tbody>{% for c in compras %}<tr class="clic {{ 'anulada' if c.anulada }}" onclick="if (!event.target.closest('a,button')) this.querySelector('.ver-items').click()">
+    <td><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}"><b>C-{{ '%05d'|format(c.numero) }}</b></a></td><td>{{ c.fecha|f }}</td><td>{{ c.proveedor.nombre if c.proveedor else '—' }}{% if c.socio %}<br><small class="badge">la pagó {{ c.socio.nombre }}</small>{% endif %}{% if c.anulada %} <span class="badge err">anulada</span>{% endif %}</td><td>{{ c.factura or '' }}</td>
     <td class="num">{{ c.total|pesos }}</td><td class="num">{% if c.saldo %}<b class="neg">{{ c.saldo|pesos }}</b>{% endif %}</td><td>{{ c.vence|f if c.saldo else '' }}</td>
     <td style="white-space:nowrap"><button type="button" class="btn sm ghost ver-items" data-cid="{{ c.id }}">Ítems ▾</button></td></tr>
     <tr class="items-compra" id="items-{{ c.id }}" hidden><td colspan="8" style="background:#fafaf7">
@@ -26,8 +26,8 @@
         {% if c.nota %}<span class="muted">· Nota: {{ c.nota }}</span>{% endif %}
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-        <a class="btn sm sec" href="{{ url_for('compra_detalle', cid=c.id) }}">Ver compra · pagos →</a>
-        {% if current_user.corrige and not c.anulada and not c.devoluciones %}<a class="btn sm" href="{{ url_for('compra_editar', cid=c.id) }}">✎ Editar proveedor, repuestos y costos</a>{% endif %}
+        <a class="btn sm sec" href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">Ver compra · pagos</a>
+        {% if current_user.corrige and not c.anulada and not c.devoluciones %}<a class="btn sm" href="{{ url_for('compra_editar', cid=c.id) }}" data-modal="Editar compra C-{{ '%05d'|format(c.numero) }}">✎ Editar proveedor, repuestos y costos</a>{% endif %}
       </div>
     </td></tr>
   {% else %}<tr><td colspan="8" class="empty">Sin compras.</td></tr>{% endfor %}</tbody>

@@ -825,7 +825,7 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
             bloqueo = "ya tiene factura electrónica"
         elif v.desc_extra:
             bloqueo = "tiene un descuento dado después de la venta"
-        elif any(it.arrastre or it.por_surtir or (it.producto and (it.producto.virtual or it.producto.servicio)) for it in v.items):
+        elif any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio) for it in v.items):
             bloqueo = "tiene repuestos de arrastre, por surtir o servicios"
         nuevos, errores = {}, []
         for it in items:

@@ -458,3 +458,5 @@ body.facil .main { max-width: 980px; margin: 0 auto; width: 100%; padding-top: 1
 .fb-menu a.fb-sec { font-weight: 500; font-size: .88rem; color: #555 !important; }
 .fb-menu hr { border: 0; border-top: 1px solid #eee; margin: 6px 0; }
 @media (max-width: 760px) { .fb-acc > a span:not(.cnt), .fb-mas summary span { display: none; } .fb-acc > a, .fb-mas summary { padding: 8px 10px; font-size: 1.05rem; } .fb-marca small { display: none; } }
+
+html.embed .facil-bar { display: none !important; }

@@ -163,6 +163,39 @@
       </div>
       <button class="btn lg ok" style="width:100%">Guardar compra</button>
     </form>
+    <h3 style="margin-top:18px">Compras de hoy</h3>
+    {% if compras_hoy %}
+    <ul class="cf-list">{% for c in compras_hoy %}{% set it = c.items[0] if c.items else none %}
+      <li style="display:block">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+          <div><b>{% if c.items|length == 1 %}{{ it.cantidad|cant }} × {{ it.producto.nombre }}{% else %}{{ c.items|length }} repuestos{% endif %}</b><br>
+            <small class="muted"><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a> · {{ c.fecha.strftime('%I:%M %p') }} · {{ c.proveedor.nombre if c.proveedor else '—' }} · {{ 'pagada' if c.saldo < 0.5 else 'debe ' ~ pesos(c.saldo) }}</small></div>
+          <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(c.total) }}</b>
+            {% if c.items|length == 1 and not c.devoluciones %}<button type="button" class="btn ghost sm" onclick="const f=this.closest('li').querySelector('form.cp-ed');f.hidden=!f.hidden">✎ Editar</button>
+            {% else %}<a class="btn ghost sm" href="{{ url_for('compra_editar', cid=c.id) }}" data-modal="Editar compra C-{{ '%05d'|format(c.numero) }}">✎ Editar</a>{% endif %}</div>
+        </div>
+        {% if c.items|length == 1 and not c.devoluciones %}
+        <form class="cp-ed v-sub" hidden method="post" action="{{ url_for('caja_facil_compra_editar', cid=c.id) }}" style="margin-top:8px"
+              data-confirm="¿Guardar los cambios de la compra C-{{ '%05d'|format(c.numero) }} ({{ it.producto.nombre }})? El pago anterior vuelve a su caja y se registra de nuevo; el inventario se ajusta.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div class="field"><label>Cantidad</label><input class="input" name="cantidad" value="{{ it.cantidad|cant }}" inputmode="numeric"></div>
+            <div class="field"><label>Costo (cada uno)</label><input class="input" name="costo" value="{{ '{:,.0f}'.format(it.costo_unitario).replace(',', '.') }}" inputmode="numeric"></div>
+            <div class="field"><label>Lo vendo a</label><input class="input" name="precio" value="{{ '{:,.0f}'.format(it.producto.precio_detal or 0).replace(',', '.') }}" inputmode="numeric"></div>
+          </div>
+          <div class="field"><label>¿Dónde se compró?</label><input class="input" name="proveedor" value="{{ c.proveedor.nombre if c.proveedor else '' }}"></div>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 }}><span>💵 Pagué con plata del cajón</span></label>
+            <label class="chip"><input type="radio" name="pago" value="credito" {{ 'checked' if c.saldo >= 0.5 }}><span>🧾 Quedé debiendo</span></label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn ok">Guardar cambios</button>
+            <button class="btn danger sec" formaction="{{ url_for('caja_facil_compra_anular', cid=c.id) }}" formnovalidate
+                    onclick="this.form.dataset.confirm='¿Anular la compra C-{{ '%05d'|format(c.numero) }}? El repuesto sale del inventario y la plata vuelve al cajón.'">Anular compra</button>
+          </div>
+        </form>{% endif %}
+      </li>{% endfor %}</ul>
+    {% else %}<p class="muted">Hoy no se han registrado compras.</p>{% endif %}
   </section>
 
   <!-- contar y cerrar -->
@@ -276,7 +309,7 @@
     <summary><b>{% if ventas|length == 1 %}Ver la venta de hoy{% else %}Ver las {{ ventas|length }} ventas de hoy{% endif %}</b> <span class="muted">· corregir medio de pago o editar</span></summary>
     {% if ventas %}
     <ul class="cf-list">{% for v in ventas %}
-      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}">✎ Editar</a>{% endif %} <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
+      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
         {% if v.estado == 'anulada' %}<span class="badge err">Anulada</span>{% endif %}
         {% for p in v.pagos if not p.anulado and v.estado != 'anulada' %}
         <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=p.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">

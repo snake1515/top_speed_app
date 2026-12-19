@@ -1555,7 +1555,7 @@ def venta_editar(vid):
     bloqueo = ("tiene devoluciones del cliente" if v.devuelto else "ya tiene factura electrónica" if v.fe_cufe
                else "tiene un descuento dado después de la venta" if v.desc_extra
                else "tiene repuestos de arrastre, por surtir o servicios"
-               if any(it.arrastre or it.por_surtir or (it.producto and (it.producto.virtual or it.producto.servicio)) for it in v.items)
+               if any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio) for it in v.items)
                else "")
     return render_template("venta_editar.html", v=v, medios=medios, items=items, pagos=pagos, bloqueo=bloqueo,
                            cliente=cliente_json(v.cliente) if v.cliente else None, turno=turno_abierto())
@@ -5791,6 +5791,8 @@ def caja_facil():
     activos = [m for m in datos["medios"] if m.activo and not m.wompi and m.id != ef.id]
     bold = next((m for m in activos if "bold" in (m.nombre or "").lower()), None) \
         or next((m for m in activos if m.tipo in ("tarjeta", "transferencia")), None) or (activos[0] if activos else None)
+    compras_hoy = Compra.query.filter(Compra.fecha >= t.apertura, Compra.anulada.is_(False)).order_by(Compra.id.desc()).limit(40).all()
+    datos.update(compras_hoy=compras_hoy)
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
@@ -5911,14 +5913,23 @@ def caja_facil_compra():
             raise ErrorNegocio(errores)
         nuevo = p is None
         if nuevo:
-            p = Producto(nombre=nombre.upper(), precio_detal=precio or precio_sugerido(costo), stock=0, activo=True)
-            with db.session.no_autoflush:
-                asignar_codigo_interno(p)
-                p.codigo = p.codigo_interno
-                if Producto.query.filter(Producto.codigo.ilike(p.codigo)).first():
-                    p.codigo = f"MS-{p.codigo_interno}"
-            p.actualizar_busqueda()
+            # igual que las ventas de arrastre: código ARR-, origen «arrastre» y vuelve a la bodega virtual al agotarse
+            cfg_ = config()
+            p_det = precio or precio_sugerido(costo)
+            p = Producto(nombre=nombre.upper(), codigo="ARR-TMP-" + secrets.token_hex(4), precio_detal=p_det, stock=0,
+                         costo_promedio=0, ultimo_costo=0, activo=True, origen="arrastre", volver_virtual=True,
+                         donde_comprar=nombre_prov if nombre_prov != PROVEEDOR_CALLE else None)
+            for campo, pct_ in (("precio_mayor", cfg_.margen_mayor), ("precio_taller", cfg_.margen_taller)):
+                base = costo * (1 + (pct_ or 0) / 100)
+                paso = 100 if base < 20000 else 500
+                setattr(p, campo, min(int(-(-round(base) // paso) * paso), p_det))
             db.session.add(p)
+            db.session.flush()
+            asignar_codigo_interno(p)
+            p.codigo = f"ARR-{p.codigo_interno or p.id}"
+            if Producto.query.filter(Producto.codigo == p.codigo, Producto.id != p.id).first():
+                p.codigo = f"ARR-{p.id}"
+            p.actualizar_busqueda()
             db.session.flush()
         prov = Proveedor.query.filter(Proveedor.nombre.ilike(nombre_prov)).first()
         if prov is None:
@@ -5940,6 +5951,76 @@ def caja_facil_compra():
         flash(f"Listo: {cant(cantidad)} × {p.nombre} quedó en el inventario (código {p.codigo}), "
               f"se vende a {pesos(p.precio_detal or 0)}. Ahora véndelo en «Vender».", "ok")
         return redirect(url_for("caja_facil", vender=p.codigo, vid=p.id))
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#compra")
+
+
+@app.route("/mi-caja/compra/<int:cid>/editar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_compra_editar(cid):
+    """Corrige una compra hecha en el día (lo que antes eran ventas de arrastre): cantidad, costo, precio de venta,
+    dónde se compró y cómo se pagó. El pago anterior se devuelve a su caja y se registra de nuevo."""
+    from models import Proveedor
+    c = get_or_404(Compra, cid)
+    f = request.form
+    try:
+        if c.anulada:
+            raise ErrorNegocio("La compra está anulada.")
+        if len(c.items) != 1:
+            raise ErrorNegocio("Esta compra tiene varios repuestos: edítala en Compras.")
+        if turno_abierto() is None:
+            raise ErrorNegocio("Primero abre la caja.")
+        it = c.items[0]
+        p = it.producto
+        costo, cantidad, precio = round(n(f.get("costo"))), n(f.get("cantidad")), round(n(f.get("precio")))
+        pago = f.get("pago") or "cajon"
+        nombre_prov = (f.get("proveedor") or "").strip()[:140] or PROVEEDOR_CALLE
+        if costo <= 0 or cantidad <= 0:
+            raise ErrorNegocio("Escribe la cantidad y el costo.")
+        if pago == "credito" and nombre_prov == PROVEEDOR_CALLE:
+            raise ErrorNegocio("Si quedó debiendo, escribe a quién se le compró.")
+        prov = Proveedor.query.filter(Proveedor.nombre.ilike(nombre_prov)).first()
+        if prov is None:
+            prov = Proveedor(nombre=nombre_prov)
+            db.session.add(prov)
+            db.session.flush()
+        antes = f"{cant(it.cantidad)} × {pesos(it.costo_unitario)} · {c.proveedor.nombre if c.proveedor else '—'} · " \
+                + ("pagada" if c.saldo < 0.5 else "a crédito")
+        for pg in list(c.pagos):            # el pago anterior vuelve a su caja
+            services.cambiar_pago_compra(pg, current_user, None)
+        db.session.flush()
+        services.editar_compra(c, current_user, prov, [{"producto_id": p.id, "cantidad": cantidad, "costo": costo}],
+                               c.factura, c.nota, None, None)
+        if pago == "cajon":
+            services.pagar_compra(c, current_user, c.total, services.efectivo(), True)
+        elif not c.vence:
+            c.vence = c.fecha.date() + timedelta(days=30)
+        if precio > 0 and abs(precio - (p.precio_detal or 0)) >= 1:
+            p.precio_detal = precio
+        avisar_cambio("Compras", f"Compra C-{c.numero:05d} corregida en Mi caja",
+                      f"{p.nombre}\nAntes: {antes}\nAhora: {cant(cantidad)} × {pesos(costo)} · {prov.nombre} · "
+                      + ("pagada con plata del cajón" if pago == "cajon" else "a crédito"), url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(f"Compra C-{c.numero:05d} corregida: {cant(cantidad)} × {p.nombre} a {pesos(costo)}.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#compra")
+
+
+@app.route("/mi-caja/compra/<int:cid>/anular", methods=["POST"])
+@requiere("cajero")
+def caja_facil_compra_anular(cid):
+    c = get_or_404(Compra, cid)
+    try:
+        anular_compra(c, current_user)
+        avisar_cambio("Compras", f"Compra C-{c.numero:05d} anulada en Mi caja",
+                      ", ".join(f"{cant(it.cantidad)} × {it.producto.nombre}" for it in c.items if it.producto),
+                      url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(f"Compra C-{c.numero:05d} anulada: el repuesto salió del inventario y la plata volvió al cajón.", "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
