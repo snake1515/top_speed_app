@@ -935,7 +935,17 @@ window.addEventListener('offline', () => { if (OFF.activo) { OFF.sinRed = true; 
   pintarResultados(DESTACADOS, DESTACADOS.length ? 'Destacados' : '');
   if (ES_FACIL && $('c-btn-credito')) $('c-btn-credito').textContent = 'Fiado';
   const qIni = new URLSearchParams(location.search).get('q');
-  if (qIni) { $('buscar').value = qIni; $('buscar').dispatchEvent(new Event('input')); }
+  const addIni = Number(new URLSearchParams(location.search).get('add') || 0);
+  if (addIni && qIni) {
+    (async () => {
+      let lista = [];
+      try { const r = await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(qIni)); lista = await r.json(); }
+      catch (e) { try { lista = await buscarLocal(qIni); } catch (e2) {} }
+      const p = (lista || []).find(x => Number(x.id) === addIni);
+      if (p) { agregar(p); history.replaceState(null, '', location.pathname); }
+      else { $('buscar').value = qIni; $('buscar').dispatchEvent(new Event('input')); }
+    })();
+  } else if (qIni) { $('buscar').value = qIni; $('buscar').dispatchEvent(new Event('input')); }
   if (OFF.activo) catalogoLocal().then(cat => {
     if (PAGINA_OFFLINE && cat) {
       const pend = pendientePorProducto();

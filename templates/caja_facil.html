@@ -37,6 +37,16 @@
   .cf-res-list button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 9px 10px; cursor: pointer; font: inherit; }
   .cf-res-list button:hover { background: var(--accent-soft); }
   .cf-sel { padding: 10px; border-radius: 10px; background: var(--accent-soft); font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  .cf-buscar { padding: 12px 14px; margin-bottom: 14px; }
+  .cf-q { display: flex; align-items: center; gap: 10px; border: 2px solid var(--ink); border-radius: 12px; padding: 4px 12px; background: #fff; }
+  .cf-q span { font-size: 1.3rem; } .cf-q input { flex: 1; border: 0; outline: 0; font-size: 1.15rem; padding: 10px 0; background: none; }
+  .cf-vres { margin-top: 8px; }
+  .cf-vres .it { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+  .cf-vres .it:last-child { border-bottom: 0; }
+  .cf-vres .nm { flex: 1; min-width: 0; } .cf-vres .nm b { display: block; } .cf-vres .nm small { color: var(--muted); }
+  .cf-vres .pr { font: 700 1.15rem var(--cond); white-space: nowrap; }
+  .cf-vres .ag { color: var(--err); font-weight: 700; }
+  .cf-vres .nuevo { width: 100%; margin-top: 8px; }
   @media (max-width: 700px) { .cf-grid { grid-template-columns: repeat(2, 1fr); } .cf-sum { grid-template-columns: 1fr 1fr; } .cf-sum div:first-child { grid-column: 1 / -1; } }
 </style>
 {% endblock %}
@@ -62,13 +72,18 @@
   <p class="cf-sub">Caja #{{ turno.numero }} abierta {{ turno.apertura.strftime('%I:%M %p') if turno.apertura else '' }} con {{ pesos(turno.base) }} de base</p>
 
   {% if request.args.get('vender') %}
-  <div class="flash ok">Ya está en el inventario. <a href="{{ url_for('pos', q=request.args.get('vender')) }}">🛒 Venderlo ahora →</a></div>
+  <div class="flash ok">Ya está en el inventario. <a href="{{ url_for('pos', q=request.args.get('vender'), add=request.args.get('vid')) }}">🛒 Venderlo ahora →</a></div>
   {% endif %}
 
   <div class="cf-sum">
     <div><small>Plata que debe haber en el cajón</small><b>{{ pesos(r.efectivo_esperado) }}</b></div>
     <div><small>Ventas de hoy</small><b>{{ r.num_ventas }}</b> <span class="muted">· {{ pesos(r.ventas_total) }}</span></div>
     <div><small>Por bancos (no está en el cajón)</small>{% if por_medio %}{% for nom, v in por_medio %}<div style="padding:0;box-shadow:none">{{ nom }} <b style="font-size:1rem">{{ pesos(v) }}</b></div>{% endfor %}{% else %}<b>$ 0</b>{% endif %}</div>
+  </div>
+
+  <div class="card cf-buscar">
+    <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto para vender: nombre, código o moto" autocomplete="off" autofocus></div>
+    <div id="vb-res" class="cf-vres" style="display:none"></div>
   </div>
 
   <div class="cf-grid">
@@ -202,6 +217,43 @@
   const h = location.hash.replace('#', '');
   if (h && $(h) && $(h).classList.contains('cf-panel')) abrir(h, false);
 
+  // buscar para vender
+  const VENDER = '{{ url_for('pos') }}';
+  if ($('vb-q')) {
+    let tv = null;
+    const pinta = (lista, q) => {
+      const res = $('vb-res'); res.innerHTML = '';
+      lista.filter(p => !p.servicio).slice(0, 10).forEach(p => {
+        const d = document.createElement('div'); d.className = 'it';
+        const sin = !p.virtual && !(Number(p.stock) > 0);
+        d.innerHTML = '<div class="nm"><b></b><small></small></div><span class="pr"></span><a class="btn ok sm">Vender</a>';
+        d.querySelector('b').textContent = p.nombre;
+        d.querySelector('small').textContent = `cód. ${p.interno || p.codigo}` + (p.virtual ? ' · no está en el local' : sin ? ' · AGOTADO' : ` · quedan ${p.stock}`);
+        if (sin || p.virtual) d.querySelector('small').classList.add('ag');
+        d.querySelector('.pr').textContent = COP(p.detal || 0);
+        d.querySelector('a').href = VENDER + '?q=' + encodeURIComponent(p.interno || p.codigo || p.nombre) + '&add=' + p.id;
+        res.appendChild(d);
+      });
+      const n = document.createElement('button'); n.type = 'button'; n.className = 'btn sec nuevo';
+      n.textContent = lista.length ? '🆕 No es ninguno: agregar repuesto nuevo' : `🆕 No está «${q}»: agregarlo`;
+      n.addEventListener('click', () => {
+        abrir('compra', true); $('vb-res').style.display = 'none';
+        $('cp-q').value = q; if (typeof window.cpNuevo === 'function') window.cpNuevo(q);
+      });
+      res.appendChild(n); res.style.display = 'block';
+    };
+    $('vb-q').addEventListener('input', () => {
+      clearTimeout(tv); const q = $('vb-q').value.trim();
+      if (q.length < 2) { $('vb-res').style.display = 'none'; return; }
+      tv = setTimeout(async () => {
+        let lista = [];
+        try { const r = await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(q)); lista = await r.json(); } catch (e) {}
+        if ($('vb-q').value.trim() === q) pinta(lista, q);
+      }, 250);
+    });
+    $('vb-q').addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $('vb-res').querySelector('.it a'); if (a) location.href = a.href; } });
+  }
+
   // compré un repuesto
   if ($('cp-q')) {
     let t = null, precioTocado = false;
@@ -214,6 +266,7 @@
       else { precioTocado = false; if (!p) { $('cp-nombre').value = $('cp-q').value; $('cp-nombre').focus(); } }
       $('cp-res').style.display = 'none';
     }
+    window.cpNuevo = q => { $('cp-q').value = q; elegir(null); $('cp-nombre').value = q; $('cp-costo').focus(); };
     $('cp-quitar').addEventListener('click', () => { $('cp-id').value = ''; $('cp-sel').style.display = 'none'; $('cp-nuevo').style.display = 'none'; $('cp-busca').style.display = 'block'; $('cp-nombre').required = false; $('cp-q').focus(); });
     $('cp-q').addEventListener('input', () => {
       clearTimeout(t); const q = $('cp-q').value.trim();

@@ -5899,7 +5899,7 @@ def caja_facil_compra():
         db.session.commit()
         flash(f"Listo: {cant(cantidad)} × {p.nombre} quedó en el inventario (código {p.codigo}), "
               f"se vende a {pesos(p.precio_detal or 0)}. Ahora véndelo en «Vender».", "ok")
-        return redirect(url_for("caja_facil", vender=p.codigo))
+        return redirect(url_for("caja_facil", vender=p.codigo, vid=p.id))
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
