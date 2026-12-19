@@ -111,6 +111,7 @@
 
   <!-- vender -->
   <section class="card cf-panel" id="vender">
+    <div id="v-off" class="flash warn" style="display:none"></div>
     <div id="v-arma">
       <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto: nombre, código o moto" autocomplete="off"></div>
       <div id="vb-res" class="cf-vres" style="display:none"></div>
@@ -330,8 +331,37 @@
     let j = null; try { j = await r.json(); } catch (e) {}
     return j || { ok: false, errores: ['Error ' + r.status + ' del servidor. Intenta otra vez.'] };
   }
+  // ---- sin conexión: busca en la copia guardada y guarda la venta en este equipo (se envía sola al volver el internet)
+  const OFF_ON = !!window.MS_OFFLINE_ON, ES_ADMIN = {{ 'true' if current_user.puede('admin') else 'false' }};
+  const normaliza = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let sinRed = !navigator.onLine;
+  function pintarOff() {
+    const b = $('v-off'); if (!b) return;
+    if (!sinRed) { b.style.display = 'none'; return; }
+    b.style.display = 'block';
+    b.innerHTML = OFF_ON ? '📴 <b>Sin conexión.</b> Puedes vender en <b>Efectivo</b> o <b>BOLD</b>: la venta queda guardada en este equipo y se envía sola cuando vuelva el internet. Crédito, contraentrega y repuestos nuevos necesitan conexión.'
+      : '📴 <b>Sin conexión.</b> La venta sin internet está apagada (Caja mayor → «POS sin conexión»).';
+  }
+  window.addEventListener('online', () => { sinRed = false; pintarOff(); });
+  window.addEventListener('offline', () => { sinRed = true; pintarOff(); });
+  async function fetchT(url, ms) {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms || 8000);
+    try { const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' }); clearTimeout(t); if (r.redirected && /\/login/.test(r.url)) throw new Error('login'); return r; }
+    finally { clearTimeout(t); }
+  }
+  async function buscarLocal(q) {
+    const cat = window.MSCopia ? await MSCopia.leerCatalogo() : null; if (!cat) return null;
+    const pend = {};
+    (window.MSCola ? MSCola.leer() : []).forEach(x => { if ((x.tipo || 'venta') === 'venta' && !x.error) (x.datos.items || []).forEach(it => { pend[it.producto_id] = (pend[it.producto_id] || 0) + Number(it.cantidad || 0); }); });
+    const qq = normaliza(q).trim(), pal = qq.split(/\s+/).filter(Boolean).slice(0, 6);
+    const exacto = cat.productos.filter(p => (p.codigo || '').toLowerCase() === qq || p.barras === q || p.interno === q);
+    const res = exacto.concat(cat.productos.filter(p => !exacto.includes(p) && pal.every(w => normaliza(p.bus).includes(w)))).slice(0, 30);
+    return res.map(p => ({ ...p, stock: p.virtual ? p.stock : (p.stock || 0) - (pend[p.id] || 0) }));
+  }
+  pintarOff();
+
   if ($('vb-q')) {
-    let carrito = [], medio = null, cliente = null, tv = null, uid = null, enviando = false;
+    let carrito = [], medio = null, cliente = null, tv = null, uid = null, enviando = false, ultimaOff = false;
     const totalV = () => carrito.reduce((a, it) => a + it.cantidad * it.precio, 0) + num($('v-mo').value);
     function pintarCarrito() {
       $('v-vacio').style.display = carrito.length ? 'none' : 'block';
@@ -393,16 +423,18 @@
       });
       const n = document.createElement('button'); n.type = 'button'; n.className = 'btn sec nuevo';
       n.textContent = lista.length ? '🆕 No es ninguno: agregar repuesto nuevo' : `🆕 No está «${q}»: agregarlo`;
-      n.addEventListener('click', () => { $('vb-res').style.display = 'none'; abrir('compra', true); if (window.cpNuevo) window.cpNuevo(q); });
+      n.addEventListener('click', () => { if (sinRed) { alert('Para agregar un repuesto nuevo se necesita internet.'); return; } $('vb-res').style.display = 'none'; abrir('compra', true); if (window.cpNuevo) window.cpNuevo(q); });
       res.appendChild(n); res.style.display = 'block';
     }
     $('vb-q').addEventListener('input', () => {
       clearTimeout(tv); const q = $('vb-q').value.trim();
       if (q.length < 2) { $('vb-res').style.display = 'none'; return; }
       tv = setTimeout(async () => {
-        let lista = [];
-        try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); lista = await r.json(); }
-        catch (e) { $('vb-res').innerHTML = '<div class="flash err">Sin internet. Si se cayó la conexión, usa el Punto de venta completo (menú «Vender (POS)»), que sí funciona sin internet.</div>'; $('vb-res').style.display = 'block'; return; }
+        let lista = null;
+        if (!sinRed) try { const r = await fetchT(API_P + '?q=' + encodeURIComponent(q), 6000); if (r.ok) lista = await r.json(); else if (r.status >= 500) sinRed = true; } catch (e) { sinRed = true; }
+        if (lista === null && OFF_ON) lista = await buscarLocal(q);
+        pintarOff();
+        if (lista === null) { $('vb-res').innerHTML = '<div class="flash err">Sin conexión y este equipo no tiene la copia guardada de los repuestos. Se guarda sola cuando el equipo está con internet.</div>'; $('vb-res').style.display = 'block'; return; }
         if ($('vb-q').value.trim() === q) pintaRes(lista, q);
       }, 250);
     });
@@ -418,7 +450,7 @@
       $('m-cliente').style.display = medio === 'credito' || medio === 'contra' ? 'block' : 'none';
       $('m-credito-extra').style.display = medio === 'credito' ? 'block' : 'none';
       $('m-contra-extra').style.display = medio === 'contra' ? 'block' : 'none';
-      $('v-err').innerHTML = '';
+      $('v-err').innerHTML = sinRed && (medio === 'credito' || medio === 'contra') ? '<div class="flash err">📴 Sin conexión: el crédito y la contraentrega necesitan internet. Cóbrala en Efectivo o BOLD, o espera a que vuelva.</div>' : '';
       recalcular();
       if (medio === 'efectivo') $('v-recibe').focus();
       if ((medio === 'credito' || medio === 'contra') && !cliente) $('v-cli-q').focus();
@@ -492,8 +524,31 @@
       }
       d.uid = uid || (uid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)));
       enviando = true; $('v-cobrar').disabled = true; $('v-cobrar').textContent = 'Guardando…';
-      let j; try { j = await postJ(VENTA, d); } catch (e) { j = { ok: false, errores: ['No hubo conexión. Revisa el internet y toca Cobrar otra vez (no se registra doble).'] }; }
-      enviando = false; recalcular();
+      let j = null;
+      if (!sinRed) try {
+        const ctrl = new AbortController(), to = setTimeout(() => ctrl.abort(), 20000);
+        const r = await fetch(VENTA, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) });
+        clearTimeout(to);
+        if (r.status >= 500) sinRed = true; else { try { j = await r.json(); } catch (e) { sinRed = true; } }
+      } catch (e) { sinRed = true; }
+      enviando = false; recalcular(); pintarOff();
+      if (sinRed) {
+        if (!OFF_ON) return err('No hay conexión. Revisa el internet y toca Cobrar otra vez (no se registra doble).');
+        if (medio === 'credito' || medio === 'contra') return err('Sin conexión: el crédito y la contraentrega necesitan internet. Cóbrala en Efectivo o BOLD, o espera a que vuelva la conexión.');
+        if (!ES_ADMIN) { const bajo = carrito.find(it => (it.p.min || 0) > 0 && it.precio + 0.5 < it.p.min); if (bajo) return err(`Sin conexión no se puede vender «${bajo.p.nombre}» por debajo del costo.`); }
+        d.hecha_en = MSCola.ahoraISO();
+        if (!MSCola.encolar(d, t)) return err('No hay conexión y no se pudo guardar la venta en este equipo. Anótala a mano.');
+        const ef = d.pagos.find(x => x.medio_id === MEDIO.efectivo), otros = d.pagos.filter(x => x !== ef).reduce((a, x) => a + x.valor, 0);
+        const cambio = ef ? Math.max(ef.valor - (t - otros), 0) : 0;
+        uid = null; ultimaOff = true;
+        $('v-arma').style.display = 'none'; $('v-ok').style.display = 'block';
+        $('ok-folio').textContent = '⏳ Venta guardada SIN CONEXIÓN'; $('ok-total').textContent = 'Total ' + COP(t) + ' · se envía sola cuando vuelva el internet (no borres este navegador)';
+        $('ok-dev').style.display = cambio > 0 ? 'block' : 'none'; $('ok-dev').textContent = 'Devuelta: ' + COP(cambio);
+        $('ok-saldo').style.display = 'none';
+        ['ok-ticket', 'ok-guia', 'ok-guia-h', 'ok-wa'].forEach(k => $(k).style.display = 'none');
+        return;
+      }
+      ultimaOff = false; $('ok-ticket').style.display = '';
       if (!j.ok) { $('v-err').innerHTML = (j.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
       uid = null;
       $('v-arma').style.display = 'none'; $('v-ok').style.display = 'block';
@@ -511,7 +566,15 @@
       e.preventDefault(); const q = $('ya-inv').dataset.q, id = Number($('ya-inv').dataset.id);
       try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); const p = (await r.json()).find(x => Number(x.id) === id); if (p) { abrir('vender', true); agregar(p); $('ya-inv').remove(); } } catch (err) {}
     });
-    $('ok-nueva').addEventListener('click', () => { location.href = location.pathname + '#vender'; location.reload(); });
+    $('ok-nueva').addEventListener('click', () => {
+      if (!sinRed && !ultimaOff && navigator.onLine) { location.href = location.pathname + '#vender'; location.reload(); return; }
+      carrito = []; medio = null; cliente = null;   // sin conexión: se limpia aquí mismo, sin recargar
+      document.querySelectorAll('[data-medio]').forEach(x => x.classList.remove('on'));
+      ['m-efectivo', 'm-bold', 'm-cliente'].forEach(k => $(k).style.display = 'none');
+      ['v-mo', 'v-recibe', 'v-bold-parte', 'v-ref', 'v-abono', 'v-nota'].forEach(k => $(k).value = '');
+      $('v-mixto').checked = false; $('v-mixto-box').style.display = 'none'; $('v-err').innerHTML = '';
+      $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block'; pintarCarrito(); $('vb-q').focus();
+    });
   }
 
   // compré un repuesto

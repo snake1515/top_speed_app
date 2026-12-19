@@ -280,6 +280,7 @@
         memo = j;
         const pag = await fetch('{{ url_for('pos_offline') }}', { cache: 'no-store' });
         if (pag.ok && !pag.redirected) await c.put('{{ url_for('pos_offline') }}', pag);
+        {% if FACIL %}try { const mc = await fetch('{{ url_for('caja_facil') }}', { cache: 'no-store' }); if (mc.ok && !mc.redirected) await c.put('{{ url_for('caja_facil') }}', mc); } catch (e) {}{% endif %}
         const recursos = new Set(['{{ url_for('static', filename='sin-foto.svg') }}', '/static/logo-192.png', '/static/offline.html']);
         document.querySelectorAll('link[rel=stylesheet][href^="/static"], link[rel=preload][href^="/static"], link[rel=icon][href^="/static"], script[src^="/static"], img[src^="/static"], img.brand-logo')
           .forEach(e => recursos.add(e.getAttribute('href') || e.getAttribute('src')));

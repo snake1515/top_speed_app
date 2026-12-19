@@ -19,6 +19,10 @@ async function sinRed(req) {
   // páginas del panel (no la tienda pública): si hay copia del POS, se abre el POS sin conexión
   const publica = url.pathname.startsWith('/tienda') || url.pathname.startsWith('/r/');
   if (!publica) {
+    if (url.pathname === '/mi-caja') {   // caja fácil del cajero: su propia copia
+      const mc = await caches.open(POS).then(c => c.match('/mi-caja')).catch(() => null);
+      if (mc) return mc;
+    }
     const pos = await caches.open(POS).then(c => c.match('/pos/offline')).catch(() => null);
     if (pos) return pos;
   }
