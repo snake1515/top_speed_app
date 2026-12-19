@@ -137,8 +137,8 @@
       <p class="hint">Si se cae el internet al cobrar, la venta queda guardada en ese computador y se envía sola cuando vuelve la conexión. No se puede cerrar la caja mientras haya ventas sin enviar.</p>
       <label class="check" style="margin-top:6px"><input type="checkbox" name="caja_facil" {{ 'checked' if cfg.caja_facil is not false }}> Caja fácil para el cajero / vendedor</label>
       <p class="hint">El usuario cajero entra a «Mi caja»: abrir el día, vender, saqué plata, compré un repuesto y contar y cerrar. El administrador sigue viendo la caja completa.</p>
-      <div class="field" style="margin-top:6px"><label>Botones de «Saqué plata» (separados por coma)</label><input class="input" name="motivos" value="{{ cfg.caja_facil_motivos or 'Almuerzo, Domicilio, Aseo, Papelería, Otro' }}"></div>
-      <div class="field" style="margin-top:6px"><label>Botones de «Ingresos» extra (separados por coma)</label><input class="input" name="motivos_ing" value="{{ cfg.caja_facil_ingresos or 'Arriendo mecánico, Recepción de paquetes, Otro' }}"></div>
+      <div class="field" style="margin-top:6px"><label>Botones de «Saqué plata» (separados por coma)</label><input class="input" name="motivos" value="{{ 'Almuerzo, Domicilio, Aseo, Papelería, Servicio externo, Otro' if not cfg.caja_facil_motivos or cfg.caja_facil_motivos.strip() == 'Almuerzo, Domicilio, Aseo, Papelería, Otro' else cfg.caja_facil_motivos }}"></div>
+      <div class="field" style="margin-top:6px"><label>Botones de «Ingresos» extra (separados por coma)</label><input class="input" name="motivos_ing" value="{{ 'Arriendo mecánico, Recepción de paquetes, Servicio externo, Otro' if not cfg.caja_facil_ingresos or cfg.caja_facil_ingresos.strip() == 'Arriendo mecánico, Recepción de paquetes, Otro' else cfg.caja_facil_ingresos }}"></div>
       <button class="btn sec" style="margin-top:6px">Guardar</button>
     </form>
     {% else %}

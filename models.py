@@ -77,7 +77,7 @@ TIPOS_MOV = {
     "anula_desarme": "Anulación de desarme",
 }
 CATEGORIAS_CAJA_MENOR = ["Transporte y domicilios", "Mensajería", "Aseo y cafetería", "Papelería", "Alimentación",
-                         "Mantenimiento menor", "Herramienta menor", "Otros"]
+                         "Mantenimiento menor", "Herramienta menor", "Servicios externos", "Otros"]
 # cómo se llama cada salida de caja según su origen (para discriminar los egresos)
 CLASE_EGRESO = {"compra": "Pago a proveedor", "proveedor": "Pago a proveedor", "caja_menor": "Caja menor",
                 "gasto": "Gasto del negocio", "nomina": "Nómina", "devolucion": "Devolución a cliente",
@@ -186,8 +186,8 @@ class Config(db.Model):
     bancos_directo = db.Column(db.Boolean, default=True)    # lo que entra por bancos (BOLD, Nequi…) en ventas y abonos pasa de una vez a la caja mayor
     caja_mayor_auto = db.Column(db.Boolean, default=True)   # al cerrar la caja, lo que pase de la base va solo a la caja mayor
     caja_facil = db.Column(db.Boolean, default=True)        # el cajero/vendedor usa la caja sencilla (Mi caja) en vez de la caja completa
-    caja_facil_motivos = db.Column(db.String(300), default="Almuerzo, Domicilio, Aseo, Papelería, Otro")   # botones de «Saqué plata»
-    caja_facil_ingresos = db.Column(db.String(300), default="Arriendo mecánico, Recepción de paquetes, Otro")   # botones de «Ingresos»
+    caja_facil_motivos = db.Column(db.String(300), default="Almuerzo, Domicilio, Aseo, Papelería, Servicio externo, Otro")   # botones de «Saqué plata»
+    caja_facil_ingresos = db.Column(db.String(300), default="Arriendo mecánico, Recepción de paquetes, Servicio externo, Otro")   # botones de «Ingresos»
     socios_activo = db.Column(db.Boolean, nullable=False, default=False)
     socios_visitas = db.Column(db.Integer, nullable=False, default=0)
     socios_ultima = db.Column(db.DateTime)

@@ -5730,7 +5730,8 @@ def precio_tienda(p):
 
 
 # ======================================================================= caja fácil (cajero / vendedor)
-MOTIVO_A_CATEGORIA = {"almuerzo": "Alimentación", "comida": "Alimentación", "tinto": "Aseo y cafetería", "café": "Aseo y cafetería",
+MOTIVO_A_CATEGORIA = {"servicio": "Servicios externos", "enderezada": "Servicios externos", "torno": "Servicios externos",
+                      "soldadura": "Servicios externos", "almuerzo": "Alimentación", "comida": "Alimentación", "tinto": "Aseo y cafetería", "café": "Aseo y cafetería",
                       "domicilio": "Transporte y domicilios", "transporte": "Transporte y domicilios", "pasaje": "Transporte y domicilios",
                       "aseo": "Aseo y cafetería", "papelería": "Papelería", "papeleria": "Papelería", "mensajería": "Mensajería",
                       "herramienta": "Herramienta menor", "arreglo": "Mantenimiento menor", "mantenimiento": "Mantenimiento menor"}
@@ -5764,7 +5765,9 @@ def usa_caja_facil(usuario=None):
 
 
 def motivos_caja_facil():
-    txt = config().caja_facil_motivos or "Almuerzo, Domicilio, Aseo, Papelería, Otro"
+    txt = config().caja_facil_motivos or "Almuerzo, Domicilio, Aseo, Papelería, Servicio externo, Otro"
+    if txt.strip() == "Almuerzo, Domicilio, Aseo, Papelería, Otro":
+        txt = "Almuerzo, Domicilio, Aseo, Papelería, Servicio externo, Otro"
     return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
 
 
@@ -5778,7 +5781,9 @@ def medio_bold():
 
 
 def ingresos_caja_facil():
-    txt = config().caja_facil_ingresos or "Arriendo mecánico, Recepción de paquetes, Otro"
+    txt = config().caja_facil_ingresos or "Arriendo mecánico, Recepción de paquetes, Servicio externo, Otro"
+    if txt.strip() == "Arriendo mecánico, Recepción de paquetes, Otro":
+        txt = "Arriendo mecánico, Recepción de paquetes, Servicio externo, Otro"
     return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
 
 
