@@ -34,6 +34,7 @@
     <a href="{{ url_for('caja_facil') }}" data-panel="vender" class="{{ 'on' if ep == 'caja_facil' }}">🛒 <span>Vender</span></a>
     <a href="{{ url_for('caja_facil') }}#salidas" data-panel="salidas">💸 <span>Saqué plata</span></a>
     <a href="{{ url_for('caja_facil') }}#compra" data-panel="compra">📦 <span>Compré repuesto</span></a>
+    <a href="{{ url_for('caja_facil') }}#ingresos" data-panel="ingresos" class="fb-ing">💵 <span>Ingresos<small>diferente a venta</small></span></a>
     <a href="{{ url_for('caja_facil') }}#contar" data-panel="contar">🧮 <span>Cerrar caja</span></a>
     {% if MENSAJES_PEND %}<a href="{{ url_for('mensajes') }}" title="Mensajes">✉️ <span class="cnt">{{ MENSAJES_PEND }}</span></a>{% endif %}
     <details class="fb-mas"><summary>☰ <span>Más</span></summary>

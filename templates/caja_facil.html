@@ -114,6 +114,7 @@
     <span>En el cajón <b>{{ pesos(r.efectivo_esperado) }}</b></span>
     <span>{{ r.num_ventas }} venta{{ '' if r.num_ventas == 1 else 's' }} <b>{{ pesos(r.ventas_total) }}</b></span>
     {% for nom, v in por_medio %}<span>{{ nom }} <b>{{ pesos(v) }}</b></span>{% endfor %}
+    {% if ingresos_total %}<span>Ingresos extra <b>{{ pesos(ingresos_total) }}</b></span>{% endif %}
   </div>
   {% if request.args.get('vender') %}
   <div class="flash ok" id="ya-inv" data-q="{{ request.args.get('vender') }}" data-id="{{ request.args.get('vid') }}">Ya está en el inventario. <a href="#" id="ya-vender">🛒 Agregarlo a la venta →</a></div>
@@ -229,6 +230,35 @@
         </form>{% endif %}
       </li>{% endfor %}</ul>
     {% else %}<p class="muted">Hoy no se han registrado compras.</p>{% endif %}
+  </section>
+
+  <!-- ingresos extra -->
+  <section class="card cf-panel" id="ingresos">
+    <h2 style="margin-bottom:0">💵 Ingresos extra</h2>
+    <p style="margin:2px 0 10px;color:var(--err);font-weight:800;text-transform:uppercase;font-size:.85rem">Diferente a venta</p>
+    <p class="muted" style="margin-top:0">Plata que entra y no es venta de repuestos: arriendo del mecánico, recepción de paquetes (Amazon, mensajerías)…</p>
+    <form method="post" action="{{ url_for('caja_facil_ingreso') }}" data-confirm="¿Registrar este ingreso extra?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="muted" style="font-weight:600">¿De qué es?</label>
+      <div class="chips">{% for m in motivos_ing %}<label class="chip"><input type="radio" name="motivo" value="{{ m }}" {{ 'checked' if loop.first }}><span>{{ m }}</span></label>{% endfor %}</div>
+      <div class="form-row" style="grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>¿Cuánto entró?</label><input class="input cf-money" name="valor" inputmode="numeric" placeholder="0" required data-pesos></div>
+        <div class="field"><label>¿Quién pagó? (opcional)</label><input class="input" name="quien" placeholder="Ej. mecánico Pedro, cliente del paquete"></div>
+      </div>
+      <label class="muted" style="font-weight:600">¿Cómo entró?</label>
+      <div class="chips">{% set ef_ok = namespace(v=false) %}{% for m in medios if m.activo and not m.wompi %}<label class="chip"><input type="radio" name="medio_id" value="{{ m.id }}" {{ 'checked' if m.id == efectivo_id }}><span>{{ m.nombre }}</span></label>{% endfor %}</div>
+      <div class="field"><label>Nota (opcional)</label><input class="input" name="nota" placeholder="Ej. arriendo de diciembre, 3 paquetes Amazon"></div>
+      <button class="btn lg ok" style="width:100%">Guardar ingreso</button>
+    </form>
+    <h3 style="margin-top:18px">Ingresos de hoy {% if ingresos %}<span class="muted">· {{ pesos(ingresos_total) }}</span>{% endif %}</h3>
+    {% if ingresos %}
+    <ul class="cf-list">{% for m in ingresos %}
+      <li style="flex-wrap:wrap"><div><b>{{ m.concepto|replace('Ingreso extra · ', '') }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · registró ' ~ m.usuario.nombre if m.usuario }}</small></div>
+        <div style="display:flex;gap:8px;align-items:center"><b style="color:var(--ok)">+ {{ pesos(m.valor) }}</b>
+          <form method="post" action="{{ url_for('caja_facil_ingreso_borrar', mid=m.id) }}" data-confirm="¿Quitar este ingreso de {{ pesos(m.valor) }}? Si el valor estaba mal, lo vuelves a registrar.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">✕ Quitar</button></form></div></li>
+    {% endfor %}</ul>
+    {% else %}<p class="muted">Hoy no hay ingresos extra.</p>{% endif %}
   </section>
 
   <!-- contar y cerrar -->

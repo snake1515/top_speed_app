@@ -460,3 +460,7 @@ body.facil .main { max-width: 980px; margin: 0 auto; width: 100%; padding-top: 1
 @media (max-width: 760px) { .fb-acc > a span:not(.cnt), .fb-mas summary span { display: none; } .fb-acc > a, .fb-mas summary { padding: 8px 10px; font-size: 1.05rem; } .fb-marca small { display: none; } }
 
 html.embed .facil-bar { display: none !important; }
+
+.fb-ing span { display: inline-flex; flex-direction: column; line-height: 1.05; }
+.fb-ing small { color: #ff5a5f; font-size: .62rem; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
+.fb-acc > a.fb-ing:hover small, .fb-acc > a.fb-ing.on small { color: #b3141a; }

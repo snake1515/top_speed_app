@@ -2253,6 +2253,8 @@ def caja_mayor_base():
     cfg.bancos_directo = bool(request.form.get("directo"))
     cfg.pos_sin_conexion = bool(request.form.get("sin_conexion"))
     cfg.caja_facil = bool(request.form.get("caja_facil"))
+    if request.form.get("motivos_ing") is not None:
+        cfg.caja_facil_ingresos = ", ".join(m.strip()[:30] for m in request.form.get("motivos_ing").split(",") if m.strip())[:300] or None
     if request.form.get("motivos") is not None:
         cfg.caja_facil_motivos = ", ".join(m.strip()[:30] for m in request.form.get("motivos").split(",") if m.strip())[:300] or None
     db.session.commit()
@@ -5746,6 +5748,11 @@ def motivos_caja_facil():
     return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
 
 
+def ingresos_caja_facil():
+    txt = config().caja_facil_ingresos or "Arriendo mecánico, Recepción de paquetes, Otro"
+    return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
+
+
 def categoria_de_motivo(motivo):
     m = (motivo or "").strip().lower()
     for clave, cat in MOTIVO_A_CATEGORIA.items():
@@ -5766,7 +5773,7 @@ def caja_facil():
     from models import ManoObra, Turno
     cfg = config()
     t = turno_abierto()
-    datos = {"turno": t, "motivos": motivos_caja_facil(), "base_meta": round(cfg.caja_base_meta or 0),
+    datos = {"turno": t, "motivos": motivos_caja_facil(), "motivos_ing": ingresos_caja_facil(), "base_meta": round(cfg.caja_base_meta or 0),
              "medios": MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all(),
              "proveedor_calle": PROVEEDOR_CALLE}
     if t is None:
@@ -5782,6 +5789,8 @@ def caja_facil():
     ef = services.efectivo()
     salidas = [m for m in r["movs"] if m.tipo == "egreso" and m.medio_id == ef.id and m.origen != "caja_mayor"]
     salidas.sort(key=lambda m: m.id, reverse=True)
+    ingresos = sorted([m for m in r["movs"] if m.tipo == "ingreso" and m.origen == "manual" and (m.categoria or "").startswith("Ingreso extra")],
+                      key=lambda m: m.id, reverse=True)
     mo = ManoObra.query.filter(ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).order_by(ManoObra.id).all()
     ef = services.efectivo()
     por_medio = []
@@ -5803,6 +5812,7 @@ def caja_facil():
         datos["conteo"] = _json.loads(t.conteo_guardado) if t.conteo_guardado else None
     except ValueError:
         datos["conteo"] = None
+    datos.update(ingresos=ingresos, ingresos_total=round(sum(m.valor for m in ingresos)))
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
@@ -5856,6 +5866,56 @@ def caja_facil_saque():
         db.session.rollback()
         errores_flash(e)
     return redirect(url_for("caja_facil") + "#salidas")
+
+
+@app.route("/mi-caja/ingreso", methods=["POST"])
+@requiere("cajero")
+def caja_facil_ingreso():
+    """Ingresos extra (no son ventas): arriendo del mecánico, recepción de paquetes, etc."""
+    f = request.form
+    motivo = (f.get("motivo") or "").strip()[:30]
+    nota = (f.get("nota") or "").strip()[:150]
+    quien = (f.get("quien") or "").strip()[:120]
+    valor = round(n(f.get("valor")))
+    medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if str(f.get("medio_id") or "").isdigit() else None
+    try:
+        if turno_abierto() is None:
+            raise ErrorNegocio("Primero abre la caja.")
+        if not motivo:
+            raise ErrorNegocio("Toca de qué es el ingreso.")
+        if valor <= 0:
+            raise ErrorNegocio("Escribe cuánta plata entró.")
+        if medio is None or medio.wompi:
+            raise ErrorNegocio("Elige cómo entró la plata.")
+        if motivo.lower() == "otro" and len(nota) < 3:
+            raise ErrorNegocio("Cuando es «Otro», escribe de qué es el ingreso.")
+        concepto = f"Ingreso extra · {motivo}" + (f": {nota}" if nota else "") + (f" · {quien}" if quien else "")
+        m = mov_caja("ingreso", valor, medio, concepto[:200], "manual", None, current_user.id)
+        m.categoria = f"Ingreso extra · {motivo}"[:60]
+        m.beneficiario = quien or None
+        db.session.commit()
+        flash(f"Listo: entraron {pesos(valor)} por «{motivo}» ({medio.nombre}).", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#ingresos")
+
+
+@app.route("/mi-caja/ingreso/<int:mid>/borrar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_ingreso_borrar(mid):
+    m = get_or_404(MovCaja, mid)
+    t = turno_abierto()
+    try:
+        if t is None or m.turno_id != t.id or m.tipo != "ingreso" or not (m.categoria or "").startswith("Ingreso extra"):
+            raise ErrorNegocio("Solo se pueden quitar los ingresos de la caja abierta.")
+        services.reversar_mov_caja(m, current_user, "Ingreso extra corregido por el cajero en Mi caja")
+        db.session.commit()
+        flash(f"Se quitó el ingreso de {pesos(m.valor)}. Si era otro valor, regístralo de nuevo.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#ingresos")
 
 
 @app.route("/mi-caja/saque/<int:mid>/borrar", methods=["POST"])
@@ -6085,6 +6145,9 @@ def caja_facil_cerrada(tid):
               f"{t.cierre:%d/%m/%Y %I:%M %p} · {t.usuario.nombre if t.usuario else ''}",
               f"Ventas: {r['num_ventas']} por {pesos(r['ventas_total'])}"]
     lineas += [f"{nom}: {pesos(v)}" for nom, v in otros]
+    extra = round(sum(m.valor for m in r["movs"] if m.tipo == "ingreso" and (m.categoria or "").startswith("Ingreso extra")))
+    if extra:
+        lineas.append(f"Ingresos extra (no ventas): {pesos(extra)}")
     lineas += [f"Gastos del cajón: {pesos(gastos)}"] + ([f"Compras pagadas del cajón: {pesos(compras)}"] if compras else [])
     lineas += [f"Efectivo contado: {pesos(t.efectivo_contado or 0)} · {estado}",
                f"En el sobre: {pesos(sobre)} · Base que queda: {pesos(queda)}"]
