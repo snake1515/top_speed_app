@@ -22,6 +22,19 @@
   .cf-link { display: inline-block; margin: 8px 0 2px; font-weight: 700; font-size: .9rem; }
   .cf-det { width: 100%; margin-top: 8px; padding: 8px 12px; background: #faf8f2; border: 1px solid #eee6d3; border-radius: 10px; font-size: .92rem; }
   .cf-dl { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #e6dfcc; } .cf-dl:last-child { border-bottom: 0; }
+  .cc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
+  .calc { background: #15161a; color: #fff; border-radius: 14px; padding: 12px; position: sticky; top: 70px; }
+  .calc-h { font: 700 .85rem var(--cond); text-transform: uppercase; letter-spacing: .05em; color: #aaa; }
+  .calc-mem { text-align: right; color: #999; font-size: .85rem; min-height: 1.2em; overflow: hidden; white-space: nowrap; }
+  .calc-disp { width: 100%; text-align: right; font: 700 2rem var(--cond); background: #0b0c0e; color: #fff; border: 2px solid #2a2b30; border-radius: 10px; padding: 6px 10px; outline: none; }
+  .calc-disp:focus { border-color: var(--accent, #ffc400); }
+  .calc-k { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .calc-k button { height: 46px; border-radius: 10px; border: 0; background: #2a2b30; color: #fff; font: 700 1.2rem var(--cond); cursor: pointer; }
+  .calc-k button:hover { background: #383a41; } .calc-k .op { background: #3a3218; color: var(--accent, #ffc400); } .calc-k .fn { background: #23242a; color: #ccc; font-size: 1rem; }
+  .calc-k .eq { background: var(--accent, #ffc400); color: #111; }
+  .calc-acc { display: flex; gap: 6px; margin-top: 8px; } .calc-acc .btn { flex: 1; }
+  .calc .hint { color: #888; margin-top: 8px; font-size: .78rem; }
+  @media (max-width: 900px) { .cc-wrap { grid-template-columns: 1fr; } .calc { position: static; } }
   .cf-hoy summary { cursor: pointer; padding: 4px 0; } .cf-hoy[open] summary { margin-bottom: 8px; }
   #vender .cf-q input { font-size: 1.25rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
@@ -221,16 +234,35 @@
   <section class="card cf-panel" id="contar">
     <h2>🧮 Contar la plata y cerrar</h2>
     <p class="muted" style="margin-top:0">Escribe cuántos billetes y monedas hay de cada uno.</p>
+    <div class="cc-wrap">
     <form method="post" action="{{ url_for('caja_facil_cerrar') }}" id="f-cerrar">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="d_{{ d }}" data-den="{{ d }}" inputmode="numeric" placeholder="0"></label>{% endfor %}</div>
+      <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="d_{{ d }}" data-den="{{ d }}" inputmode="numeric" placeholder="0" tabindex="{{ loop.index }}" autocomplete="off"></label>{% endfor %}</div>
       <div class="sum-row" style="margin-top:12px"><span>Contaste</span><b id="cc-total">$ 0</b></div>
       <div class="sum-row"><span>Debía haber</span><b>{{ pesos(r.efectivo_esperado) }}</b></div>
       <div class="cf-res" id="cc-res">Empieza a contar</div>
       {% if cfg.caja_mayor_auto is not false %}<div class="cf-sobre" id="cc-sobre"></div>{% endif %}
       <div class="field" id="cc-nota-box" style="display:none"><label>¿Qué pasó? (obligatorio si no cuadra)</label><input class="input" name="nota" id="cc-nota" placeholder="Ej. di mal un vuelto, faltó registrar un domicilio"></div>
-      <button class="btn lg ok" style="width:100%" id="cc-btn">Cerrar la caja</button>
+      <button class="btn lg ok" style="width:100%" id="cc-btn" tabindex="31">Cerrar la caja</button>
     </form>
+    <aside class="calc" aria-label="Calculadora">
+      <div class="calc-h">Calculadora</div>
+      <div class="calc-mem" id="calc-mem">&nbsp;</div>
+      <input class="calc-disp" id="calc-disp" value="0" readonly tabindex="40" aria-label="Pantalla de la calculadora (escribe con el teclado)">
+      <div class="calc-k">
+        <button type="button" tabindex="-1" data-k="C" class="fn">C</button><button type="button" tabindex="-1" data-k="CE" class="fn">CE</button><button type="button" tabindex="-1" data-k="BS" class="fn">⌫</button><button type="button" tabindex="-1" data-k="/" class="op">÷</button>
+        <button type="button" tabindex="-1" data-k="7">7</button><button type="button" tabindex="-1" data-k="8">8</button><button type="button" tabindex="-1" data-k="9">9</button><button type="button" tabindex="-1" data-k="*" class="op">×</button>
+        <button type="button" tabindex="-1" data-k="4">4</button><button type="button" tabindex="-1" data-k="5">5</button><button type="button" tabindex="-1" data-k="6">6</button><button type="button" tabindex="-1" data-k="-" class="op">−</button>
+        <button type="button" tabindex="-1" data-k="1">1</button><button type="button" tabindex="-1" data-k="2">2</button><button type="button" tabindex="-1" data-k="3">3</button><button type="button" tabindex="-1" data-k="+" class="op">+</button>
+        <button type="button" tabindex="-1" data-k="00">00</button><button type="button" tabindex="-1" data-k="0">0</button><button type="button" tabindex="-1" data-k="000">000</button><button type="button" tabindex="-1" data-k="=" class="eq">=</button>
+      </div>
+      <div class="calc-acc">
+        <button type="button" tabindex="-1" class="btn sm sec" id="calc-total">Traer lo contado</button>
+        <button type="button" tabindex="-1" class="btn sm sec" id="calc-copiar">Copiar</button>
+      </div>
+      <div class="hint">Haz clic en la pantalla y escribe con el teclado: números, + − × ÷, Enter = resultado, Esc borra.</div>
+    </aside>
+    </div>
   </section>
 
   <!-- vender -->
@@ -379,6 +411,7 @@
     if (b.dataset.panel === 'vender') { abrir('', false); history.replaceState(null, '', location.pathname); $('vender').scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('vb-q') && $('vb-q').focus(), 300); return; }
     const ya = $(b.dataset.panel).classList.contains('on');
     abrir(ya ? '' : b.dataset.panel, !ya); history.replaceState(null, '', ya ? location.pathname : '#' + b.dataset.panel);
+    if (!ya) setTimeout(() => { const f = $(b.dataset.panel).querySelector(b.dataset.panel === 'contar' ? '[data-den]' : 'input:not([type=hidden]):not([type=radio]):not([type=file])'); if (f) f.focus(); }, 350);
   }));
   const h = location.hash.replace('#', '');
   if (h && $(h) && $(h).classList.contains('cf-panel')) abrir(h, false);
@@ -701,6 +734,49 @@
       if ($('cc-sobre')) $('cc-sobre').innerHTML = algo ? `Deja <b>${COP(Math.min(total, base))}</b> de base en el cajón y mete <b>${COP(Math.max(total - base, 0))}</b> en el sobre.` : '';
     }
     document.querySelectorAll('[data-den]').forEach(i => i.addEventListener('input', contar));
+    // Enter pasa al siguiente billete (igual que Tab); al entrar a un campo se selecciona lo escrito
+    const dens = [...document.querySelectorAll('[data-den]')];
+    dens.forEach((i, k) => {
+      i.addEventListener('focus', () => i.select());
+      i.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); (dens[k + 1] || ($('cc-nota-box').style.display !== 'none' ? $('cc-nota') : $('cc-btn'))).focus(); }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { if (dens[k + 1] && (e.key === 'ArrowDown' || i.selectionStart === i.value.length)) { e.preventDefault(); dens[k + 1].focus(); } }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { if (dens[k - 1] && (e.key === 'ArrowUp' || i.selectionStart === 0)) { e.preventDefault(); dens[k - 1].focus(); } }
+      });
+    });
+    $('cc-nota').tabIndex = 30;
+    // calculadora (como la de Windows: cada operación se aplica al tocar la siguiente)
+    const cd = $('calc-disp'), cm = $('calc-mem');
+    let acc = null, op = null, cur = '0', nuevo = false, ultimo = null;
+    const fmtN = v => { if (!isFinite(v)) return 'Error'; const r = Math.round(v * 100) / 100; return r.toLocaleString('es-CO', { maximumFractionDigits: 2 }); };
+    const valor = () => Number(cur.replace(/\./g, '').replace(',', '.')) || 0;
+    const sim = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+    function pinta() { cd.value = cur === 'Error' ? 'Error' : fmtN(valor()) + (cur.endsWith(',') ? ',' : ''); }
+    function aplica(a, o, b) { return o === '+' ? a + b : o === '-' ? a - b : o === '*' ? a * b : o === '/' ? (b === 0 ? NaN : a / b) : b; }
+    function tecla(k) {
+      if (/^\d+$/.test(k)) { if (nuevo || cur === '0' || cur === 'Error') { cur = k.replace(/^0+(?=\d)/, '') || '0'; nuevo = false; } else if (cur.replace(/\D/g, '').length < 13) cur += k; }
+      else if (k === ',' || k === '.') { if (nuevo) { cur = '0'; nuevo = false; } if (!cur.includes(',')) cur += ','; }
+      else if (k in sim) {
+        if (op && !nuevo) { acc = aplica(acc, op, valor()); cur = String(acc).replace('.', ','); }
+        else if (acc === null || !op) acc = valor();
+        op = k; nuevo = true; ultimo = null; cm.textContent = fmtN(acc) + ' ' + sim[k];
+      }
+      else if (k === '=') {
+        if (op) { const b = nuevo && ultimo !== null ? ultimo : valor(); const r = aplica(acc, op, b); cm.textContent = fmtN(acc) + ' ' + sim[op] + ' ' + fmtN(b) + ' ='; ultimo = b; acc = r; cur = isFinite(r) ? String(r).replace('.', ',') : 'Error'; nuevo = true; if (cur === 'Error') { acc = null; op = null; } }
+      }
+      else if (k === 'C') { acc = null; op = null; cur = '0'; nuevo = false; ultimo = null; cm.innerHTML = '&nbsp;'; }
+      else if (k === 'CE') { cur = '0'; nuevo = false; }
+      else if (k === 'BS') { if (!nuevo) cur = cur.length > 1 ? cur.slice(0, -1) : '0'; }
+      pinta();
+    }
+    document.querySelectorAll('.calc-k [data-k]').forEach(b => b.addEventListener('click', () => { tecla(b.dataset.k); cd.focus(); }));
+    cd.addEventListener('keydown', e => {
+      const m = { Enter: '=', '=': '=', Escape: 'C', Delete: 'CE', Backspace: 'BS', x: '*', X: '*' };
+      const k = m[e.key] || e.key;
+      if (/^\d$/.test(k) || ['+', '-', '*', '/', ',', '.', '=', 'C', 'CE', 'BS'].includes(k)) { e.preventDefault(); tecla(k); }
+    });
+    $('calc-total').addEventListener('click', () => { let t = 0; dens.forEach(i => t += num(i.value) * Number(i.dataset.den)); cur = String(t); nuevo = true; acc = null; op = null; cm.textContent = 'Lo contado'; pinta(); cd.focus(); });
+    $('calc-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(String(Math.round(valor()))); $('calc-copiar').textContent = '✔ Copiado'; setTimeout(() => $('calc-copiar').textContent = 'Copiar', 1200); } catch (e) {} });
     $('f-cerrar').addEventListener('submit', e => {
       const algo = [...document.querySelectorAll('[data-den]')].some(i => num(i.value) > 0);
       if (!algo && !confirm('No escribiste billetes ni monedas: se cerrará con $ 0 en el cajón. ¿Seguro?')) { e.preventDefault(); return; }
