@@ -22,6 +22,9 @@
   .cf-link { display: inline-block; margin: 8px 0 2px; font-weight: 700; font-size: .9rem; }
   .cf-det { width: 100%; margin-top: 8px; padding: 8px 12px; background: #faf8f2; border: 1px solid #eee6d3; border-radius: 10px; font-size: .92rem; }
   .cf-dl { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed #e6dfcc; } .cf-dl:last-child { border-bottom: 0; }
+  .cc-bold { background: #eef4ff; border: 1px solid #cfdcf5; border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; }
+  .cc-bold div { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
+  .cc-bold b { font: 700 1.5rem var(--cond); color: #1d4ed8; } .cc-bold small { color: var(--muted); }
   .cc-guarda { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
   .cc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
   .calc { background: #15161a; color: #fff; border-radius: 14px; padding: 12px; position: sticky; top: 70px; }
@@ -319,6 +322,10 @@
   <section class="card cf-panel" id="contar">
     <h2>🧮 Contar la plata y cerrar</h2>
     <p class="muted" style="margin-top:0">Escribe cuántos billetes y monedas hay de cada uno.</p>
+    {% if bold_saldo %}<div class="cc-bold">
+      <div><span>🏦 Saldo {{ bold_saldo.nombre }}</span><b>{{ pesos(bold_saldo.total) }}</b></div>
+      <small>En la caja mayor {{ pesos(bold_saldo.mayor) }}{% if bold_saldo.hoy %} · de hoy en esta caja {{ pesos(bold_saldo.hoy) }} (pasa a la caja mayor al cerrar){% endif %} · no se cuenta en los billetes</small>
+    </div>{% endif %}
     <div class="cc-wrap">
     <form method="post" action="{{ url_for('caja_facil_cerrar') }}" id="f-cerrar">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

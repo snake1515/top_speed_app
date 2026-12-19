@@ -5834,6 +5834,10 @@ def caja_facil():
         if d["medio"].id != ef.id and round(d["ingresos"]) > 0:
             por_medio.append((d["medio"].nombre, round(d["ingresos"])))
     bold = medio_bold()
+    if bold is not None:
+        sm = services.saldos_caja_mayor().get(bold.id, {}).get("saldo", 0) or 0
+        hoy = next((d.get("neto", d["ingresos"] - d.get("egresos", 0)) for d in r["medios"] if d["medio"].id == bold.id), 0) or 0
+        datos["bold_saldo"] = {"nombre": bold.nombre, "mayor": round(sm), "hoy": round(hoy), "total": round(sm + hoy)}
     compras_hoy = Compra.query.filter(Compra.fecha >= t.apertura, Compra.anulada.is_(False)).order_by(Compra.id.desc()).limit(40).all()
     datos.update(compras_hoy=compras_hoy)
     from models import adjuntos_de
