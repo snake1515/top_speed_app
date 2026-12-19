@@ -5976,7 +5976,7 @@ def caja_facil_compra():
     nombre_prov = (f.get("proveedor") or "").strip()[:140] or PROVEEDOR_CALLE
     try:
         errores = []
-        if turno_abierto() is None and pago == "cajon":
+        if turno_abierto() is None and pago in ("cajon", "bold"):
             errores.append("Primero abre la caja.")
         if costo <= 0:
             errores.append("Escribe cuánto te costó cada uno.")
@@ -6015,7 +6015,10 @@ def caja_facil_compra():
             prov = Proveedor(nombre=nombre_prov)
             db.session.add(prov)
             db.session.flush()
-        forma = {"modo": "credito"} if pago == "credito" else {"modo": "contado", "medio": services.efectivo(), "desde_caja": True}
+        if pago == "bold" and medio_bold() is None:
+            raise ErrorNegocio("No hay un medio BOLD / transferencia activo.")
+        forma = {"modo": "credito"} if pago == "credito" else \
+            {"modo": "contado", "medio": medio_bold() if pago == "bold" else services.efectivo(), "desde_caja": True}
         c = services.registrar_compra(current_user, prov, [{"producto_id": p.id, "cantidad": cantidad, "costo": costo}],
                                       nota="Registrada en Mi caja", pago=forma, plazo_dias=30)
         cambio = ""
@@ -6024,7 +6027,7 @@ def caja_facil_compra():
             p.precio_detal = precio
         avisar_cambio("Compras", f"Compra C-{c.numero:05d} desde Mi caja",
                       f"{cant(cantidad)} × {p.nombre} a {pesos(costo)} · {prov.nombre} · "
-                      + ("a crédito" if pago == "credito" else "pagada con plata del cajón")
+                      + {"credito": "a crédito", "bold": "pagada por BOLD (transferencia)"}.get(pago, "pagada con plata del cajón")
                       + (" · repuesto nuevo" if nuevo else "") + cambio, url_for("compra_detalle", cid=c.id))
         db.session.commit()
         flash(f"Listo: {cant(cantidad)} × {p.nombre} quedó en el inventario (código {p.codigo}), "
@@ -6072,15 +6075,19 @@ def caja_facil_compra_editar(cid):
         db.session.flush()
         services.editar_compra(c, current_user, prov, [{"producto_id": p.id, "cantidad": cantidad, "costo": costo}],
                                c.factura, c.nota, None, None)
-        if pago == "cajon":
-            services.pagar_compra(c, current_user, c.total, services.efectivo(), True)
+        if pago in ("cajon", "bold"):
+            m_pago = medio_bold() if pago == "bold" else services.efectivo()
+            if m_pago is None:
+                raise ErrorNegocio("No hay un medio BOLD / transferencia activo.")
+            services.pagar_compra(c, current_user, c.total, m_pago, True)
         elif not c.vence:
             c.vence = c.fecha.date() + timedelta(days=30)
         if precio > 0 and abs(precio - (p.precio_detal or 0)) >= 1:
             p.precio_detal = precio
         avisar_cambio("Compras", f"Compra C-{c.numero:05d} corregida en Mi caja",
                       f"{p.nombre}\nAntes: {antes}\nAhora: {cant(cantidad)} × {pesos(costo)} · {prov.nombre} · "
-                      + ("pagada con plata del cajón" if pago == "cajon" else "a crédito"), url_for("compra_detalle", cid=c.id))
+                      + {"credito": "a crédito", "bold": "pagada por BOLD (transferencia)"}.get(pago, "pagada con plata del cajón"),
+                      url_for("compra_detalle", cid=c.id))
         db.session.commit()
         flash(f"Compra C-{c.numero:05d} corregida: {cant(cantidad)} × {p.nombre} a {pesos(costo)}.", "ok")
     except ErrorNegocio as e:

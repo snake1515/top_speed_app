@@ -193,6 +193,7 @@
       <div class="field" style="margin-top:10px"><label>¿Dónde se compró? (opcional)</label><input class="input" name="proveedor" placeholder="Escribe o elige el proveedor (vacío = {{ proveedor_calle }})" data-provs autocomplete="off"></div>
       <div class="chips">
         <label class="chip"><input type="radio" name="pago" value="cajon" checked><span>💵 Pagué con plata del cajón</span></label>
+        <label class="chip"><input type="radio" name="pago" value="bold"><span>🏦 Pagué con BOLD (transferencia)</span></label>
         <label class="chip"><input type="radio" name="pago" value="credito"><span>🧾 Quedé debiendo</span></label>
       </div>
       <button class="btn lg ok" style="width:100%">Guardar compra</button>
@@ -203,7 +204,7 @@
       <li style="display:block">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
           <div><b>{% if c.items|length == 1 %}{{ it.cantidad|cant }} × {{ it.producto.nombre }}{% else %}{{ c.items|length }} repuestos{% endif %}</b><br>
-            <small class="muted"><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a> · {{ c.fecha.strftime('%I:%M %p') }} · {{ c.proveedor.nombre if c.proveedor else '—' }} · {{ 'pagada' if c.saldo < 0.5 else 'debe ' ~ pesos(c.saldo) }}</small></div>
+            <small class="muted"><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a> · {{ c.fecha.strftime('%I:%M %p') }} · {{ c.proveedor.nombre if c.proveedor else '—' }} · {{ ('pagada' ~ (' · ' ~ c.pagos[-1].medio.nombre if c.pagos and c.pagos[-1].medio else '')) if c.saldo < 0.5 else 'debe ' ~ pesos(c.saldo) }}</small></div>
           <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(c.total) }}</b>
             <button type="button" class="btn ghost sm cf-tg" data-t="ci-{{ c.id }}">Ítems ▾</button>
             {% if c.items|length == 1 and not c.devoluciones %}<button type="button" class="btn ghost sm" onclick="const f=this.closest('li').querySelector('form.cp-ed');f.hidden=!f.hidden">✎ Editar</button>
@@ -224,7 +225,9 @@
           </div>
           <div class="field"><label>¿Dónde se compró?</label><input class="input" name="proveedor" value="{{ c.proveedor.nombre if c.proveedor else '' }}" data-provs autocomplete="off"></div>
           <div class="chips">
-            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 }}><span>💵 Pagué con plata del cajón</span></label>
+            {% set por_banco = c.saldo < 0.5 and c.pagos and c.pagos|selectattr('medio')|rejectattr('medio.es_efectivo')|list %}
+            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 and not por_banco }}><span>💵 Pagué con plata del cajón</span></label>
+            <label class="chip"><input type="radio" name="pago" value="bold" {{ 'checked' if por_banco }}><span>🏦 Pagué con BOLD (transferencia)</span></label>
             <label class="chip"><input type="radio" name="pago" value="credito" {{ 'checked' if c.saldo >= 0.5 }}><span>🧾 Quedé debiendo</span></label>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
