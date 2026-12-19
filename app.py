@@ -5748,6 +5748,15 @@ def motivos_caja_facil():
     return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
 
 
+def medio_bold():
+    """El medio que en la caja fácil se llama BOLD / transferencia bancaria (todas las transferencias y QR)."""
+    ef = services.efectivo()
+    activos = [m for m in MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all()
+               if m.activo and not m.wompi and m.id != ef.id]
+    return next((m for m in activos if "bold" in (m.nombre or "").lower()), None) \
+        or next((m for m in activos if m.tipo in ("tarjeta", "transferencia")), None) or (activos[0] if activos else None)
+
+
 def ingresos_caja_facil():
     txt = config().caja_facil_ingresos or "Arriendo mecánico, Recepción de paquetes, Otro"
     return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
@@ -5798,9 +5807,7 @@ def caja_facil():
     for d in r["medios"]:
         if d["medio"].id != ef.id and round(d["ingresos"]) > 0:
             por_medio.append((d["medio"].nombre, round(d["ingresos"])))
-    activos = [m for m in datos["medios"] if m.activo and not m.wompi and m.id != ef.id]
-    bold = next((m for m in activos if "bold" in (m.nombre or "").lower()), None) \
-        or next((m for m in activos if m.tipo in ("tarjeta", "transferencia")), None) or (activos[0] if activos else None)
+    bold = medio_bold()
     compras_hoy = Compra.query.filter(Compra.fecha >= t.apertura, Compra.anulada.is_(False)).order_by(Compra.id.desc()).limit(40).all()
     datos.update(compras_hoy=compras_hoy)
     from models import adjuntos_de
@@ -5886,8 +5893,9 @@ def caja_facil_ingreso():
             raise ErrorNegocio("Toca de qué es el ingreso.")
         if valor <= 0:
             raise ErrorNegocio("Escribe cuánta plata entró.")
-        if medio is None or medio.wompi:
-            raise ErrorNegocio("Elige cómo entró la plata.")
+        bold = medio_bold()
+        if medio is None or medio.id not in (services.efectivo().id, bold.id if bold else -1):
+            raise ErrorNegocio("Elige cómo entró la plata: efectivo o transferencia bancaria.")
         if motivo.lower() == "otro" and len(nota) < 3:
             raise ErrorNegocio("Cuando es «Otro», escribe de qué es el ingreso.")
         concepto = f"Ingreso extra · {motivo}" + (f": {nota}" if nota else "") + (f" · {quien}" if quien else "")

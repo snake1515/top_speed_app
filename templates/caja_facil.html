@@ -251,7 +251,10 @@
         <div class="field"><label>¿Quién pagó? (opcional)</label><input class="input" name="quien" placeholder="Ej. mecánico Pedro, cliente del paquete"></div>
       </div>
       <label class="muted" style="font-weight:600">¿Cómo entró?</label>
-      <div class="chips">{% set ef_ok = namespace(v=false) %}{% for m in medios if m.activo and not m.wompi %}<label class="chip"><input type="radio" name="medio_id" value="{{ m.id }}" {{ 'checked' if m.id == efectivo_id }}><span>{{ m.nombre }}</span></label>{% endfor %}</div>
+      <div class="chips">
+        <label class="chip"><input type="radio" name="medio_id" value="{{ efectivo_id }}" checked><span>💵 Efectivo</span></label>
+        {% if bold_id %}<label class="chip"><input type="radio" name="medio_id" value="{{ bold_id }}"><span>🏦 Transferencia bancaria</span></label>{% endif %}
+      </div>
       <div class="field"><label>Nota (opcional)</label><input class="input" name="nota" placeholder="Ej. arriendo de diciembre, 3 paquetes Amazon"></div>
       <button class="btn lg ok" style="width:100%">Guardar ingreso</button>
     </form>
