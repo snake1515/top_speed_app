@@ -244,7 +244,7 @@
       <div class="cf-res" id="cc-res">Empieza a contar</div>
       {% if cfg.caja_mayor_auto is not false %}<div class="cf-sobre" id="cc-sobre"></div>{% endif %}
       <div class="field" id="cc-nota-box" style="display:none"><label>¿Qué pasó? (obligatorio si no cuadra)</label><input class="input" name="nota" id="cc-nota" placeholder="Ej. di mal un vuelto, faltó registrar un domicilio" value="{{ conteo.nota if conteo else '' }}"></div>
-      <div class="cc-guarda"><button type="button" class="btn sec" id="cc-guardar" tabindex="32">💾 Guardar conteo</button>
+      <div class="cc-guarda"><button type="button" class="btn sec" id="cc-guardar" tabindex="32">💾 Guardar conteo</button><button type="button" class="btn sec" id="cc-ceros" tabindex="33">0️⃣ Todo en ceros</button>
         <span class="muted" id="cc-estado">{% if conteo %}Conteo guardado por {{ conteo.por }} · {{ conteo.hora }}{% else %}Se guarda solo mientras cuentas{% endif %}</span></div>
       <button class="btn lg ok" style="width:100%" id="cc-btn" tabindex="31">Cerrar la caja</button>
     </form>
@@ -767,6 +767,10 @@
     const marcar = () => { sucio = true; $('cc-estado').textContent = 'Cambios sin guardar…'; clearTimeout(tg); tg = setTimeout(() => guardarConteo(false), 1500); };
     dens.forEach(i => i.addEventListener('input', marcar)); $('cc-nota').addEventListener('input', marcar);
     $('cc-guardar').addEventListener('click', () => guardarConteo(true));
+    $('cc-ceros').addEventListener('click', () => {
+      if (!dens.some(i => num(i.value)) || !confirm('¿Poner todas las cantidades en cero? Se borra lo que ya contaste.')) { if (dens.some(i => num(i.value))) return; }
+      dens.forEach(i => i.value = ''); contar(); marcar(); dens[0].focus();
+    });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarConteo(false); });
     window.addEventListener('pagehide', () => guardarConteo(false));
     // si quedó un conteo guardado solo en este equipo (sin conexión) y el servidor no tiene, se recupera
