@@ -184,6 +184,8 @@ class Config(db.Model):
     pos_sin_conexion = db.Column(db.Boolean, default=False)  # el POS guarda las ventas si se cae la conexión y las envía después
     bancos_directo = db.Column(db.Boolean, default=True)    # lo que entra por bancos (BOLD, Nequi…) en ventas y abonos pasa de una vez a la caja mayor
     caja_mayor_auto = db.Column(db.Boolean, default=True)   # al cerrar la caja, lo que pase de la base va solo a la caja mayor
+    caja_facil = db.Column(db.Boolean, default=True)        # el cajero/vendedor usa la caja sencilla (Mi caja) en vez de la caja completa
+    caja_facil_motivos = db.Column(db.String(300), default="Almuerzo, Domicilio, Aseo, Papelería, Otro")   # botones de «Saqué plata»
     socios_activo = db.Column(db.Boolean, nullable=False, default=False)
     socios_visitas = db.Column(db.Integer, nullable=False, default=0)
     socios_ultima = db.Column(db.DateTime)

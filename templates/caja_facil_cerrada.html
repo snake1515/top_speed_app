@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Caja cerrada{% endblock %}
+{% block content %}
+<div class="card" style="max-width:560px;margin:20px auto">
+  <div style="text-align:center">
+    <div style="font-size:2.6rem">{{ '✅' if (t.diferencia or 0)|abs < 1 else '⚠️' }}</div>
+    <h1 style="margin:4px 0">Caja #{{ t.numero }} cerrada</h1>
+    <p class="muted" style="margin:0">{{ t.cierre.strftime('%d/%m/%Y %I:%M %p') }}</p>
+    <div class="cf-res" style="margin:14px 0;padding:12px;border-radius:12px;font:700 1.4rem var(--cond);background:{{ 'var(--ok-soft)' if (t.diferencia or 0)|abs < 1 else 'var(--err-soft)' }};color:{{ 'var(--ok)' if (t.diferencia or 0)|abs < 1 else 'var(--err)' }}">{{ estado }}</div>
+  </div>
+  {% if sobre > 0 %}
+  <div class="flash ok" style="font-size:1.05rem;text-align:center">Mete <b>{{ pesos(sobre) }}</b> en el sobre para la caja mayor y deja <b>{{ pesos(queda) }}</b> de base en el cajón.</div>
+  {% endif %}
+  <div class="sum-row"><span>Ventas</span><b>{{ r.num_ventas }} · {{ pesos(r.ventas_total) }}</b></div>
+  {% for nom, v in otros %}<div class="sum-row"><span>{{ nom }}</span><b>{{ pesos(v) }}</b></div>{% endfor %}
+  <div class="sum-row"><span>Gastos del cajón</span><b>{{ pesos(gastos) }}</b></div>
+  {% if compras %}<div class="sum-row"><span>Compras pagadas del cajón</span><b>{{ pesos(compras) }}</b></div>{% endif %}
+  <div class="sum-row"><span>Efectivo contado</span><b>{{ pesos(t.efectivo_contado or 0) }}</b></div>
+  {% if t.nota_cierre %}<p class="muted">Nota: {{ t.nota_cierre }}</p>{% endif %}
+  <a class="btn lg ok" style="width:100%;margin-top:14px;text-align:center" href="{{ wa }}" target="_blank" rel="noopener">📲 Enviar resumen por WhatsApp</a>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+    <a class="btn sec" style="text-align:center" href="{{ url_for('turno_ticket', tid=t.id) }}" target="_blank">🖨 Imprimir cuadre</a>
+    <a class="btn sec" style="text-align:center" href="{{ url_for('caja_facil') }}">Volver a Mi caja</a>
+  </div>
+</div>
+{% endblock %}

@@ -35,6 +35,7 @@
       <a href="{{ url_for('mensajes') }}" class="{{ 'on' if ep == 'mensajes' }}"><svg class="ico"><use href="#i-mail"/></svg>Mensajes{% if MENSAJES_PEND %}<span class="cnt">{{ MENSAJES_PEND }}</span>{% endif %}</a>
       {% if current_user.puede('cajero') %}
       <a href="{{ url_for('pos') }}" class="pos-link"><svg class="ico"><use href="#i-scan-barcode"/></svg>Vender (POS)</a>
+      {% if FACIL %}<a href="{{ url_for('caja_facil') }}" class="{{ 'on' if ep and ep.startswith('caja_facil') }}"><svg class="ico"><use href="#i-calculator"/></svg>Mi caja</a>{% endif %}
       <div class="caja-pill {{ '' if TURNO else 'off' }}"><span class="dot"></span>{% if TURNO %}Caja #{{ TURNO.numero }} abierta{% else %}Caja cerrada{% endif %}</div>
       {% endif %}
       {% if current_user.puede('admin') %}
@@ -44,8 +45,8 @@
       {% endif %}
       {% if current_user.puede('cajero') %}
       <div class="nav-sep">Ventas</div>
-      <a href="{{ url_for('caja') }}" class="{{ 'on' if ep in ('caja', 'turnos', 'turno_detalle') }}"><svg class="ico"><use href="#i-calculator"/></svg>Caja y cuadre</a>
-      {% if current_user.puede('cajero') %}<a href="{{ url_for('caja_mayor') }}" class="{{ 'on' if ep == 'caja_mayor' }}"><svg class="ico"><use href="#i-vault"/></svg>Caja mayor</a>{% endif %}
+      {% if not FACIL %}<a href="{{ url_for('caja') }}" class="{{ 'on' if ep in ('caja', 'turnos', 'turno_detalle') }}"><svg class="ico"><use href="#i-calculator"/></svg>Caja y cuadre</a>
+      <a href="{{ url_for('caja_mayor') }}" class="{{ 'on' if ep == 'caja_mayor' }}"><svg class="ico"><use href="#i-vault"/></svg>Caja mayor</a>{% endif %}
       <a href="{{ url_for('ventas') }}" class="{{ 'on' if ep in ('ventas', 'venta_detalle') }}"><svg class="ico"><use href="#i-receipt"/></svg>Ventas</a>
       {% if cfg.fe_activa %}<a href="{{ url_for('facturacion_dian') }}" class="{{ 'on' if ep == 'facturacion_dian' }}"><svg class="ico"><use href="#i-file-text"/></svg>Factura DIAN{% if FE_PEND %}<span class="cnt">{{ FE_PEND }}</span>{% endif %}</a>{% endif %}
       <a href="{{ url_for('pedidos') }}" class="{{ 'on' if ep.startswith('pedido') }}"><svg class="ico"><use href="#i-shopping-cart"/></svg>Pedidos (web y ruta){% if PEDIDOS_PEND %}<span class="cnt">{{ PEDIDOS_PEND }}</span>{% endif %}</a>

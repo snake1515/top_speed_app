@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Punto de venta{% endblock %}
 {% block content %}
+{% if FACIL %}<style>
+  #btn-arrastre, #c-btn-envio, #c-envio, #lista, #btn-cotizar, .page-head .kbd, #c-fe, #c-fe-datos, label:has(#c-fe) { display: none !important; }
+  .cart > div[style*="grid-template-columns:1fr auto"] { grid-template-columns: 1fr !important; }
+</style>{% endif %}
 {% if not turno %}
 <div class="card" style="max-width:520px;margin:30px auto;text-align:center">
   <h1>La caja está cerrada</h1>
@@ -16,8 +20,9 @@
 <div class="pos-wrap">
   <section>
     <div class="page-head" style="margin-bottom:10px">
-      <div><h1>Punto de venta</h1><p><span id="pos-caja">Caja #{{ turno.numero }} · {{ turno.usuario.nombre }}</span> · <span class="kbd">F1</span> buscar <span class="kbd">F2</span> cobrar <span class="kbd">↑↓</span> elegir <span class="kbd">Enter</span> agregar <span class="kbd">F9</span> cajón</p></div>
+      <div><h1>Punto de venta</h1><p><span id="pos-caja">Caja #{{ turno.numero }} · {{ turno.usuario.nombre }}</span>{% if not FACIL %} · <span class="kbd">F1</span> buscar <span class="kbd">F2</span> cobrar <span class="kbd">↑↓</span> elegir <span class="kbd">Enter</span> agregar <span class="kbd">F9</span> cajón{% endif %}</p></div>
       <div class="actions" style="flex-shrink:0">
+        {% if FACIL %}<a class="btn sec sm" href="{{ url_for('caja_facil') }}">← Mi caja</a>{% endif %}
         <button type="button" class="btn sm" id="btn-arrastre" title="Vender un repuesto que no tenemos: se compra afuera y queda en la bodega virtual">＋ Venta de arrastre</button>
         <button type="button" class="btn sec sm" onclick="abrirCajon()" title="Abrir cajón monedero (F9)">🔓 Cajón</button>
       </div>
@@ -140,6 +145,7 @@
       <a class="btn sec" id="ok-wa" target="_blank">WhatsApp</a>
       <a class="btn sec" id="ok-detalle">Ver venta</a>
       <button type="button" class="btn sec" onclick="abrirCajon()">🔓 Cajón</button>
+      {% if FACIL %}<a class="btn sec" href="{{ url_for('caja_facil') }}">← Mi caja</a>{% endif %}
     </div>
     <label class="check" style="justify-content:center;margin-top:10px"><input type="checkbox" id="auto-print"> Imprimir el recibo automáticamente en este equipo</label>
     <button class="btn lg" style="width:100%;margin-top:16px" id="ok-nueva" type="button">Nueva venta (Enter)</button>
@@ -213,6 +219,7 @@
 <script>
 const VE_COSTO = {{ 'true' if current_user.ve_costos else 'false' }};
 const ES_ADMIN = {{ 'true' if current_user.puede('admin') else 'false' }};
+const ES_FACIL = {{ 'true' if FACIL else 'false' }};
 const PRECARGA = {{ precarga|tojson }};
 const DESTACADOS = {{ destacados|tojson }};
 const MARGEN_DETAL = {{ (cfg.margen_detal or 0)|float }};
@@ -310,7 +317,10 @@ function aviso(txt) {
 $('pb-ver').addEventListener('click', () => document.querySelector('.cart').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('pb-cobrar').addEventListener('click', () => $('btn-cobrar').click());
 function agregar(p, cantidad = 1, precio = null, callado = false) {
-  if (!p.servicio && p.virtual && !callado && (p.arrastre || !(p.detal > 0))) { abrirArrastre(p); return; }
+  if (!p.servicio && p.virtual && !callado && (p.arrastre || !(p.detal > 0))) {
+    if (ES_FACIL) { alert('Ese repuesto no está en el local. Si lo compraste afuera, regístralo primero en «Mi caja → Compré un repuesto» y después véndelo aquí.'); return; }
+    abrirArrastre(p); return;
+  }
   const ex = carrito.find(it => it.p.id === p.id);
   if (ex) ex.cantidad += cantidad;
   else carrito.unshift({ p, cantidad, precio: precio ?? precioLista(p), manual: precio !== null });
@@ -923,6 +933,9 @@ window.addEventListener('offline', () => { if (OFF.activo) { OFF.sinRed = true; 
   }
   pintarCarrito();
   pintarResultados(DESTACADOS, DESTACADOS.length ? 'Destacados' : '');
+  if (ES_FACIL && $('c-btn-credito')) $('c-btn-credito').textContent = 'Fiado';
+  const qIni = new URLSearchParams(location.search).get('q');
+  if (qIni) { $('buscar').value = qIni; $('buscar').dispatchEvent(new Event('input')); }
   if (OFF.activo) catalogoLocal().then(cat => {
     if (PAGINA_OFFLINE && cat) {
       const pend = pendientePorProducto();

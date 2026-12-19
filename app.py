@@ -423,6 +423,7 @@ def contexto():
              "ROLES": ROLES, "LISTAS_PRECIO": LISTAS_PRECIO, "TIPOS_MEDIO": TIPOS_MEDIO}
     if current_user.is_authenticated:
         extra["TURNO"] = turno_abierto()
+        extra["FACIL"] = usa_caja_facil()
         extra["PEDIDOS_PEND"] = Pedido.query.filter_by(estado="pendiente").count()
         extra["MENSAJES_PEND"] = mensajes_sin_leer(current_user).count()
         from models import ManoObra
@@ -771,6 +772,8 @@ def inicio_usuario():
         return redirect(url_for("productos"))
     if current_user.rol == "preventista":
         return redirect(url_for("mi_ruta"))
+    if usa_caja_facil():
+        return redirect(url_for("caja_facil"))
     return redirect(url_for("pos"))
 
 
@@ -857,6 +860,9 @@ def buscar_productos(q, limite=30, solo_activos=True):
 @app.route("/pos")
 @requiere("cajero")
 def pos():
+    if usa_caja_facil() and turno_abierto() is None:
+        flash("Primero abre el día: cuenta la plata del cajón.", "warn")
+        return redirect(url_for("caja_facil"))
     medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden, MedioPago.id).all()
     precarga = None
     if request.args.get("cotizacion"):
@@ -1512,6 +1518,9 @@ def venta_pago_medio(vid, pid):
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
+    volver = request.form.get("volver") or ""
+    if volver.startswith("/") and not volver.startswith("//"):
+        return redirect(volver)
     return redirect(url_for("venta_detalle", vid=vid))
 
 
@@ -1878,6 +1887,8 @@ DENOMINACIONES = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 
 @app.route("/caja")
 @requiere("cajero")
 def caja():
+    if usa_caja_facil() and not request.args.get("completa"):
+        return redirect(url_for("caja_facil"))
     t = turno_abierto()
     r = resumen_turno(t) if t else None
     ultimo = Turno.query.filter_by(estado="cerrado").order_by(Turno.id.desc()).first()
@@ -2204,6 +2215,9 @@ def caja_mayor_base():
     cfg.caja_mayor_auto = bool(request.form.get("auto"))
     cfg.bancos_directo = bool(request.form.get("directo"))
     cfg.pos_sin_conexion = bool(request.form.get("sin_conexion"))
+    cfg.caja_facil = bool(request.form.get("caja_facil"))
+    if request.form.get("motivos") is not None:
+        cfg.caja_facil_motivos = ", ".join(m.strip()[:30] for m in request.form.get("motivos").split(",") if m.strip())[:300] or None
     db.session.commit()
     flash(f"Base que se deja en la caja diaria: {pesos(cfg.caja_base_meta)}. "
           + ("Al cerrar la caja, lo demás pasa solo a la caja mayor." if cfg.caja_mayor_auto else "El traslado a la caja mayor es manual."), "ok")
@@ -5674,6 +5688,280 @@ app.jinja_env.globals["lugar_maps"] = lugar_maps
 
 def precio_tienda(p):
     return p.precio_detal
+
+
+# ======================================================================= caja fácil (cajero / vendedor)
+MOTIVO_A_CATEGORIA = {"almuerzo": "Alimentación", "comida": "Alimentación", "tinto": "Aseo y cafetería", "café": "Aseo y cafetería",
+                      "domicilio": "Transporte y domicilios", "transporte": "Transporte y domicilios", "pasaje": "Transporte y domicilios",
+                      "aseo": "Aseo y cafetería", "papelería": "Papelería", "papeleria": "Papelería", "mensajería": "Mensajería",
+                      "herramienta": "Herramienta menor", "arreglo": "Mantenimiento menor", "mantenimiento": "Mantenimiento menor"}
+PROVEEDOR_CALLE = "Compra en la calle"
+
+
+def usa_caja_facil(usuario=None):
+    """El cajero / vendedor trabaja con la caja sencilla; el administrador siempre ve la caja completa."""
+    u = usuario or current_user
+    return bool(u and u.is_authenticated and u.rol == "cajero" and config().caja_facil is not False)
+
+
+def motivos_caja_facil():
+    txt = config().caja_facil_motivos or "Almuerzo, Domicilio, Aseo, Papelería, Otro"
+    return [m.strip()[:30] for m in txt.split(",") if m.strip()][:10]
+
+
+def categoria_de_motivo(motivo):
+    m = (motivo or "").strip().lower()
+    for clave, cat in MOTIVO_A_CATEGORIA.items():
+        if clave in m:
+            return cat
+    return "Otros"
+
+
+def precio_sugerido(costo):
+    """Costo + 30 % redondeado hacia arriba a 100."""
+    import math
+    return int(math.ceil((costo or 0) * 1.3 / 100.0) * 100) if costo and costo > 0 else 0
+
+
+@app.route("/mi-caja")
+@requiere("cajero")
+def caja_facil():
+    from models import ManoObra, Turno
+    cfg = config()
+    t = turno_abierto()
+    datos = {"turno": t, "motivos": motivos_caja_facil(), "base_meta": round(cfg.caja_base_meta or 0),
+             "medios": MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all(),
+             "proveedor_calle": PROVEEDOR_CALLE}
+    if t is None:
+        ultima = Turno.query.filter_by(estado="cerrado").order_by(Turno.id.desc()).first()
+        quedo = None
+        if ultima is not None and ultima.efectivo_contado is not None:
+            quedo = round(min(ultima.efectivo_contado, cfg.caja_base_meta or 0)) if cfg.caja_mayor_auto is not False \
+                else round(ultima.efectivo_contado)
+        datos.update(ultima=ultima, quedo=quedo)
+        return render_template("caja_facil.html", **datos)
+    r = services.resumen_turno(t)
+    ventas = Venta.query.filter(Venta.turno_id == t.id).order_by(Venta.id.desc()).all()
+    ef = services.efectivo()
+    salidas = [m for m in r["movs"] if m.tipo == "egreso" and m.medio_id == ef.id and m.origen != "caja_mayor"]
+    salidas.sort(key=lambda m: m.id, reverse=True)
+    mo = ManoObra.query.filter(ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).order_by(ManoObra.id).all()
+    ef = services.efectivo()
+    por_medio = []
+    for d in r["medios"]:
+        if d["medio"].id != ef.id and round(d["ingresos"]) > 0:
+            por_medio.append((d["medio"].nombre, round(d["ingresos"])))
+    datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
+                 por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id)
+    return render_template("caja_facil.html", **datos)
+
+
+@app.route("/mi-caja/abrir", methods=["POST"])
+@requiere("cajero")
+def caja_facil_abrir():
+    try:
+        t = abrir_turno(current_user, n(request.form.get("base")), "Abierta en Mi caja")
+        db.session.commit()
+        meta = config().caja_base_meta or 0
+        msg = f"Caja #{t.numero} abierta con {pesos(t.base)}. ¡Buenas ventas!"
+        if meta and t.base + 0.5 < meta:
+            msg += f" Ojo: faltan {pesos(meta - t.base)} para la base de {pesos(meta)}; pídeselos al administrador."
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil"))
+
+
+@app.route("/mi-caja/saque", methods=["POST"])
+@requiere("cajero")
+def caja_facil_saque():
+    """«Saqué plata del cajón»: queda como salida de caja menor (se descuenta del cuadre) y el admin la ve en Egresos."""
+    f = request.form
+    motivo = (f.get("motivo") or "").strip()[:30]
+    nota = (f.get("nota") or "").strip()[:150]
+    valor = round(n(f.get("valor")))
+    try:
+        if turno_abierto() is None:
+            raise ErrorNegocio("Primero abre la caja.")
+        if not motivo:
+            raise ErrorNegocio("Toca en qué se gastó la plata.")
+        if valor <= 0:
+            raise ErrorNegocio("Escribe cuánta plata sacaste.")
+        if motivo.lower() == "otro" and len(nota) < 3:
+            raise ErrorNegocio("Cuando es «Otro», escribe en qué se gastó.")
+        concepto = motivo + (f": {nota}" if nota else "")
+        m = services.egreso_caja(current_user, "caja_menor", valor, services.efectivo(), concepto,
+                                 categoria=categoria_de_motivo(motivo), beneficiario=(f.get("quien") or "").strip()[:120])
+        foto = request.files.get("foto")
+        if foto and foto.filename:
+            datos = foto.read()
+            if datos and len(datos) <= 6 * 1024 * 1024:
+                services.adjuntar("gasto", m.ref_id, datos, foto.mimetype or "image/jpeg", foto.filename)
+        db.session.commit()
+        flash(f"Listo: salieron {pesos(valor)} del cajón por «{concepto}».", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#salidas")
+
+
+@app.route("/mi-caja/saque/<int:mid>/borrar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_saque_borrar(mid):
+    """Quita una salida mal registrada (mientras la caja siga abierta). Al administrador le llega un aviso."""
+    m = get_or_404(MovCaja, mid)
+    t = turno_abierto()
+    try:
+        if t is None or m.turno_id != t.id or m.origen != "caja_menor":
+            raise ErrorNegocio("Solo se pueden corregir las salidas de la caja abierta.")
+        services.reversar_mov_caja(m, current_user, (request.form.get("motivo") or "").strip() or "Corregida por el cajero en Mi caja")
+        db.session.commit()
+        flash(f"Se quitó la salida de {pesos(m.valor)} ({m.concepto}). Si era otro valor, regístrala de nuevo.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#salidas")
+
+
+@app.route("/mi-caja/mecanico", methods=["POST"])
+@requiere("cajero")
+def caja_facil_mecanico():
+    from models import ManoObra
+    ids = [m.id for m in ManoObra.query.filter(ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).all()]
+    try:
+        if turno_abierto() is None:
+            raise ErrorNegocio("Primero abre la caja.")
+        pg = services.pagar_mecanico(current_user, ids, "caja", "Pagado desde Mi caja")
+        db.session.commit()
+        flash(f"Le pagaste {pesos(pg.valor)} al mecánico desde el cajón.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#salidas")
+
+
+@app.route("/mi-caja/compra", methods=["POST"])
+@requiere("cajero")
+def caja_facil_compra():
+    """«Compré un repuesto»: entra al inventario como compra normal (pagada con plata del cajón o a crédito)
+    y luego se vende por el POS como cualquier repuesto."""
+    from models import Proveedor
+    f = request.form
+    costo = round(n(f.get("costo")))
+    cantidad = n(f.get("cantidad")) or 1
+    precio = round(n(f.get("precio")))
+    pago = f.get("pago") or "cajon"
+    nombre_prov = (f.get("proveedor") or "").strip()[:140] or PROVEEDOR_CALLE
+    try:
+        errores = []
+        if turno_abierto() is None and pago == "cajon":
+            errores.append("Primero abre la caja.")
+        if costo <= 0:
+            errores.append("Escribe cuánto te costó cada uno.")
+        if cantidad <= 0:
+            errores.append("La cantidad debe ser mayor a 0.")
+        if pago == "credito" and nombre_prov == PROVEEDOR_CALLE:
+            errores.append("Si quedó debiendo, escribe a quién se le compró.")
+        p = db.session.get(Producto, int(f["producto_id"])) if str(f.get("producto_id") or "").isdigit() else None
+        nombre = (f.get("nombre") or "").strip()[:160]
+        if p is None and len(nombre) < 3:
+            errores.append("Busca el repuesto o escribe el nombre del repuesto nuevo.")
+        if errores:
+            raise ErrorNegocio(errores)
+        nuevo = p is None
+        if nuevo:
+            p = Producto(nombre=nombre.upper(), precio_detal=precio or precio_sugerido(costo), stock=0, activo=True)
+            with db.session.no_autoflush:
+                asignar_codigo_interno(p)
+                p.codigo = p.codigo_interno
+                if Producto.query.filter(Producto.codigo.ilike(p.codigo)).first():
+                    p.codigo = f"MS-{p.codigo_interno}"
+            p.actualizar_busqueda()
+            db.session.add(p)
+            db.session.flush()
+        prov = Proveedor.query.filter(Proveedor.nombre.ilike(nombre_prov)).first()
+        if prov is None:
+            prov = Proveedor(nombre=nombre_prov)
+            db.session.add(prov)
+            db.session.flush()
+        forma = {"modo": "credito"} if pago == "credito" else {"modo": "contado", "medio": services.efectivo(), "desde_caja": True}
+        c = services.registrar_compra(current_user, prov, [{"producto_id": p.id, "cantidad": cantidad, "costo": costo}],
+                                      nota="Registrada en Mi caja", pago=forma, plazo_dias=30)
+        cambio = ""
+        if not nuevo and precio > 0 and abs(precio - (p.precio_detal or 0)) >= 1:
+            cambio = f" · precio {pesos(p.precio_detal or 0)} → {pesos(precio)}"
+            p.precio_detal = precio
+        avisar_cambio("Compras", f"Compra C-{c.numero:05d} desde Mi caja",
+                      f"{cant(cantidad)} × {p.nombre} a {pesos(costo)} · {prov.nombre} · "
+                      + ("a crédito" if pago == "credito" else "pagada con plata del cajón")
+                      + (" · repuesto nuevo" if nuevo else "") + cambio, url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(f"Listo: {cant(cantidad)} × {p.nombre} quedó en el inventario (código {p.codigo}), "
+              f"se vende a {pesos(p.precio_detal or 0)}. Ahora véndelo en «Vender».", "ok")
+        return redirect(url_for("caja_facil", vender=p.codigo))
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#compra")
+
+
+@app.route("/mi-caja/cerrar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_cerrar():
+    t = turno_abierto()
+    if t is None:
+        flash("No hay caja abierta.", "err")
+        return redirect(url_for("caja_facil"))
+    denoms, total = {}, 0
+    for d in DENOMINACIONES:
+        q = int(n(request.form.get(f"d_{d}")))
+        if q > 0:
+            denoms[str(d)] = q
+            total += q * d
+    try:
+        cerrar_turno(t, current_user, total, denoms, request.form.get("nota"))
+        t.conteo_guardado = None
+        db.session.commit()
+        session["imprimir"] = url_for("turno_ticket", tid=t.id)
+        return redirect(url_for("caja_facil_cerrada", tid=t.id))
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+        return redirect(url_for("caja_facil") + "#contar")
+
+
+@app.route("/mi-caja/cerrada/<int:tid>")
+@requiere("cajero")
+def caja_facil_cerrada(tid):
+    from models import Turno, MovCajaMayor
+    t = get_or_404(Turno, tid)
+    if t.abierto:
+        return redirect(url_for("caja_facil"))
+    r = services.resumen_turno(t)
+    cfg = config()
+    auto = MovCajaMayor.query.filter(MovCajaMayor.turno_id == t.id, MovCajaMayor.anulado.is_(False),
+                                     MovCajaMayor.concepto.like("Traslado automático%")).all()
+    sobre = round(sum(x.valor for x in auto if x.medio and x.medio.es_efectivo))
+    queda = round((t.efectivo_contado or 0) - sobre)
+    ef = services.efectivo()
+    otros = [(d["medio"].nombre, round(d["ingresos"])) for d in r["medios"] if d["medio"].id != ef.id and round(d["ingresos"]) > 0]
+    sal = [m for m in r["movs"] if m.tipo == "egreso" and m.medio_id == ef.id and m.origen != "caja_mayor"]
+    compras = round(sum(m.valor for m in sal if m.origen in ("compra", "proveedor")))
+    gastos = round(sum(m.valor for m in sal)) - compras
+    estado = "Cuadró ✅" if abs(t.diferencia or 0) < 1 else (f"Faltaron {pesos(-t.diferencia)}" if t.diferencia < 0 else f"Sobraron {pesos(t.diferencia)}")
+    lineas = [f"*{cfg.nombre or 'Moto Speed'} · Cierre caja #{t.numero}*",
+              f"{t.cierre:%d/%m/%Y %I:%M %p} · {t.usuario.nombre if t.usuario else ''}",
+              f"Ventas: {r['num_ventas']} por {pesos(r['ventas_total'])}"]
+    lineas += [f"{nom}: {pesos(v)}" for nom, v in otros]
+    lineas += [f"Gastos del cajón: {pesos(gastos)}"] + ([f"Compras pagadas del cajón: {pesos(compras)}"] if compras else [])
+    lineas += [f"Efectivo contado: {pesos(t.efectivo_contado or 0)} · {estado}",
+               f"En el sobre: {pesos(sobre)} · Base que queda: {pesos(queda)}"]
+    if t.nota_cierre:
+        lineas.append(f"Nota: {t.nota_cierre}")
+    texto = "\n".join(lineas)
+    return render_template("caja_facil_cerrada.html", t=t, r=r, sobre=sobre, queda=queda, otros=otros, gastos=gastos,
+                           compras=compras, estado=estado, texto=texto, wa=f"https://wa.me/?text={quote(texto)}")
 
 
 @app.route("/")

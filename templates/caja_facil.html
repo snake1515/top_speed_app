@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% block title %}Mi caja{% endblock %}
+{% block head %}
+<style>
+  .cf { max-width: 860px; margin: 0 auto; }
+  .cf h1 { margin: 0 0 4px; }
+  .cf-sub { color: var(--muted); margin: 0 0 14px; }
+  .cf-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .cf-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 96px;
+            border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: var(--ink); font: 700 1.05rem var(--cond);
+            text-transform: uppercase; letter-spacing: .02em; cursor: pointer; text-decoration: none !important; box-shadow: var(--shadow); }
+  .cf-big .e { font-size: 1.9rem; line-height: 1; }
+  .cf-big.main { background: var(--accent); border-color: var(--accent-dark); color: var(--accent-ink); }
+  .cf-big.on { border-color: var(--ink); }
+  .cf-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .cf-sum div { background: var(--panel); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); }
+  .cf-sum small { display: block; color: var(--muted); font-weight: 600; }
+  .cf-sum b { font: 700 1.5rem var(--cond); }
+  .cf-panel { display: none; } .cf-panel.on { display: block; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+  .chip { display: inline-block; border: 0 !important; padding: 0 !important; margin: 0 !important; background: none !important; box-shadow: none !important; }
+  .chip input { display: none; }
+  .chip span { display: inline-block; padding: 10px 16px; border-radius: 999px; border: 2px solid var(--line); background: #fff; font-weight: 700; cursor: pointer; }
+  .chip input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .cf-money { font: 700 1.6rem var(--cond) !important; text-align: right; }
+  .cf-list { list-style: none; margin: 0; padding: 0; }
+  .cf-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .cf-list li:last-child { border-bottom: 0; }
+  .cf-den { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .cf-den label { display: flex; align-items: center; gap: 6px; background: #fafaf7; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+  .cf-den b { flex: 1; font: 700 1.05rem var(--cond); }
+  .cf-den input { width: 62px; text-align: center; font-size: 1.1rem; padding: 6px; }
+  .cf-res { margin: 14px 0; padding: 14px; border-radius: 12px; text-align: center; font: 700 1.5rem var(--cond); background: #f4f4f1; }
+  .cf-res.ok { background: var(--ok-soft); color: var(--ok); } .cf-res.mal { background: var(--err-soft); color: var(--err); }
+  .cf-sobre { text-align: center; font-size: 1.05rem; margin-bottom: 12px; }
+  .cf-res-list { border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; max-height: 260px; overflow: auto; background: #fff; }
+  .cf-res-list button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 9px 10px; cursor: pointer; font: inherit; }
+  .cf-res-list button:hover { background: var(--accent-soft); }
+  .cf-sel { padding: 10px; border-radius: 10px; background: var(--accent-soft); font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  @media (max-width: 700px) { .cf-grid { grid-template-columns: repeat(2, 1fr); } .cf-sum { grid-template-columns: 1fr 1fr; } .cf-sum div:first-child { grid-column: 1 / -1; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="cf">
+{% if not turno %}
+  <div class="card" style="max-width:520px;margin:24px auto;text-align:center">
+    <div style="font-size:2.6rem">☀️</div>
+    <h1>Abrir el día</h1>
+    <p class="muted">Cuenta la plata que hay en el cajón antes de empezar a vender.</p>
+    {% if quedo is not none and base_meta and quedo + 1 < base_meta %}
+    <div class="flash warn" style="text-align:left">En el último cierre quedaron {{ pesos(quedo) }} de base. Para completar la base de {{ pesos(base_meta) }} faltan <b>{{ pesos(base_meta - quedo) }}</b>: pídeselos al administrador de la caja mayor.</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('caja_facil_abrir') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label>¿Cuánta plata hay en el cajón?</label>
+        <input class="input cf-money" name="base" inputmode="numeric" value="{{ '{:,.0f}'.format(quedo if quedo is not none else base_meta).replace(',', '.') }}" required data-pesos></div>
+      <button class="btn lg ok" style="width:100%">Abrir la caja</button>
+    </form>
+  </div>
+{% else %}
+  <h1>Mi caja</h1>
+  <p class="cf-sub">Caja #{{ turno.numero }} abierta {{ turno.apertura.strftime('%I:%M %p') if turno.apertura else '' }} con {{ pesos(turno.base) }} de base</p>
+
+  {% if request.args.get('vender') %}
+  <div class="flash ok">Ya está en el inventario. <a href="{{ url_for('pos', q=request.args.get('vender')) }}">🛒 Venderlo ahora →</a></div>
+  {% endif %}
+
+  <div class="cf-sum">
+    <div><small>Plata que debe haber en el cajón</small><b>{{ pesos(r.efectivo_esperado) }}</b></div>
+    <div><small>Ventas de hoy</small><b>{{ r.num_ventas }}</b> <span class="muted">· {{ pesos(r.ventas_total) }}</span></div>
+    <div><small>Por bancos (no está en el cajón)</small>{% if por_medio %}{% for nom, v in por_medio %}<div style="padding:0;box-shadow:none">{{ nom }} <b style="font-size:1rem">{{ pesos(v) }}</b></div>{% endfor %}{% else %}<b>$ 0</b>{% endif %}</div>
+  </div>
+
+  <div class="cf-grid">
+    <a class="cf-big main" href="{{ url_for('pos') }}"><span class="e">🛒</span>Vender</a>
+    <button type="button" class="cf-big" data-panel="salidas"><span class="e">💸</span>Saqué plata</button>
+    <button type="button" class="cf-big" data-panel="compra"><span class="e">📦</span>Compré un repuesto</button>
+    <button type="button" class="cf-big" data-panel="contar"><span class="e">🧮</span>Contar y cerrar</button>
+  </div>
+
+  <!-- saqué plata -->
+  <section class="card cf-panel" id="salidas">
+    <h2>💸 Saqué plata del cajón</h2>
+    <form method="post" action="{{ url_for('caja_facil_saque') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="muted" style="font-weight:600">¿En qué se gastó?</label>
+      <div class="chips">{% for m in motivos %}<label class="chip"><input type="radio" name="motivo" value="{{ m }}" {{ 'checked' if loop.first }}><span>{{ m }}</span></label>{% endfor %}</div>
+      <div class="form-row" style="grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>¿Cuánto?</label><input class="input cf-money" name="valor" inputmode="numeric" placeholder="0" required data-pesos></div>
+        <div class="field"><label>¿A quién se le pagó? (opcional)</label><input class="input" name="quien" placeholder="Ej. domiciliario Juan"></div>
+      </div>
+      <div class="field"><label>Nota (opcional)</label><input class="input" name="nota" placeholder="Ej. almuerzo de Carlos y Marcela"></div>
+      <div class="field"><label>📷 Foto del recibo (opcional)</label><input class="input" type="file" name="foto" accept="image/*" capture="environment"></div>
+      <button class="btn lg ok" style="width:100%">Guardar salida</button>
+    </form>
+    {% if mo_total > 0 %}
+    <div class="card" style="margin:14px 0 0;background:var(--accent-soft)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>🔧 <b>Mano de obra del mecánico por pagar: {{ pesos(mo_total) }}</b><br><small class="muted">{{ mo|length }} servicio(s) cobrados a clientes</small></div>
+        <form method="post" action="{{ url_for('caja_facil_mecanico') }}" onsubmit="return confirm('¿Le entregas {{ pesos(mo_total) }} al mecánico con plata del cajón?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn">Pagarle al mecánico</button></form>
+      </div>
+    </div>
+    {% endif %}
+    <h3 style="margin-top:18px">Salidas de hoy</h3>
+    {% if salidas %}
+    <ul class="cf-list">{% for m in salidas %}
+      <li><div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · ' ~ m.folio_vale if m.folio_vale }}</small></div>
+        <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(m.valor) }}</b>
+        {% if m.origen == 'caja_menor' %}<form method="post" action="{{ url_for('caja_facil_saque_borrar', mid=m.id) }}" onsubmit="return confirm('¿Quitar esta salida? Si el valor estaba mal, la vuelves a registrar.')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar (se equivocó)">✕ Quitar</button></form>{% endif %}</div></li>
+    {% endfor %}</ul>
+    {% else %}<p class="muted">Todavía no ha salido plata del cajón.</p>{% endif %}
+  </section>
+
+  <!-- compré un repuesto -->
+  <section class="card cf-panel" id="compra">
+    <h2>📦 Compré un repuesto</h2>
+    <p class="muted" style="margin-top:0">Primero se registra la compra (entra al inventario). Después lo vendes normal en «Vender».</p>
+    <form method="post" action="{{ url_for('caja_facil_compra') }}" id="f-compra">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="producto_id" id="cp-id">
+      <div class="field" id="cp-busca"><label>¿Qué repuesto?</label>
+        <input class="input" id="cp-q" placeholder="Busca por nombre, código o moto" autocomplete="off">
+        <div class="cf-res-list" id="cp-res" style="display:none"></div></div>
+      <div class="cf-sel" id="cp-sel" style="display:none"><span id="cp-sel-txt"></span><button type="button" class="btn ghost sm" id="cp-quitar">Cambiar</button></div>
+      <div class="field" id="cp-nuevo" style="display:none"><label>Nombre del repuesto nuevo</label><input class="input" name="nombre" id="cp-nombre" placeholder="Ej. Kit arrastre Boxer CT 100"></div>
+      <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px">
+        <div class="field"><label>Me costó (cada uno)</label><input class="input cf-money" name="costo" id="cp-costo" inputmode="numeric" placeholder="0" required data-pesos></div>
+        <div class="field"><label>Cantidad</label><input class="input cf-money" name="cantidad" id="cp-cant" inputmode="numeric" value="1"></div>
+        <div class="field"><label>Lo vendo a</label><input class="input cf-money" name="precio" id="cp-precio" inputmode="numeric" placeholder="0" data-pesos></div>
+      </div>
+      <div class="hint" id="cp-hint">El precio de venta se llena solo con el costo + 30 %. Puedes cambiarlo.</div>
+      <div class="field" style="margin-top:10px"><label>¿Dónde se compró? (opcional)</label><input class="input" name="proveedor" placeholder="{{ proveedor_calle }}"></div>
+      <div class="chips">
+        <label class="chip"><input type="radio" name="pago" value="cajon" checked><span>💵 Pagué con plata del cajón</span></label>
+        <label class="chip"><input type="radio" name="pago" value="credito"><span>🧾 Quedé debiendo</span></label>
+      </div>
+      <button class="btn lg ok" style="width:100%">Guardar compra</button>
+    </form>
+  </section>
+
+  <!-- contar y cerrar -->
+  <section class="card cf-panel" id="contar">
+    <h2>🧮 Contar la plata y cerrar</h2>
+    <p class="muted" style="margin-top:0">Escribe cuántos billetes y monedas hay de cada uno.</p>
+    <form method="post" action="{{ url_for('caja_facil_cerrar') }}" id="f-cerrar">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="d_{{ d }}" data-den="{{ d }}" inputmode="numeric" placeholder="0"></label>{% endfor %}</div>
+      <div class="sum-row" style="margin-top:12px"><span>Contaste</span><b id="cc-total">$ 0</b></div>
+      <div class="sum-row"><span>Debía haber</span><b>{{ pesos(r.efectivo_esperado) }}</b></div>
+      <div class="cf-res" id="cc-res">Empieza a contar</div>
+      {% if cfg.caja_mayor_auto is not false %}<div class="cf-sobre" id="cc-sobre"></div>{% endif %}
+      <div class="field" id="cc-nota-box" style="display:none"><label>¿Qué pasó? (obligatorio si no cuadra)</label><input class="input" name="nota" id="cc-nota" placeholder="Ej. di mal un vuelto, faltó registrar un domicilio"></div>
+      <button class="btn lg ok" style="width:100%" id="cc-btn">Cerrar la caja</button>
+    </form>
+  </section>
+
+  <!-- ventas de hoy -->
+  <section class="card" style="margin-top:14px">
+    <h2>Ventas de hoy</h2>
+    {% if ventas %}
+    <ul class="cf-list">{% for v in ventas %}
+      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}"><b>{{ v.folio }}</b></a> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
+        {% if v.estado == 'anulada' %}<span class="badge err">Anulada</span>{% endif %}
+        {% for p in v.pagos if not p.anulado and v.estado != 'anulada' %}
+        <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=p.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('caja_facil') }}">
+          <span>{{ pesos(p.valor) }} en</span>
+          <select class="input" name="medio_id" style="width:auto;padding:4px 8px" onchange="if(confirm('¿Cambiar el medio de pago de {{ pesos(p.valor) }}?')) this.form.submit(); else this.value='{{ p.medio_id }}'">
+            {% for m in medios if (m.activo and not m.wompi) or m.id == p.medio_id %}<option value="{{ m.id }}" {{ 'selected' if m.id == p.medio_id }}>{{ m.nombre }}</option>{% endfor %}</select>
+        </form>{% endfor %}
+        {% if v.credito and v.total - v.pagado > 0.5 and v.estado != 'anulada' %}<div><span class="badge warn">Fiado {{ pesos(v.total - v.pagado) }}</span></div>{% endif %}
+      </div><b>{{ pesos(v.total) }}</b></li>
+    {% endfor %}</ul>
+    <p class="hint">¿Marcaste mal cómo pagó el cliente? Cámbialo en la lista: el cuadre se corrige solo.</p>
+    {% else %}<p class="muted">Todavía no hay ventas en esta caja.</p>{% endif %}
+  </section>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const num = v => Number(String(v || '').replace(/[^\d]/g, '')) || 0;
+  const COP = v => '$ ' + Math.round(v).toLocaleString('es-CO');
+  const fmt = el => { const v = num(el.value); el.value = v ? v.toLocaleString('es-CO') : ''; };
+  document.querySelectorAll('[data-pesos]').forEach(el => el.addEventListener('blur', () => fmt(el)));
+
+  // paneles
+  const botones = document.querySelectorAll('[data-panel]');
+  function abrir(id, scroll) {
+    document.querySelectorAll('.cf-panel').forEach(p => p.classList.toggle('on', p.id === id));
+    botones.forEach(b => b.classList.toggle('on', b.dataset.panel === id));
+    if (scroll && $(id)) $(id).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  botones.forEach(b => b.addEventListener('click', () => {
+    const ya = $(b.dataset.panel) && $(b.dataset.panel).classList.contains('on');
+    abrir(ya ? '' : b.dataset.panel, !ya); history.replaceState(null, '', ya ? location.pathname : '#' + b.dataset.panel);
+  }));
+  const h = location.hash.replace('#', '');
+  if (h && $(h) && $(h).classList.contains('cf-panel')) abrir(h, false);
+
+  // compré un repuesto
+  if ($('cp-q')) {
+    let t = null, precioTocado = false;
+    const sugerido = c => c > 0 ? Math.ceil(c * 1.3 / 100) * 100 : 0;
+    function elegir(p) {
+      $('cp-id').value = p ? p.id : ''; $('cp-busca').style.display = 'none'; $('cp-sel').style.display = 'flex';
+      $('cp-nuevo').style.display = p ? 'none' : 'block'; $('cp-nombre').required = !p;
+      $('cp-sel-txt').textContent = p ? `${p.nombre} · cód. ${p.interno || p.codigo} · hoy se vende a ${COP(p.detal || 0)}` : '🆕 Repuesto nuevo';
+      if (p && p.detal > 0) { $('cp-precio').value = Math.round(p.detal).toLocaleString('es-CO'); precioTocado = true; $('cp-hint').textContent = 'Es el precio que tiene hoy. Si lo cambias, queda el nuevo precio.'; }
+      else { precioTocado = false; if (!p) { $('cp-nombre').value = $('cp-q').value; $('cp-nombre').focus(); } }
+      $('cp-res').style.display = 'none';
+    }
+    $('cp-quitar').addEventListener('click', () => { $('cp-id').value = ''; $('cp-sel').style.display = 'none'; $('cp-nuevo').style.display = 'none'; $('cp-busca').style.display = 'block'; $('cp-nombre').required = false; $('cp-q').focus(); });
+    $('cp-q').addEventListener('input', () => {
+      clearTimeout(t); const q = $('cp-q').value.trim();
+      if (q.length < 2) { $('cp-res').style.display = 'none'; return; }
+      t = setTimeout(async () => {
+        let lista = [];
+        try { const r = await fetch('{{ url_for('api_productos') }}?q=' + encodeURIComponent(q)); lista = await r.json(); } catch (e) {}
+        const res = $('cp-res'); res.innerHTML = '';
+        lista.filter(p => !p.servicio).slice(0, 12).forEach(p => {
+          const b = document.createElement('button'); b.type = 'button';
+          b.innerHTML = `<b></b><br><small class="muted"></small>`;
+          b.querySelector('b').textContent = p.nombre;
+          b.querySelector('small').textContent = `cód. ${p.interno || p.codigo} · stock ${p.stock ?? 0} · ${COP(p.detal || 0)}`;
+          b.addEventListener('click', () => elegir(p)); res.appendChild(b);
+        });
+        const nuevo = document.createElement('button'); nuevo.type = 'button';
+        nuevo.innerHTML = '<b>🆕 No está: es un repuesto nuevo</b>'; nuevo.addEventListener('click', () => elegir(null)); res.appendChild(nuevo);
+        res.style.display = 'block';
+      }, 250);
+    });
+    $('cp-precio').addEventListener('input', () => { precioTocado = true; });
+    $('cp-costo').addEventListener('input', () => { if (!precioTocado) { const s = sugerido(num($('cp-costo').value)); $('cp-precio').value = s ? s.toLocaleString('es-CO') : ''; } });
+    $('f-compra').addEventListener('submit', e => {
+      if (!$('cp-id').value && !$('cp-nombre').value.trim()) { e.preventDefault(); alert('Busca el repuesto o toca «No está: es un repuesto nuevo».'); return; }
+      const c = num($('cp-costo').value), p = num($('cp-precio').value);
+      if (p && p < c && !confirm('El precio de venta es menor que el costo. ¿Seguro?')) e.preventDefault();
+    });
+  }
+
+  // contar la plata
+  if ($('f-cerrar')) {
+    const esperado = {{ r.efectivo_esperado if r else 0 }}, base = {{ base_meta }};
+    function contar() {
+      let total = 0;
+      document.querySelectorAll('[data-den]').forEach(i => total += num(i.value) * Number(i.dataset.den));
+      $('cc-total').textContent = COP(total);
+      const dif = total - esperado, res = $('cc-res');
+      const algo = [...document.querySelectorAll('[data-den]')].some(i => i.value.trim() !== '');
+      if (!algo) { res.className = 'cf-res'; res.textContent = 'Empieza a contar'; }
+      else if (Math.abs(dif) < 1) { res.className = 'cf-res ok'; res.textContent = '✅ ¡Cuadró!'; }
+      else { res.className = 'cf-res mal'; res.textContent = dif < 0 ? `Faltan ${COP(-dif)}` : `Sobran ${COP(dif)}`; }
+      $('cc-nota-box').style.display = algo && Math.abs(dif) >= 1 ? 'block' : 'none';
+      $('cc-nota').required = algo && Math.abs(dif) >= 1;
+      if ($('cc-sobre')) $('cc-sobre').innerHTML = algo ? `Deja <b>${COP(Math.min(total, base))}</b> de base en el cajón y mete <b>${COP(Math.max(total - base, 0))}</b> en el sobre.` : '';
+    }
+    document.querySelectorAll('[data-den]').forEach(i => i.addEventListener('input', contar));
+    $('f-cerrar').addEventListener('submit', e => {
+      const algo = [...document.querySelectorAll('[data-den]')].some(i => num(i.value) > 0);
+      if (!algo && !confirm('No escribiste billetes ni monedas: se cerrará con $ 0 en el cajón. ¿Seguro?')) { e.preventDefault(); return; }
+      if (!confirm('¿Cerrar la caja? Después ya no se pueden registrar ventas en ella.')) e.preventDefault();
+    });
+  }
+})();
+</script>
+{% endblock %}
