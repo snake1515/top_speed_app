@@ -393,7 +393,7 @@
     <summary><b>{% if ventas|length == 1 %}Ver la venta de hoy{% else %}Ver las {{ ventas|length }} ventas de hoy{% endif %}</b> <span class="muted">· corregir medio de pago o editar</span></summary>
     {% if ventas %}
     <ul class="cf-list">{% for v in ventas %}
-      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
+      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'VARIOS' }}</small>
         {% if v.estado == 'anulada' %}<span class="badge err">Anulada</span>{% endif %}
         {% for p in v.pagos if not p.anulado and v.estado != 'anulada' %}
         <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=p.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">

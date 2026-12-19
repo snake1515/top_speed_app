@@ -584,6 +584,16 @@ def _resincronizar_traslado(t, usuario):
 
 
 # =================================================================== ventas
+CLIENTE_VARIOS = "VARIOS"
+
+
+def es_cliente_varios(nombre):
+    """Cliente genérico de mostrador: «VARIOS», vacío, «mostrador»… A ese solo se le vende de contado."""
+    t = " ".join((nombre or "").strip().upper().replace(".", "").split())
+    return t in ("", "VARIOS", "CLIENTE VARIOS", "CLIENTES VARIOS", "MOSTRADOR", "CLIENTE DE MOSTRADOR", "CLIENTE MOSTRADOR",
+                 "CONSUMIDOR FINAL", "CLIENTE GENERAL", "GENERAL", "VARIO")
+
+
 def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="",
                     lista="detal", descuento=0.0, credito=False, nota="", pedido=None, cotizacion=None, moto="",
                     sin_conexion=False, mano_obra=0):
@@ -683,8 +693,8 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
     if pagado + 0.5 < total:
         if not credito:
             raise ErrorNegocio(f"Falta por pagar {pesos(total - pagado)}. Completa el pago o marca la venta a crédito.")
-        if cliente is None:
-            raise ErrorNegocio("Para vender a crédito elige un cliente registrado.")
+        if cliente is None or es_cliente_varios(cliente.nombre):
+            raise ErrorNegocio("A «VARIOS» solo se le vende de contado (efectivo o BOLD). Para vender a crédito elige o crea el cliente registrado.")
         if cliente.cupo:
             deuda = saldo_cliente(cliente)
             if deuda + (total - pagado) > cliente.cupo + 0.5:
@@ -693,7 +703,7 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
         credito = False
 
     v = Venta(numero=siguiente("sig_venta"), token=secrets.token_urlsafe(16), cliente=cliente,
-              cliente_nombre=((cliente.nombre if cliente else cliente_nombre) or "").strip()[:140] or None,
+              cliente_nombre=((cliente.nombre if cliente else cliente_nombre) or "").strip()[:140] or CLIENTE_VARIOS,
               cliente_doc=(((cliente.documento if cliente else "") or cliente_doc) or "").strip()[:30] or None,
               cliente_tel=(((cliente.telefono if cliente else "") or cliente_tel) or "").strip()[:40] or None,
               lista=lista if lista in ("detal", "mayor", "taller") else "detal", bruto=bruto, descuento=descuento,
@@ -805,7 +815,7 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
     cambios = []
     doc = v.folio
     # ---- encabezado
-    nombre_n = ((cliente.nombre if cliente else cliente_nombre) or "").strip()[:140] or None
+    nombre_n = ((cliente.nombre if cliente else cliente_nombre) or "").strip()[:140] or CLIENTE_VARIOS
     doc_n = (((cliente.documento if cliente else "") or cliente_doc) or "").strip()[:30] or None
     tel_n = ((cliente_tel or (cliente.telefono if cliente else "")) or "").strip()[:40] or None
     if (cliente.id if cliente else None) != v.cliente_id or nombre_n != v.cliente_nombre:
@@ -959,9 +969,9 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
         raise ErrorNegocio(f"Lo pagado ({pesos(v.pagado)}) supera el total de la venta ({pesos(v.total)}). "
                            "Baja o quita un pago.")
     if (v.total or 0) - (v.pagado or 0) > 0.5:
-        if v.cliente is None:
-            raise ErrorNegocio(f"Quedan {pesos(v.total - v.pagado)} sin pagar: para dejarlos a crédito elige un cliente registrado, "
-                               "o completa los pagos.")
+        if v.cliente is None or es_cliente_varios(v.cliente.nombre):
+            raise ErrorNegocio(f"Quedan {pesos(v.total - v.pagado)} sin pagar: a «VARIOS» solo se le vende de contado. "
+                               "Completa los pagos o elige el cliente registrado para dejarlo a crédito.")
         if not v.credito:
             v.credito = True
             v.vence = v.vence or (v.fecha.date() if v.fecha else ahora().date()) + timedelta(days=v.cliente.plazo_dias or 30)
@@ -1232,6 +1242,8 @@ def pasar_a_credito(venta, usuario, cliente, motivo):
     if len(motivo) < 3:
         raise ErrorNegocio("Escribe el motivo del cambio.")
     cliente = cliente or venta.cliente
+    if cliente is not None and es_cliente_varios(cliente.nombre):
+        raise ErrorNegocio("A «VARIOS» no se le puede dejar a crédito: elige el cliente registrado.")
     if cliente is None:
         raise ErrorNegocio("Para dejarla a crédito elige el cliente.")
     cerradas = [p for p in contado if not (db.session.get(Turno, p.turno_id) or Turno()).abierto]

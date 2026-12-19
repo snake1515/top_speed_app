@@ -142,7 +142,7 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     <div class="card">
       <h2 style="margin-bottom:10px">Cliente</h2>
       {% if v.cliente %}<p style="margin:0"><a href="{{ url_for('cliente_detalle', cid=v.cliente_id) }}"><b>{{ v.cliente.nombre }}</b></a><br>{{ v.cliente.documento or '' }} {{ v.cliente.telefono or '' }}</p>
-      {% else %}<p style="margin:0">{{ v.cliente_nombre or 'Cliente de mostrador' }}<br><small>{{ v.cliente_doc or '' }} {{ v.cliente_tel or '' }}</small></p>{% endif %}
+      {% else %}<p style="margin:0">{{ v.cliente_nombre or 'VARIOS' }}<br><small>{{ v.cliente_doc or '' }} {{ v.cliente_tel or '' }}</small></p>{% endif %}
       <p class="muted" style="margin-bottom:0">Precio: {{ LISTAS_PRECIO[v.lista] }}</p>
     </div>
 

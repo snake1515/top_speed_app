@@ -34,7 +34,7 @@
     <input class="input" id="cli-q" placeholder="Buscar cliente registrado (nombre, cédula o celular)" autocomplete="off">
     <div class="ve-res" id="cli-res" style="display:none"></div>
     <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
-      <div class="field"><label>Nombre (cliente de mostrador)</label><input class="input" id="c-nombre" value="{{ v.cliente_nombre or '' if not v.cliente else '' }}"></div>
+      <div class="field"><label>Nombre (vacío = VARIOS, solo contado)</label><input class="input" id="c-nombre" value="{{ v.cliente_nombre or '' if not v.cliente else '' }}"></div>
       <div class="field"><label>Cédula / NIT</label><input class="input" id="c-doc" value="{{ v.cliente_doc or '' if not v.cliente else '' }}"></div>
       <div class="field"><label>Celular</label><input class="input" id="c-tel" value="{{ v.cliente_tel or '' if not v.cliente else '' }}"></div>
     </div>
@@ -178,7 +178,7 @@
       let lista = []; try { lista = await (await fetch('{{ url_for('api_clientes') }}?q=' + encodeURIComponent(q))).json(); } catch (e) {}
       const res = $('cli-res'); res.innerHTML = '';
       lista.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<span><b>${esc(c.nombre)}</b><br><small class="muted">${esc([c.documento, c.telefono].filter(Boolean).join(' · '))}</small></span>`; b.addEventListener('click', () => { cliente = c; res.style.display = 'none'; $('cli-q').value = ''; pintarCliente(); }); res.appendChild(b); });
-      if (!lista.length) res.innerHTML = '<div class="muted" style="padding:10px">No hay clientes con ese dato. Escribe el nombre abajo (cliente de mostrador) o créalo en Clientes.</div>';
+      if (!lista.length) res.innerHTML = '<div class="muted" style="padding:10px">No hay clientes con ese dato. Escribe el nombre abajo (queda como VARIOS si lo dejas vacío) o créalo en Clientes.</div>';
       res.style.display = 'block';
     }, 250);
   });
@@ -186,8 +186,8 @@
   // confirmar y guardar
   function resumen() {
     const l = [];
-    const cOrig = ORIG.cliente ? ORIG.cliente.nombre : '{{ (v.cliente_nombre or "")|e }}' || 'mostrador';
-    const cNuevo = cliente ? cliente.nombre : ($('c-nombre').value.trim() || 'mostrador');
+    const cOrig = ORIG.cliente ? ORIG.cliente.nombre : '{{ (v.cliente_nombre or "")|e }}' || 'VARIOS';
+    const cNuevo = cliente ? cliente.nombre : ($('c-nombre').value.trim() || 'VARIOS');
     if (cOrig !== cNuevo) l.push(`Cliente: <b>${esc(cOrig)}</b> → <b>${esc(cNuevo)}</b>`);
     if ($('c-nota').value.trim() !== {{ (v.nota or '')|tojson }}) l.push('Nota cambiada');
     if ($('c-moto').value.trim() !== {{ (v.moto or '')|tojson }}) l.push('Moto cambiada');
