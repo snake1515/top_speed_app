@@ -5775,7 +5775,8 @@ def caja_facil():
     t = turno_abierto()
     datos = {"turno": t, "motivos": motivos_caja_facil(), "motivos_ing": ingresos_caja_facil(), "base_meta": round(cfg.caja_base_meta or 0),
              "medios": MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all(),
-             "proveedor_calle": PROVEEDOR_CALLE}
+             "proveedor_calle": PROVEEDOR_CALLE,
+             "proveedores": [x.nombre for x in Proveedor.query.filter(Proveedor.activo.isnot(False)).order_by(Proveedor.nombre).all()]}
     if t is None:
         ultima = Turno.query.filter_by(estado="cerrado").order_by(Turno.id.desc()).first()
         quedo = None

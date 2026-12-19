@@ -36,6 +36,11 @@
   .calc-acc { display: flex; gap: 6px; margin-top: 8px; } .calc-acc .btn { flex: 1; }
   .calc .hint { color: #888; margin-top: 8px; font-size: .78rem; }
   @media (max-width: 900px) { .cc-wrap { grid-template-columns: 1fr; } .calc { position: static; } }
+  .pv-box { position: relative; }
+  .pv-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 24px rgba(0,0,0,.12); max-height: 260px; overflow: auto; }
+  .pv-list button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 9px 12px; cursor: pointer; font: inherit; }
+  .pv-list button:hover, .pv-list button.on { background: var(--accent-soft); }
+  .pv-list .nv { color: var(--muted); font-style: italic; }
   .cf-hoy summary { cursor: pointer; padding: 4px 0; } .cf-hoy[open] summary { margin-bottom: 8px; }
   #vender .cf-q input { font-size: 1.25rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
@@ -185,7 +190,7 @@
         <div class="field"><label>Lo vendo a</label><input class="input cf-money" name="precio" id="cp-precio" inputmode="numeric" placeholder="0" data-pesos></div>
       </div>
       <div class="hint" id="cp-hint">El precio de venta se llena solo con el costo + 30 %. Puedes cambiarlo.</div>
-      <div class="field" style="margin-top:10px"><label>¿Dónde se compró? (opcional)</label><input class="input" name="proveedor" placeholder="{{ proveedor_calle }}"></div>
+      <div class="field" style="margin-top:10px"><label>¿Dónde se compró? (opcional)</label><input class="input" name="proveedor" placeholder="Escribe o elige el proveedor (vacío = {{ proveedor_calle }})" data-provs autocomplete="off"></div>
       <div class="chips">
         <label class="chip"><input type="radio" name="pago" value="cajon" checked><span>💵 Pagué con plata del cajón</span></label>
         <label class="chip"><input type="radio" name="pago" value="credito"><span>🧾 Quedé debiendo</span></label>
@@ -217,7 +222,7 @@
             <div class="field"><label>Costo (cada uno)</label><input class="input" name="costo" value="{{ '{:,.0f}'.format(it.costo_unitario).replace(',', '.') }}" inputmode="numeric"></div>
             <div class="field"><label>Lo vendo a</label><input class="input" name="precio" value="{{ '{:,.0f}'.format(it.producto.precio_detal or 0).replace(',', '.') }}" inputmode="numeric"></div>
           </div>
-          <div class="field"><label>¿Dónde se compró?</label><input class="input" name="proveedor" value="{{ c.proveedor.nombre if c.proveedor else '' }}"></div>
+          <div class="field"><label>¿Dónde se compró?</label><input class="input" name="proveedor" value="{{ c.proveedor.nombre if c.proveedor else '' }}" data-provs autocomplete="off"></div>
           <div class="chips">
             <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 }}><span>💵 Pagué con plata del cajón</span></label>
             <label class="chip"><input type="radio" name="pago" value="credito" {{ 'checked' if c.saldo >= 0.5 }}><span>🧾 Quedé debiendo</span></label>
@@ -260,6 +265,7 @@
     {% endfor %}</ul>
     {% else %}<p class="muted">Hoy no hay ingresos extra.</p>{% endif %}
   </section>
+
 
   <!-- contar y cerrar -->
   <section class="card cf-panel" id="contar">
@@ -424,6 +430,31 @@
   const COP = v => '$ ' + Math.round(v).toLocaleString('es-CO');
   const fmt = el => { const v = num(el.value); el.value = v ? v.toLocaleString('es-CO') : ''; };
   document.querySelectorAll('[data-pesos]').forEach(el => el.addEventListener('blur', () => fmt(el)));
+
+  // lista desplegable de proveedores en «¿Dónde se compró?»
+  const PROVS = {{ proveedores|tojson }}, CALLE = {{ proveedor_calle|tojson }};
+  const sinTilde = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  document.querySelectorAll('input[data-provs]').forEach(inp => {
+    const box = document.createElement('div'); box.className = 'pv-box'; inp.parentNode.insertBefore(box, inp); box.appendChild(inp);
+    const lista = document.createElement('div'); lista.className = 'pv-list'; lista.hidden = true; box.appendChild(lista);
+    let sel = -1;
+    function pintar() {
+      const q = sinTilde(inp.value.trim());
+      const nombres = [CALLE, ...PROVS.filter(x => x !== CALLE)].filter(x => !q || sinTilde(x).includes(q)).slice(0, 60);
+      lista.innerHTML = ''; sel = -1;
+      nombres.forEach(nm => { const b = document.createElement('button'); b.type = 'button'; b.textContent = nm; b.addEventListener('mousedown', e => { e.preventDefault(); inp.value = nm; lista.hidden = true; }); lista.appendChild(b); });
+      if (q && !PROVS.some(x => sinTilde(x) === q)) { const n = document.createElement('div'); n.className = 'nv'; n.style.padding = '8px 12px'; n.textContent = `«${inp.value.trim()}» se creará como proveedor nuevo`; lista.appendChild(n); }
+      lista.hidden = !lista.children.length;
+    }
+    inp.addEventListener('focus', pintar); inp.addEventListener('input', pintar);
+    inp.addEventListener('blur', () => setTimeout(() => lista.hidden = true, 120));
+    inp.addEventListener('keydown', e => {
+      const bs = [...lista.querySelectorAll('button')]; if (lista.hidden || !bs.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length; bs.forEach((b, i) => b.classList.toggle('on', i === sel)); bs[sel].scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); inp.value = bs[sel].textContent; lista.hidden = true; }
+      else if (e.key === 'Escape') lista.hidden = true;
+    });
+  });
 
   // desplegar ítems / detalle
   document.addEventListener('click', e => {
