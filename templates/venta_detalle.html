@@ -1,15 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Venta {{ v.folio }}<style>.copia { cursor: copy; } .copia:hover { background: #fff6cc; } .copia.ok { background: #d9f5e5; }</style>
-<script>
-document.querySelectorAll('.copia').forEach(el => el.addEventListener('click', async () => {
-  const txt = el.dataset.v || el.textContent.trim();
-  try { await navigator.clipboard.writeText(txt); } catch (e) {
-    const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
-  el.classList.add('ok'); setTimeout(() => el.classList.remove('ok'), 900);
-}));
-document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirmBtn)) e.preventDefault(); }));
-</script>
-{% endblock %}
+{% block title %}Venta {{ v.folio }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1>Venta {{ v.folio }}{% if v.arrastre %} <span class="badge virtual" style="font-size:.9rem;vertical-align:middle">Venta de arrastre</span>{% endif %}</h1>
@@ -391,6 +381,18 @@ document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener(
     {% endif %}
   </div>
 </div>
+<style>.copia { cursor: copy; } .copia:hover { background: #fff6cc; } .copia.ok { background: #d9f5e5; }</style>
+<script>
+document.querySelectorAll('.copia').forEach(el => el.addEventListener('click', async () => {
+  const txt = el.dataset.v || el.textContent.trim();
+  try { await navigator.clipboard.writeText(txt); } catch (e) {
+    const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  el.classList.add('ok'); setTimeout(() => el.classList.remove('ok'), 900);
+}));
+document.querySelectorAll('[data-confirm-btn]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirmBtn)) e.preventDefault(); }));
+</script>
+{% endblock %}
+{% block scripts %}
 <style>.copia { cursor: copy; } .copia:hover { background: #fff6cc; } .copia.ok { background: #d9f5e5; }</style>
 <script>
 document.querySelectorAll('.copia').forEach(el => el.addEventListener('click', async () => {
