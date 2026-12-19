@@ -16,6 +16,7 @@
   <div class="sum-row"><span>Gastos del cajón</span><b>{{ pesos(gastos) }}</b></div>
   {% if compras %}<div class="sum-row"><span>Compras pagadas del cajón</span><b>{{ pesos(compras) }}</b></div>{% endif %}
   <div class="sum-row"><span>Efectivo contado</span><b>{{ pesos(t.efectivo_contado or 0) }}</b></div>
+  {% if sc.ventas %}<div class="flash warn" style="margin-top:10px"><b>⚠️ Sin control (cuadre aparte):</b> {{ sc.ventas }} venta(s) por {{ pesos(sc.total) }} · efectivo {{ pesos(sc.efectivo) }} · BOLD {{ pesos(sc.bold) }}{% if sc.credito %} · contraentrega {{ pesos(sc.credito) }}{% endif %}</div>{% endif %}
   {% if t.nota_cierre %}<p class="muted">Nota: {{ t.nota_cierre }}</p>{% endif %}
   <a class="btn lg ok" style="width:100%;margin-top:14px;text-align:center" href="{{ wa }}" target="_blank" rel="noopener">📲 Enviar resumen por WhatsApp</a>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">

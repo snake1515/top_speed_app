@@ -24,7 +24,7 @@
 {% endblock %}
 {% block content %}
 <div class="ve">
-<div class="page-head"><div><h1>✎ Editar venta {{ v.folio }}</h1><p>{{ v.fecha|fh }} · total actual {{ v.total|pesos }}{% if v.saldo %} · saldo {{ v.saldo|pesos }}{% endif %}</p></div>
+<div class="page-head"><div><h1>✎ Editar venta {{ v.folio }}{% if sin_control %} <span style="color:var(--err);font-size:.7em">· SIN CONTROL</span>{% endif %}</h1><p>{{ v.fecha|fh }} · total actual {{ v.total|pesos }}{% if v.saldo %} · saldo {{ v.saldo|pesos }}{% endif %}</p></div>
   <a class="btn sec" href="{{ url_for('venta_detalle', vid=v.id) }}">Cancelar</a></div>
 
 <div class="card">
@@ -49,7 +49,10 @@
   <h2>🧾 Repuestos</h2>
   {% if bloqueo %}<div class="flash warn">Los repuestos de esta venta no se pueden cambiar porque {{ bloqueo }}. Sí puedes cambiar el cliente y los pagos.</div>{% endif %}
   <div id="items"></div>
-  {% if not bloqueo %}
+  {% if sin_control %}
+  <p class="hint">⚠️ Venta sin control: escribe el nombre del repuesto como quieras; no toca el inventario.</p>
+  <button type="button" class="btn sec sm" id="sc-mas" style="margin-top:8px">＋ Agregar línea</button>
+  {% elif not bloqueo %}
   <div style="margin-top:10px"><input class="input" id="p-q" placeholder="＋ Agregar repuesto: busca por nombre, código o moto" autocomplete="off">
     <div class="ve-res" id="p-res" style="display:none"></div></div>
   {% endif %}
@@ -87,6 +90,7 @@
   const COP = v => '$ ' + Math.round(v).toLocaleString('es-CO');
   const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const CSRF = document.querySelector('meta[name=csrf]')?.content || '';
+  const SC = {{ 'true' if sin_control else 'false' }};
   const BLOQ = {{ 'true' if bloqueo else 'false' }}, HAY_CAJA = {{ 'true' if turno else 'false' }};
   const DESC = {{ (v.descuento or 0)|round|int }};
   const MEDIOS = {{ medios|map(attribute='id')|list|tojson }}.map((id, i) => ({ id, nombre: {{ medios|map(attribute='nombre')|list|tojson }}[i], activo: {{ medios|map(attribute='activo')|list|tojson }}[i], wompi: {{ medios|map(attribute='wompi')|list|tojson }}[i] }));
@@ -110,7 +114,7 @@
   const pagado = () => pagos.reduce((a, p) => a + (Number(p.valor) || 0), 0);
 
   function pintarItems() {
-    $('items').innerHTML = items.map((it, i) => `<div class="ve-it"><div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.p.stock !== undefined ? ' · stock ' + it.p.stock : ''}</small></div>
+    $('items').innerHTML = items.map((it, i) => `<div class="ve-it">${SC ? `<div class="nm"><input class="input" data-nombre="${i}" value="${esc(it.p.nombre)}" placeholder="Nombre del repuesto"></div>` : `<div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.p.stock !== undefined ? ' · stock ' + it.p.stock : ''}</small></div>`}
       <div class="ve-qty"><button type="button" data-menos="${i}" ${BLOQ ? 'disabled' : ''}>−</button><input class="input" data-cant="${i}" value="${it.cantidad}" ${BLOQ ? 'disabled' : ''}><button type="button" data-mas="${i}" ${BLOQ ? 'disabled' : ''}>+</button></div>
       <input class="input ve-num" data-precio="${i}" value="${Math.round(it.precio).toLocaleString('es-CO')}" ${BLOQ ? 'disabled' : ''}>
       <span class="ve-sub">${COP(it.cantidad * it.precio)}</span>
@@ -144,6 +148,7 @@
     const d = e.target.dataset;
     if (d.cant !== undefined) { const c = Number(String(e.target.value).replace(',', '.')); if (c > 0) items[d.cant].cantidad = c; pintarItems(); }
     if (d.precio !== undefined) { items[d.precio].precio = num(e.target.value); pintarItems(); }
+    if (d.nombre !== undefined) { items[d.nombre].p = { ...items[d.nombre].p, nombre: e.target.value.trim().toUpperCase() }; }
   });
   $('pagos').addEventListener('change', e => {
     const d = e.target.dataset; if (d.pvalor !== undefined || d.pmedio !== undefined) pagosTocados = true;
@@ -157,6 +162,8 @@
     const ef = MEDIOS.find(m => m.activo && !m.wompi) || MEDIOS[0];
     pagos.push({ id: null, medio_id: ef.id, valor: Math.max(total() - pagado(), 0), referencia: '' }); pintarPagos();
   });
+
+  if ($('sc-mas')) $('sc-mas').addEventListener('click', () => { items.push({ p: { id: null, nombre: '', codigo: '' }, cantidad: 1, precio: 0 }); pintarItems(); const ins = document.querySelectorAll('[data-nombre]'); ins[ins.length - 1].focus(); });
 
   // buscar repuesto para agregar
   let tp = null;
@@ -204,7 +211,7 @@
     if (cOrig !== cNuevo) l.push(`Cliente: <b>${esc(cOrig)}</b> → <b>${esc(cNuevo)}</b>`);
     if ($('c-nota').value.trim() !== {{ (v.nota or '')|tojson }}) l.push('Nota cambiada');
     if ($('c-moto').value.trim() !== {{ (v.moto or '')|tojson }}) l.push('Moto cambiada');
-    const mapa = a => { const m = {}; a.forEach(it => { const k = it.p.id; m[k] = m[k] || { n: it.p.nombre, q: 0, v: 0 }; m[k].q += it.cantidad; m[k].v += it.cantidad * it.precio; }); return m; };
+    const mapa = a => { const m = {}; a.forEach(it => { const k = SC ? it.p.nombre : it.p.id; m[k] = m[k] || { n: it.p.nombre, q: 0, v: 0 }; m[k].q += it.cantidad; m[k].v += it.cantidad * it.precio; }); return m; };
     const a = mapa(ORIG.items), b = mapa(items);
     new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => {
       const x = a[k], y = b[k];
@@ -235,7 +242,7 @@
     $('conf-si').disabled = true; $('conf-si').textContent = 'Guardando…';
     const d = { cliente_id: cliente ? cliente.id : null, cliente_nombre: cliente ? '' : $('c-nombre').value.trim(), cliente_doc: cliente ? '' : $('c-doc').value.trim(),
                 cliente_tel: cliente ? '' : $('c-tel').value.trim(), moto: $('c-moto').value.trim(), nota: $('c-nota').value.trim(),
-                items: BLOQ ? null : items.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio })),
+                items: BLOQ ? null : items.map(it => SC ? { nombre: it.p.nombre, cantidad: it.cantidad, precio: it.precio } : { producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio }),
                 pagos: HAY_CAJA ? pagos.map(p => ({ id: p.id, medio_id: p.medio_id, valor: p.valor, referencia: p.referencia || '' })) : null };
     let j; try { const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) }); j = await r.json(); }
     catch (e) { j = { ok: false, errores: ['No hubo conexión. Intenta otra vez.'] }; }

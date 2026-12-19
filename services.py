@@ -835,7 +835,8 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
             bloqueo = "ya tiene factura electrónica"
         elif v.desc_extra:
             bloqueo = "tiene un descuento dado después de la venta"
-        elif any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio) for it in v.items):
+        elif any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio and it.producto.origen != "sin_control")
+                 for it in v.items):
             bloqueo = "tiene repuestos de arrastre, por surtir o servicios"
         nuevos, errores = {}, []
         for it in items:
@@ -874,7 +875,7 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
                 p = prods.get(pid)
                 if p is None or (pid not in q_old and not p.activo):
                     raise ErrorNegocio("Uno de los repuestos ya no existe o está inactivo.")
-                if pid not in q_old and (p.virtual or p.servicio):
+                if pid not in q_old and (p.virtual or p.servicio) and p.origen != "sin_control":
                     raise ErrorNegocio(f"«{p.nombre}» es de arrastre, por surtir o un servicio: véndelo en una venta nueva.")
                 factor = (1 - descuento / bruto) if bruto else 1
                 if not usuario.puede("admin") and p.costo_ref and pr * factor + 0.5 < p.costo_ref:
@@ -885,6 +886,11 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
                 qo, qn = q_old.get(pid, 0), q_new.get(pid, 0)
                 cu_old = (c_old.get(pid, 0) / qo) if qo else 0
                 d = qn - qo
+                if p.servicio:      # «vender sin control» / servicios: no tocan inventario
+                    costo_u[pid] = cu_old
+                    if abs(d) > TOL:
+                        cambios.append(f"{p.nombre}: {cant(qo)} → {cant(qn)}")
+                    continue
                 if d > TOL:
                     cu = salida(p, d, "edita_venta", doc, "venta", v.id, usuario.id, nota="Edición de venta (sale más)",
                                 permitir_negativo=cfg.permitir_sin_stock)

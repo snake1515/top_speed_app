@@ -32,6 +32,7 @@
   <a class="fb-marca" href="{{ url_for('caja_facil') }}"><img class="brand-logo" src="{{ url_for('logo', v=cfg.logo_v, f='c') }}" alt=""><span><b>{{ cfg.nombre }}</b><small>{% if TURNO %}Caja #{{ TURNO.numero }} · {% endif %}{{ current_user.nombre }}</small></span></a>
   <nav class="fb-acc">
     <a href="{{ url_for('caja_facil') }}" data-panel="vender" class="{{ 'on' if ep == 'caja_facil' }}">🛒 <span>Vender</span></a>
+    <a href="{{ url_for('caja_facil') }}#sincontrol" data-panel="sincontrol" class="fb-sc">⚠️ <span>Vender sin control</span></a>
     <a href="{{ url_for('caja_facil') }}#salidas" data-panel="salidas">💸 <span>Saqué plata</span></a>
     <a href="{{ url_for('caja_facil') }}#compra" data-panel="compra">📦 <span>Compré repuesto</span></a>
     <a href="{{ url_for('caja_facil') }}#ingresos" data-panel="ingresos" class="fb-ing">💵 <span>Ingresos<small>diferente a venta</small></span></a>

@@ -464,3 +464,6 @@ html.embed .facil-bar { display: none !important; }
 .fb-ing span { display: inline-flex; flex-direction: column; line-height: 1.05; }
 .fb-ing small { color: #ff5a5f; font-size: .62rem; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
 .fb-acc > a.fb-ing:hover small, .fb-acc > a.fb-ing.on small { color: #b3141a; }
+
+.fb-acc > a.fb-sc { color: #ff5a5f !important; border-color: #7a2a2d; }
+.fb-acc > a.fb-sc:hover, .fb-acc > a.fb-sc.on { background: #e5484d; color: #fff !important; border-color: #e5484d; }

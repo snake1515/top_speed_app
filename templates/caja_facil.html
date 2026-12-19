@@ -25,6 +25,7 @@
   .cc-bold { background: #eef4ff; border: 1px solid #cfdcf5; border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; }
   .cc-bold div { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; }
   .cc-bold b { font: 700 1.5rem var(--cond); color: #1d4ed8; } .cc-bold small { color: var(--muted); }
+  .sc-cuadre { margin: 14px 0; padding: 12px; border: 2px dashed #e5a3a5; border-radius: 12px; background: #fff7f7; }
   .cc-guarda { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
   .cc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; align-items: start; }
   .calc { background: #15161a; color: #fff; border-radius: 14px; padding: 12px; position: sticky; top: 70px; }
@@ -44,6 +45,11 @@
   .pv-list button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 9px 12px; cursor: pointer; font: inherit; }
   .pv-list button:hover, .pv-list button.on { background: var(--accent-soft); }
   .pv-list .nv { color: var(--muted); font-style: italic; }
+  .sc-head, .sc-l { display: grid; grid-template-columns: minmax(0, 1fr) 80px 130px 110px 32px; gap: 8px; align-items: center; }
+  .sc-head { font-size: .78rem; color: var(--muted); font-weight: 700; text-transform: uppercase; margin-top: 12px; }
+  .sc-l { padding: 6px 0; border-bottom: 1px solid var(--line); } .sc-l .sub { text-align: right; font-weight: 700; }
+  .sc-l input { padding: 8px; } .sc-l .num { text-align: right; }
+  @media (max-width: 700px) { .sc-head { display: none; } .sc-l { grid-template-columns: 1fr 70px 100px 28px; } .sc-l .sub { display: none; } }
   .cf-hoy summary { cursor: pointer; padding: 4px 0; } .cf-hoy[open] summary { margin-bottom: 8px; }
   #vender .cf-q input { font-size: 1.25rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
@@ -127,6 +133,71 @@
   {% if request.args.get('vender') %}
   <div class="flash ok" id="ya-inv" data-q="{{ request.args.get('vender') }}" data-id="{{ request.args.get('vid') }}">Ya está en el inventario. <a href="#" id="ya-vender">🛒 Agregarlo a la venta →</a></div>
   {% endif %}
+
+  <!-- vender sin control -->
+  <section class="card cf-panel" id="sincontrol">
+    <h2 style="margin-bottom:0;color:var(--err)">⚠️ Vender sin control</h2>
+    <p class="muted" style="margin-top:4px">No mira el inventario: escribe el repuesto, la cantidad y el precio que quieras. Se puede editar hasta el final del día.</p>
+    <div id="sc-arma">
+      <label class="muted" style="font-weight:600">Cliente</label>
+      <div id="sc-cli-sel" class="cf-sel" style="display:none"><span id="sc-cli-txt"></span><button type="button" class="btn ghost sm" id="sc-cli-quitar">Cambiar</button></div>
+      <div id="sc-cli-busca">
+        <input class="input" id="sc-cli-q" placeholder="Busca o escribe el cliente (vacío = VARIOS)" autocomplete="off">
+        <div class="cf-res-list" id="sc-cli-res" style="display:none"></div>
+      </div>
+      <div id="sc-cli-nuevo" class="v-nuevo" style="display:none">
+        <b>🆕 Cliente nuevo (queda guardado)</b>
+        <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:6px">
+          <input class="input" id="sc-nc-nombre" placeholder="Nombre completo"><input class="input" id="sc-nc-doc" placeholder="Cédula / NIT" inputmode="numeric"><input class="input" id="sc-nc-tel" placeholder="Celular" inputmode="tel">
+        </div>
+        <button type="button" class="btn sm ok" id="sc-nc-guardar" style="margin-top:6px">Guardar cliente</button>
+      </div>
+
+      <div class="sc-head"><span>Repuesto</span><span>Cant.</span><span>Precio</span><span>Subtotal</span><span></span></div>
+      <div id="sc-lineas"></div>
+      <button type="button" class="btn sec sm" id="sc-linea">＋ Agregar repuesto</button>
+      <div class="v-total"><span>Total</span><b id="sc-total">$ 0</b></div>
+
+      <label class="muted" style="font-weight:600">¿Cómo paga?</label>
+      <div class="v-medios" style="grid-template-columns:repeat(3,1fr)">
+        <button type="button" data-scm="efectivo" class="on"><span>💵</span>Efectivo</button>
+        <button type="button" data-scm="bold"><span>💳</span>BOLD<small>Transferencias y QR</small></button>
+        <button type="button" data-scm="contra"><span>📦</span>Contraentrega<small>{{ cfg.guia_transportadora or 'Interrapidísimo' }}</small></button>
+      </div>
+      <div id="sc-m-efectivo" class="v-sub">
+        <div class="v-row"><span>¿Con cuánto pagó? <small class="muted">(vacío = exacto)</small></span><input class="input v-num big" id="sc-recibe" inputmode="numeric" placeholder="0"></div>
+        <label class="check"><input type="checkbox" id="sc-mixto"> Una parte la pagó por BOLD (pago mixto)</label>
+        <div class="v-row" id="sc-mixto-box" style="display:none"><span>Valor por BOLD</span><input class="input v-num" id="sc-bold-parte" inputmode="numeric" placeholder="0"></div>
+        <div class="v-dev" id="sc-dev"></div>
+      </div>
+      <div id="sc-m-contra" class="v-sub" style="display:none">
+        <p class="hint" style="margin-top:0">La contraentrega necesita un cliente registrado (no VARIOS).</p>
+        <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div class="field"><label>Celular para la guía</label><input class="input" id="sc-e-tel" inputmode="tel"></div>
+          <div class="field"><label>Ciudad destino</label><input class="input" id="sc-e-ciudad"></div>
+        </div>
+        <div class="field"><label>Dirección de entrega</label><input class="input" id="sc-e-dir" placeholder="Dirección u «Oficina Interrapidísimo»"></div>
+        <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+          <div class="field"><label>Transportadora</label><input class="input" id="sc-e-transp" value="{{ cfg.guia_transportadora or 'INTERRAPIDISIMO' }}"></div>
+          <div class="field"><label>Nota para la guía</label><input class="input" id="sc-e-nota"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="sc-e-mas" checked> El cliente paga también el envío</label>
+      </div>
+      <div class="field" style="margin-top:8px"><input class="input" id="sc-nota" placeholder="Nota (opcional)"></div>
+      <div id="sc-err"></div>
+      <button type="button" class="btn lg ok" style="width:100%;background:var(--err);border-color:var(--err)" id="sc-cobrar">Cobrar y generar recibo</button>
+    </div>
+    <div id="sc-ok" style="display:none;text-align:center">
+      <div style="font-size:2.4rem">✅</div><h2 id="sc-ok-folio" style="margin:4px 0"></h2><div id="sc-ok-total" class="muted"></div>
+      <div id="sc-ok-dev" class="v-dev big" style="display:none"></div>
+      <div class="v-okbtns">
+        <button type="button" class="btn sec" id="sc-ok-ticket">🖨 Imprimir recibo</button>
+        <button type="button" class="btn sec" id="sc-ok-guia" style="display:none">📦 Imprimir guía</button>
+        <a class="btn sec" id="sc-ok-edit" data-modal="Editar venta">✎ Editar</a>
+      </div>
+      <button type="button" class="btn lg ok" style="width:100%;margin-top:10px" id="sc-ok-nueva">Nueva venta sin control</button>
+    </div>
+  </section>
 
   <!-- saqué plata -->
   <section class="card cf-panel" id="salidas">
@@ -325,14 +396,25 @@
     {% if bold_saldo %}<div class="cc-bold">
       <div><span>🏦 Saldo {{ bold_saldo.nombre }}</span><b>{{ pesos(bold_saldo.total) }}</b></div>
       <small>En la caja mayor {{ pesos(bold_saldo.mayor) }}{% if bold_saldo.hoy %} · de hoy en esta caja {{ pesos(bold_saldo.hoy) }} (pasa a la caja mayor al cerrar){% endif %} · no se cuenta en los billetes</small>
+      {% if sc_t and sc_t.bold %}<small style="display:block;color:var(--err);font-weight:700">{{ bold_saldo.nombre }} recibido hoy: principal {{ pesos(bold_saldo.recibido_hoy - sc_t.bold) }} · sin control {{ pesos(sc_t.bold) }}</small>{% endif %}
     </div>{% endif %}
     <div class="cc-wrap">
     <form method="post" action="{{ url_for('caja_facil_cerrar') }}" id="f-cerrar">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="d_{{ d }}" data-den="{{ d }}" inputmode="numeric" placeholder="0" tabindex="{{ loop.index }}" autocomplete="off" value="{{ (conteo.cantidades.get(d|string) if conteo else '') or '' }}"></label>{% endfor %}</div>
-      <div class="sum-row" style="margin-top:12px"><span>Contaste</span><b id="cc-total">$ 0</b></div>
-      <div class="sum-row"><span>Debía haber</span><b>{{ pesos(r.efectivo_esperado) }}</b></div>
+      <div class="sum-row" style="margin-top:12px"><span>Contaste{% if sc_t.ventas %} (caja principal){% endif %}</span><b id="cc-total">$ 0</b></div>
+      <div class="sum-row"><span>Debía haber{% if sc_t.ventas %} (caja principal){% endif %}</span><b>{{ pesos(esperado_principal) }}</b></div>
       <div class="cf-res" id="cc-res">Empieza a contar</div>
+      {% if sc_t.ventas %}
+      <div class="sc-cuadre">
+        <h3 style="margin:0;color:var(--err)">⚠️ Cuadre aparte: ventas sin control</h3>
+        <p class="muted" style="margin:2px 0 8px">{{ sc_t.ventas }} venta(s) por {{ pesos(sc_t.total) }} · BOLD sin control <b>{{ pesos(sc_t.bold) }}</b>{% if sc_t.credito %} · contraentrega {{ pesos(sc_t.credito) }}{% endif %}. Cuenta aquí solo el efectivo de estas ventas.</p>
+        <div class="cf-den">{% for d in denominaciones %}<label><b>{{ pesos(d) }}</b><input class="input" name="s_{{ d }}" data-sden="{{ d }}" inputmode="numeric" placeholder="0" tabindex="{{ 11 + loop.index }}" autocomplete="off" value="{{ ((conteo.sin_control or {}).get(d|string) if conteo else '') or '' }}"></label>{% endfor %}</div>
+        <div class="sum-row" style="margin-top:10px"><span>Contaste (sin control)</span><b id="sc-cc-total">$ 0</b></div>
+        <div class="sum-row"><span>Debía haber (efectivo sin control)</span><b>{{ pesos(sc_t.efectivo) }}</b></div>
+        <div class="cf-res" id="sc-cc-res">Empieza a contar</div>
+      </div>
+      {% endif %}
       {% if cfg.caja_mayor_auto is not false %}<div class="cf-sobre" id="cc-sobre"></div>{% endif %}
       <div class="field" id="cc-nota-box" style="display:none"><label>¿Qué pasó? (obligatorio si no cuadra)</label><input class="input" name="nota" id="cc-nota" placeholder="Ej. di mal un vuelto, faltó registrar un domicilio" value="{{ conteo.nota if conteo else '' }}"></div>
       <div class="cc-guarda"><button type="button" class="btn sec" id="cc-guardar" tabindex="32">💾 Guardar conteo</button><button type="button" class="btn sec" id="cc-ceros" tabindex="33">0️⃣ Todo en ceros</button>
@@ -794,6 +876,110 @@
     });
   }
 
+  // ======================= vender sin control
+  if ($('sc-lineas')) {
+    let lineas = [], scm = 'efectivo', scCli = null, scUid = null, tq = null;
+    const totSC = () => lineas.reduce((a, l) => a + (num(l.cant) || 0) * num(l.precio), 0);
+    function pintaSC() {
+      $('sc-lineas').innerHTML = lineas.map((l, i) => `<div class="sc-l"><input class="input" data-scn="${i}" value="${esc(l.nombre)}" placeholder="Nombre del repuesto">
+        <input class="input num" data-scq="${i}" value="${esc(l.cant)}" inputmode="numeric"><input class="input num" data-scp="${i}" value="${l.precio ? Number(num(l.precio)).toLocaleString('es-CO') : ''}" placeholder="0" inputmode="numeric">
+        <span class="sub">${COP((num(l.cant) || 0) * num(l.precio))}</span><button type="button" class="ve-x" data-scx="${i}" title="Quitar">✕</button></div>`).join('');
+      totalSC();
+    }
+    function totalSC() {
+      const t = totSC(); $('sc-total').textContent = COP(t); $('sc-cobrar').textContent = 'Cobrar ' + COP(t) + ' y generar recibo';
+      document.querySelectorAll('.sc-l .sub').forEach((el, i) => el.textContent = COP((num(lineas[i].cant) || 0) * num(lineas[i].precio)));
+      if (scm === 'efectivo') {
+        const parte = $('sc-mixto').checked ? num($('sc-bold-parte').value) : 0, debe = Math.max(t - parte, 0), rec = num($('sc-recibe').value);
+        $('sc-dev').innerHTML = (parte ? `En efectivo: <b>${COP(debe)}</b> · ` : '') + (!rec ? '' : rec < debe ? `<span style="color:var(--err)">Faltan ${COP(debe - rec)}</span>` : `Devuelta: <b>${COP(rec - debe)}</b>`);
+      }
+    }
+    const nueva = () => { lineas.push({ nombre: '', cant: '1', precio: '' }); pintaSC(); const ins = document.querySelectorAll('[data-scn]'); ins[ins.length - 1].focus(); };
+    $('sc-linea').addEventListener('click', nueva);
+    $('sc-lineas').addEventListener('input', e => {
+      const d = e.target.dataset;
+      if (d.scn !== undefined) lineas[d.scn].nombre = e.target.value;
+      if (d.scq !== undefined) lineas[d.scq].cant = e.target.value;
+      if (d.scp !== undefined) lineas[d.scp].precio = e.target.value;
+      totalSC();
+    });
+    $('sc-lineas').addEventListener('change', e => { if (e.target.dataset.scp !== undefined) { const v = num(e.target.value); e.target.value = v ? v.toLocaleString('es-CO') : ''; totalSC(); } });
+    $('sc-lineas').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.scp !== undefined) { e.preventDefault(); nueva(); } });
+    $('sc-lineas').addEventListener('click', e => { const i = e.target.dataset.scx; if (i === undefined) return; lineas.splice(i, 1); if (!lineas.length) lineas.push({ nombre: '', cant: '1', precio: '' }); pintaSC(); });
+    document.querySelectorAll('[data-scm]').forEach(b => b.addEventListener('click', () => {
+      scm = b.dataset.scm; document.querySelectorAll('[data-scm]').forEach(x => x.classList.toggle('on', x === b));
+      $('sc-m-efectivo').style.display = scm === 'efectivo' ? 'block' : 'none'; $('sc-m-contra').style.display = scm === 'contra' ? 'block' : 'none';
+      $('sc-err').innerHTML = ''; totalSC();
+    }));
+    ['sc-recibe', 'sc-bold-parte'].forEach(id => $(id).addEventListener('input', totalSC));
+    $('sc-mixto').addEventListener('change', () => { $('sc-mixto-box').style.display = $('sc-mixto').checked ? 'flex' : 'none'; totalSC(); });
+    // cliente
+    function ponCli(c) {
+      scCli = c; $('sc-cli-sel').style.display = c ? 'flex' : 'none'; $('sc-cli-busca').style.display = c ? 'none' : 'block'; $('sc-cli-nuevo').style.display = 'none';
+      if (c) { $('sc-cli-txt').textContent = `👤 ${c.nombre}${c.documento ? ' · ' + c.documento : ''}${c.telefono ? ' · ' + c.telefono : ''}`; $('sc-e-tel').value = $('sc-e-tel').value || c.telefono || ''; $('sc-e-ciudad').value = $('sc-e-ciudad').value || c.ciudad || ''; $('sc-e-dir').value = $('sc-e-dir').value || c.direccion || ''; }
+    }
+    $('sc-cli-quitar').addEventListener('click', () => { ponCli(null); $('sc-cli-q').value = ''; $('sc-cli-q').focus(); });
+    $('sc-cli-q').addEventListener('input', () => {
+      clearTimeout(tq); const q = $('sc-cli-q').value.trim();
+      if (q.length < 2) { $('sc-cli-res').style.display = 'none'; return; }
+      tq = setTimeout(async () => {
+        let lista = []; try { lista = await (await fetch(API_C + '?q=' + encodeURIComponent(q))).json(); } catch (e) {}
+        const res = $('sc-cli-res'); res.innerHTML = '';
+        lista.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<b>${esc(c.nombre)}</b><br><small class="muted">${esc([c.documento, c.telefono, c.ciudad].filter(Boolean).join(' · '))}</small>`; b.addEventListener('click', () => { res.style.display = 'none'; ponCli(c); }); res.appendChild(b); });
+        const n = document.createElement('button'); n.type = 'button'; n.innerHTML = `<b>🆕 Crear cliente «${esc(q)}»</b>`;
+        n.addEventListener('click', () => { res.style.display = 'none'; $('sc-cli-nuevo').style.display = 'block'; if (/^\d{5,}$/.test(q)) { (q.length >= 10 && q.startsWith('3') ? $('sc-nc-tel') : $('sc-nc-doc')).value = q; $('sc-nc-nombre').focus(); } else { $('sc-nc-nombre').value = q; $('sc-nc-doc').focus(); } });
+        res.appendChild(n); res.style.display = 'block';
+      }, 250);
+    });
+    $('sc-nc-guardar').addEventListener('click', async () => {
+      const d = { nombre: $('sc-nc-nombre').value.trim(), documento: $('sc-nc-doc').value.trim(), telefono: $('sc-nc-tel').value.trim() };
+      if (d.nombre.length < 3) { alert('Escribe el nombre del cliente.'); return; }
+      const j = await postJ(API_C, d);
+      if (!j.ok) { alert((j.errores || ['No se pudo guardar']).join('\n')); return; }
+      ponCli(j.cliente);
+    });
+    // cobrar
+    $('sc-cobrar').addEventListener('click', async () => {
+      const err = m => { $('sc-err').innerHTML = `<div class="flash err">${esc(m)}</div>`; };
+      const ls = lineas.filter(l => l.nombre.trim() || num(l.precio));
+      if (!ls.length) return err('Agrega al menos un repuesto.');
+      if (ls.some(l => l.nombre.trim().length < 2)) return err('Escribe el nombre de cada repuesto.');
+      if (ls.some(l => !(num(l.cant) > 0) || !(num(l.precio) > 0))) return err('Cada repuesto necesita cantidad y precio.');
+      const t = totSC();
+      const d = { lineas: ls.map(l => ({ nombre: l.nombre.trim(), cantidad: num(l.cant), precio: num(l.precio) })), medio: scm, nota: $('sc-nota').value.trim(),
+                  cliente_id: scCli ? scCli.id : null, cliente_nombre: scCli ? '' : $('sc-cli-q').value.trim() };
+      if (scm === 'efectivo') {
+        const parte = $('sc-mixto').checked ? num($('sc-bold-parte').value) : 0;
+        if (parte >= t && parte) return err('Si todo fue por BOLD, toca BOLD.');
+        const rec = num($('sc-recibe').value) || (t - parte);
+        if (rec < t - parte) return err(`Faltan ${COP(t - parte - rec)}: revisa con cuánto pagó.`);
+        d.recibe = rec; d.bold_parte = parte;
+      }
+      if (scm === 'contra') {
+        if (!scCli) return err('La contraentrega necesita un cliente registrado: búscalo o créalo.');
+        d.cliente_tel = $('sc-e-tel').value.trim();
+        if (!d.cliente_tel || !$('sc-e-ciudad').value.trim() || !$('sc-e-dir').value.trim()) return err('Completa celular, ciudad y dirección para la guía.');
+        d.envio = { ciudad: $('sc-e-ciudad').value.trim(), direccion: $('sc-e-dir').value.trim(), nota: $('sc-e-nota').value.trim(), transportadora: $('sc-e-transp').value.trim(), mas_envio: $('sc-e-mas').checked };
+      }
+      if (!confirm(`¿Registrar la venta SIN CONTROL por ${COP(t)}?`)) return;
+      d.uid = scUid || (scUid = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)));
+      $('sc-cobrar').disabled = true; $('sc-cobrar').textContent = 'Guardando…';
+      let j; try { j = await postJ('{{ url_for('caja_facil_sin_control') }}', d); } catch (e) { j = { ok: false, errores: ['No hubo conexión. Toca Cobrar otra vez (no se registra doble).'] }; }
+      $('sc-cobrar').disabled = false; totalSC();
+      if (!j.ok) { $('sc-err').innerHTML = (j.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+      scUid = null;
+      $('sc-arma').style.display = 'none'; $('sc-ok').style.display = 'block';
+      $('sc-ok-folio').textContent = 'Venta ' + j.folio; $('sc-ok-total').textContent = 'Total ' + COP(j.total) + (j.saldo > 0 ? ' · contraentrega ' + COP(j.saldo) : '');
+      $('sc-ok-dev').style.display = j.cambio > 0 ? 'block' : 'none'; $('sc-ok-dev').textContent = 'Devuelta: ' + COP(j.cambio);
+      $('sc-ok-ticket').onclick = () => imprimirEnIframe(j.ticket);
+      $('sc-ok-guia').style.display = j.guia ? '' : 'none'; $('sc-ok-guia').onclick = () => imprimirEnIframe(j.guia);
+      $('sc-ok-edit').href = j.detalle.replace(/\/?$/, '/editar');
+      imprimirEnIframe(j.ticket); if (j.guia) imprimirEnIframe(j.guia);
+    });
+    $('sc-ok-nueva').addEventListener('click', () => { location.href = location.pathname + '#sincontrol'; location.reload(); });
+    lineas.push({ nombre: '', cant: '1', precio: '' }); pintaSC();
+  }
+
   // compré un repuesto
   if ($('cp-q')) {
     let t = null, precioTocado = false;
@@ -838,7 +1024,7 @@
 
   // contar la plata
   if ($('f-cerrar')) {
-    const esperado = {{ r.efectivo_esperado if r else 0 }}, base = {{ base_meta }};
+    const esperado = {{ esperado_principal if r else 0 }}, base = {{ base_meta }}, ESP_SC = {{ sc_t.efectivo if sc_t else 0 }};
     function contar() {
       let total = 0;
       document.querySelectorAll('[data-den]').forEach(i => total += num(i.value) * Number(i.dataset.den));
@@ -848,11 +1034,22 @@
       if (!algo) { res.className = 'cf-res'; res.textContent = 'Empieza a contar'; }
       else if (Math.abs(dif) < 1) { res.className = 'cf-res ok'; res.textContent = '✅ ¡Cuadró!'; }
       else { res.className = 'cf-res mal'; res.textContent = dif < 0 ? `Faltan ${COP(-dif)}` : `Sobran ${COP(dif)}`; }
-      $('cc-nota-box').style.display = algo && Math.abs(dif) >= 1 ? 'block' : 'none';
-      $('cc-nota').required = algo && Math.abs(dif) >= 1;
+      let difSC = 0;
+      if ($('sc-cc-total')) {
+        let tsc = 0; document.querySelectorAll('[data-sden]').forEach(i => tsc += num(i.value) * Number(i.dataset.sden));
+        $('sc-cc-total').textContent = COP(tsc); difSC = tsc - ESP_SC;
+        const algoSC = [...document.querySelectorAll('[data-sden]')].some(i => i.value.trim() !== ''), rs = $('sc-cc-res');
+        if (!algoSC && ESP_SC) { rs.className = 'cf-res'; rs.textContent = 'Empieza a contar'; }
+        else if (Math.abs(difSC) < 1) { rs.className = 'cf-res ok'; rs.textContent = '✅ ¡Cuadró!'; }
+        else { rs.className = 'cf-res mal'; rs.textContent = difSC < 0 ? `Faltan ${COP(-difSC)}` : `Sobran ${COP(difSC)}`; }
+      }
+      const malo = (algo && Math.abs(dif) >= 1) || Math.abs(difSC) >= 1;
+      $('cc-nota-box').style.display = malo ? 'block' : 'none';
+      $('cc-nota').required = malo;
       if ($('cc-sobre')) $('cc-sobre').innerHTML = algo ? `Deja <b>${COP(Math.min(total, base))}</b> de base en el cajón y mete <b>${COP(Math.max(total - base, 0))}</b> en el sobre.` : '';
     }
-    document.querySelectorAll('[data-den]').forEach(i => i.addEventListener('input', contar));
+    document.querySelectorAll('[data-den],[data-sden]').forEach(i => i.addEventListener('input', contar));
+    document.querySelectorAll('[data-sden]').forEach(i => i.addEventListener('focus', () => i.select()));
     // Enter pasa al siguiente billete (igual que Tab); al entrar a un campo se selecciona lo escrito
     const dens = [...document.querySelectorAll('[data-den]')];
     dens.forEach((i, k) => {
@@ -869,9 +1066,10 @@
     async function guardarConteo(manual) {
       clearTimeout(tg); if (!sucio && !manual) return;
       const cantidades = {}; dens.forEach(i => { const v = num(i.value); if (v) cantidades[i.dataset.den] = v; });
+      const sin_control = {}; document.querySelectorAll('[data-sden]').forEach(i => { const v = num(i.value); if (v) sin_control[i.dataset.sden] = v; });
       $('cc-estado').textContent = 'Guardando…';
       try {
-        const r = await fetch('{{ url_for('caja_guardar_conteo') }}', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ cantidades, nota: $('cc-nota').value }) });
+        const r = await fetch('{{ url_for('caja_guardar_conteo') }}', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ cantidades, sin_control, nota: $('cc-nota').value }) });
         const j = await r.json();
         sucio = false; try { localStorage.removeItem('ms_conteo_{{ turno.id }}'); } catch (e2) {}
         $('cc-estado').textContent = j.borrado ? 'Conteo vacío' : `✔ Conteo guardado · ${j.hora} · ${COP(j.total)}`;
@@ -882,10 +1080,11 @@
     }
     const marcar = () => { sucio = true; $('cc-estado').textContent = 'Cambios sin guardar…'; clearTimeout(tg); tg = setTimeout(() => guardarConteo(false), 1500); };
     dens.forEach(i => i.addEventListener('input', marcar)); $('cc-nota').addEventListener('input', marcar);
+    document.querySelectorAll('[data-sden]').forEach(i => i.addEventListener('input', marcar));
     $('cc-guardar').addEventListener('click', () => guardarConteo(true));
     $('cc-ceros').addEventListener('click', () => {
       if (!dens.some(i => num(i.value)) || !confirm('¿Poner todas las cantidades en cero? Se borra lo que ya contaste.')) { if (dens.some(i => num(i.value))) return; }
-      dens.forEach(i => i.value = ''); contar(); marcar(); dens[0].focus();
+      dens.forEach(i => i.value = ''); document.querySelectorAll('[data-sden]').forEach(i => i.value = ''); contar(); marcar(); dens[0].focus();
     });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarConteo(false); });
     window.addEventListener('pagehide', () => guardarConteo(false));
@@ -894,7 +1093,7 @@
       const loc = JSON.parse(localStorage.getItem('ms_conteo_{{ turno.id }}') || 'null');
       if (loc && !dens.some(i => i.value)) { dens.forEach(i => { if (loc.cantidades[i.dataset.den]) i.value = loc.cantidades[i.dataset.den]; }); $('cc-nota').value = loc.nota || ''; sucio = true; }
     } catch (e) {}
-    if (dens.some(i => i.value)) contar();
+    if (dens.some(i => i.value) || document.querySelector('[data-sden]')) contar();
     // calculadora (como la de Windows: cada operación se aplica al tocar la siguiente)
     const cd = $('calc-disp'), cm = $('calc-mem');
     let acc = null, op = null, cur = '0', nuevo = false, ultimo = null;

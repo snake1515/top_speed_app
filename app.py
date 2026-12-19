@@ -1529,13 +1529,37 @@ def venta_pago_medio(vid, pid):
 def venta_editar(vid):
     """Editar todo de una venta: cliente, repuestos, precios, cantidades y pagos (medio y valor)."""
     v = get_or_404(Venta, vid)
+    sc = es_sin_control(v)
+    if sc and not current_user.puede("admin") and v.fecha and v.fecha.date() != ahora().date():
+        msg = "Las ventas sin control solo se pueden editar el mismo día en que se hicieron. Pídele el cambio al administrador."
+        if request.method == "POST":
+            return jsonify(ok=False, errores=[msg]), 400
+        flash(msg, "err")
+        return redirect(url_for("venta_detalle", vid=vid))
     if request.method == "POST":
         d = request.get_json(silent=True) or {}
         cli = db.session.get(Cliente, int(d["cliente_id"])) if str(d.get("cliente_id") or "").isdigit() else None
+        temporales = []
+        if sc and d.get("items") is not None:
+            nuevos_items = []
+            for x in d.get("items") or []:
+                nm = " ".join(str(x.get("nombre") or "").upper().split())
+                if len(nm) < 2:
+                    return jsonify(ok=False, errores=["Escribe el nombre de cada repuesto."]), 400
+                p = producto_sin_control(nm, round(n(x.get("precio"))))
+                temporales.append(p)
+                nuevos_items.append({"producto_id": p.id, "cantidad": x.get("cantidad"), "precio": x.get("precio")})
+            for it in v.items:
+                if it.producto and it.producto.origen == "sin_control":
+                    it.producto.activo = True
+                    temporales.append(it.producto)
+            d["items"] = nuevos_items
         try:
             cambios = services.editar_venta(v, current_user, cli, d.get("cliente_nombre", ""), d.get("cliente_doc", ""),
                                             d.get("cliente_tel", ""), d.get("moto", ""), d.get("nota", ""),
                                             d.get("items"), d.get("pagos"))
+            for p in temporales:
+                p.activo = False
             if cambios:
                 avisar_cambio("Ventas", f"Venta {v.folio} editada por {current_user.nombre}", "\n".join(cambios[:15]),
                               url_for("venta_detalle", vid=v.id))
@@ -1555,9 +1579,10 @@ def venta_editar(vid):
     bloqueo = ("tiene devoluciones del cliente" if v.devuelto else "ya tiene factura electrónica" if v.fe_cufe
                else "tiene un descuento dado después de la venta" if v.desc_extra
                else "tiene repuestos de arrastre, por surtir o servicios"
-               if any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio) for it in v.items)
+               if any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio and it.producto.origen != "sin_control")
+                      for it in v.items)
                else "")
-    return render_template("venta_editar.html", v=v, medios=medios, items=items, pagos=pagos, bloqueo=bloqueo,
+    return render_template("venta_editar.html", v=v, medios=medios, items=items, pagos=pagos, bloqueo="" if sc else bloqueo, sin_control=sc,
                            cliente=cliente_json(v.cliente) if v.cliente else None, turno=turno_abierto())
 
 
@@ -2476,12 +2501,14 @@ def caja_guardar_conteo():
     d = request.get_json(silent=True) or {}
     cant = {str(int(k)): max(int(n(v)), 0) for k, v in (d.get("cantidades") or {}).items()
             if str(k).isdigit() and int(k) in DENOMINACIONES and n(v)}
-    if not cant and not (d.get("nota") or "").strip():
+    sc = {str(int(k)): max(int(n(v)), 0) for k, v in (d.get("sin_control") or {}).items()
+          if str(k).isdigit() and int(k) in DENOMINACIONES and n(v)}
+    if not cant and not sc and not (d.get("nota") or "").strip():
         t.conteo_guardado = None
         db.session.commit()
         return jsonify(ok=True, borrado=True)
     hora = ahora()
-    t.conteo_guardado = _json.dumps({"cantidades": cant, "nota": (d.get("nota") or "")[:500],
+    t.conteo_guardado = _json.dumps({"cantidades": cant, "sin_control": sc, "nota": (d.get("nota") or "")[:500],
                                      "por": current_user.nombre, "hora": hora.strftime("%d/%m/%Y %I:%M %p").lower()})
     db.session.commit()
     total = sum(int(k) * v for k, v in cant.items())
@@ -5758,6 +5785,47 @@ def partes_mov(m):
     return {"motivo": motivo.strip(), "nota": nota.strip(), "quien": quien}
 
 
+def sin_control_turno(t):
+    """Plata de las ventas «sin control» de una caja (su propio cuadre): efectivo, BOLD y lo demás."""
+    from models import PagoVenta, VentaItem
+    ef, bold = services.efectivo(), medio_bold()
+    ids = [x[0] for x in db.session.query(VentaItem.venta_id).join(Producto, Producto.id == VentaItem.producto_id)
+           .join(Venta, Venta.id == VentaItem.venta_id)
+           .filter(Producto.origen == "sin_control", Venta.turno_id == t.id).distinct().all()]
+    res = {"ventas": 0, "total": 0, "efectivo": 0, "bold": 0, "otros": 0, "credito": 0, "ids": ids}
+    if not ids:
+        return res
+    for v in Venta.query.filter(Venta.id.in_(ids)).all():
+        if v.anulada:
+            continue
+        res["ventas"] += 1
+        res["total"] += round(v.total or 0)
+        res["credito"] += round(max((v.total or 0) - (v.pagado or 0), 0))
+    for pg in PagoVenta.query.filter(PagoVenta.venta_id.in_(ids), PagoVenta.turno_id == t.id, PagoVenta.anulado.is_(False)).all():
+        clave = "efectivo" if pg.medio_id == ef.id else "bold" if bold and pg.medio_id == bold.id else "otros"
+        res[clave] += round(pg.valor or 0)
+    return res
+
+
+def es_sin_control(v):
+    return any(it.producto and it.producto.origen == "sin_control" for it in v.items)
+
+
+def producto_sin_control(nombre, precio):
+    """Repuesto oculto de «vender sin control» con ese nombre (se crea si no existe y queda activo mientras se registra)."""
+    nombre = " ".join(str(nombre or "").upper().split())[:160]
+    p = Producto.query.filter(Producto.origen == "sin_control", Producto.nombre == nombre).first()
+    if p is None:
+        p = Producto(nombre=nombre, codigo="SC-TMP-" + secrets.token_hex(4), precio_detal=precio, stock=0, costo_promedio=0,
+                     ultimo_costo=0, activo=True, servicio=True, origen="sin_control")
+        db.session.add(p)
+        db.session.flush()
+        p.codigo = f"SC-{p.id}"
+        p.actualizar_busqueda()
+    p.activo = True
+    return p
+
+
 def usa_caja_facil(usuario=None):
     """El cajero / vendedor trabaja con la caja sencilla; el administrador siempre ve la caja completa."""
     u = usuario or current_user
@@ -5837,7 +5905,11 @@ def caja_facil():
     if bold is not None:
         sm = services.saldos_caja_mayor().get(bold.id, {}).get("saldo", 0) or 0
         hoy = next((d.get("neto", d["ingresos"] - d.get("egresos", 0)) for d in r["medios"] if d["medio"].id == bold.id), 0) or 0
-        datos["bold_saldo"] = {"nombre": bold.nombre, "mayor": round(sm), "hoy": round(hoy), "total": round(sm + hoy)}
+        ing = next((d["ingresos"] for d in r["medios"] if d["medio"].id == bold.id), 0) or 0
+        datos["bold_saldo"] = {"nombre": bold.nombre, "mayor": round(sm), "hoy": round(hoy), "total": round(sm + hoy),
+                               "recibido_hoy": round(ing)}
+    datos["sc_t"] = sin_control_turno(t)
+    datos["esperado_principal"] = round((r["efectivo_esperado"] or 0) - datos["sc_t"]["efectivo"])
     compras_hoy = Compra.query.filter(Compra.fecha >= t.apertura, Compra.anulada.is_(False)).order_by(Compra.id.desc()).limit(40).all()
     datos.update(compras_hoy=compras_hoy)
     from models import adjuntos_de
@@ -5854,6 +5926,84 @@ def caja_facil():
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
+
+
+@app.route("/mi-caja/sin-control", methods=["POST"])
+@requiere("cajero")
+def caja_facil_sin_control():
+    """«Vender sin control»: el cajero escribe el repuesto, la cantidad y el precio, sin mirar el inventario.
+    Cada nombre queda como un repuesto «de servicio» oculto (no maneja stock ni costo) solo para el recibo y los informes."""
+    d = request.get_json(silent=True) or {}
+    uid = str(d.get("uid") or "").strip()[:40] or None
+    if uid:
+        ya = Venta.query.filter_by(uid=uid).first()
+        if ya is not None:
+            return _respuesta_venta(ya, repetida=True)
+    try:
+        lineas, errores = [], []
+        for x in d.get("lineas") or []:
+            nombre = " ".join(str(x.get("nombre") or "").upper().split())[:160]
+            q, pr = n(x.get("cantidad")), round(n(x.get("precio")))
+            if not nombre and not q and not pr:
+                continue
+            if len(nombre) < 2:
+                errores.append("Escribe el nombre de cada repuesto.")
+            if q <= 0:
+                errores.append("Las cantidades deben ser mayores a 0.")
+            if pr <= 0:
+                errores.append("Todos los repuestos deben tener precio.")
+            lineas.append((nombre, q, pr))
+        if not lineas:
+            errores.append("Agrega al menos un repuesto.")
+        medio = d.get("medio")
+        if medio not in ("efectivo", "bold", "contra"):
+            errores.append("Elige cómo paga: efectivo, BOLD o contraentrega.")
+        if errores:
+            raise ErrorNegocio(sorted(set(errores)))
+        cliente = db.session.get(Cliente, int(d["cliente_id"])) if str(d.get("cliente_id") or "").isdigit() else None
+        items, temporales = [], []
+        for nombre, q, pr in lineas:
+            p = producto_sin_control(nombre, pr)
+            temporales.append(p)
+            items.append({"producto_id": p.id, "cantidad": q, "precio": pr})
+        db.session.flush()
+        total = sum(q * pr for _, q, pr in lineas)
+        if medio == "efectivo":
+            parte = round(n(d.get("bold_parte")))       # pago mixto: una parte por BOLD y el resto en efectivo
+            pagos = []
+            if parte > 0:
+                bold = medio_bold()
+                if bold is None:
+                    raise ErrorNegocio("No hay un medio BOLD activo.")
+                if parte >= total:
+                    raise ErrorNegocio("Si todo fue por BOLD, elige BOLD.")
+                pagos.append({"medio_id": bold.id, "valor": parte})
+            pagos.append({"medio_id": services.efectivo().id, "valor": max(round(n(d.get("recibe"))), total - parte)})
+        elif medio == "bold":
+            bold = medio_bold()
+            if bold is None:
+                raise ErrorNegocio("No hay un medio BOLD activo.")
+            pagos = [{"medio_id": bold.id, "valor": total}]
+        else:
+            pagos = []
+        v = registrar_venta(current_user, items, pagos, cliente=cliente, cliente_nombre=d.get("cliente_nombre", ""),
+                            cliente_tel=d.get("cliente_tel", ""), credito=medio == "contra",
+                            nota=("Venta sin control · " + (d.get("nota") or "")).strip(" ·"))
+        if medio == "contra":
+            services.marcar_contraentrega(v, d.get("envio") or {}, current_user)
+        for p in temporales:          # quedan ocultos: no aparecen en búsquedas, catálogo ni inventario
+            p.activo = False
+        if uid:
+            v.uid = uid
+        avisar_cambio("Ventas", f"Venta sin control {v.folio} por {pesos(v.total)}",
+                      "\n".join(f"{cant(q)} × {nm} a {pesos(pr)}" for nm, q, pr in lineas[:15])
+                      + f"\nPago: {dict(efectivo='Efectivo', bold='BOLD', contra='Contraentrega').get(medio)} · {v.cliente_nombre}",
+                      url_for("venta_detalle", vid=v.id))
+        db.session.commit()
+    except ErrorNegocio as e:
+        db.session.rollback()
+        return jsonify(ok=False, errores=e.errores), 400
+    return _respuesta_venta(v)
 
 
 @app.route("/mi-caja/abrir", methods=["POST"])
@@ -6227,14 +6377,34 @@ def caja_facil_cerrar():
     if t is None:
         flash("No hay caja abierta.", "err")
         return redirect(url_for("caja_facil"))
-    denoms, total = {}, 0
+    denoms, total, sc_cont, sc_denoms = {}, 0, 0, {}
     for d in DENOMINACIONES:
         q = int(n(request.form.get(f"d_{d}")))
         if q > 0:
             denoms[str(d)] = q
             total += q * d
+        q2 = int(n(request.form.get(f"s_{d}")))
+        if q2 > 0:
+            sc_denoms[str(d)] = q2
+            sc_cont += q2 * d
+    nota = (request.form.get("nota") or "").strip()
+    sc = sin_control_turno(t)
     try:
-        cerrar_turno(t, current_user, total, denoms, request.form.get("nota"))
+        r0 = services.resumen_turno(t)
+        esp_sc = sc["efectivo"]
+        esp_pr = round((r0["efectivo_esperado"] or 0) - esp_sc)
+        dif_pr, dif_sc = round(total - esp_pr), round(sc_cont - esp_sc)
+        if (abs(dif_pr) >= 1 or abs(dif_sc) >= 1) and len(nota) < 3:
+            raise ErrorNegocio("La caja principal o la de «sin control» no cuadra: escribe qué pasó.")
+        if sc["ventas"] or sc_cont:
+            nota = (nota + " · " if nota else "") + (
+                f"Sin control: contado {pesos(sc_cont)} / debía {pesos(esp_sc)}"
+                + (f" (dif. {pesos(dif_sc)})" if abs(dif_sc) >= 1 else " (cuadró)")
+                + f" · BOLD sin control {pesos(sc['bold'])} · Principal: contado {pesos(total)} / debía {pesos(esp_pr)}"
+                + (f" (dif. {pesos(dif_pr)})" if abs(dif_pr) >= 1 else " (cuadró)"))
+        for k, q2 in sc_denoms.items():
+            denoms[k] = denoms.get(k, 0) + q2
+        cerrar_turno(t, current_user, total + sc_cont, denoms, nota[:300] or None)
         t.conteo_guardado = None
         db.session.commit()
         session["imprimir"] = url_for("turno_ticket", tid=t.id)
@@ -6268,6 +6438,10 @@ def caja_facil_cerrada(tid):
               f"{t.cierre:%d/%m/%Y %I:%M %p} · {t.usuario.nombre if t.usuario else ''}",
               f"Ventas: {r['num_ventas']} por {pesos(r['ventas_total'])}"]
     lineas += [f"{nom}: {pesos(v)}" for nom, v in otros]
+    sc = sin_control_turno(t)
+    if sc["ventas"]:
+        lineas.append(f"⚠️ Sin control: {sc['ventas']} venta(s) {pesos(sc['total'])} · efectivo {pesos(sc['efectivo'])} · BOLD {pesos(sc['bold'])}"
+                      + (f" · contraentrega {pesos(sc['credito'])}" if sc["credito"] else ""))
     extra = round(sum(m.valor for m in r["movs"] if m.tipo == "ingreso" and (m.categoria or "").startswith("Ingreso extra")))
     if extra:
         lineas.append(f"Ingresos extra (no ventas): {pesos(extra)}")
@@ -6278,7 +6452,7 @@ def caja_facil_cerrada(tid):
         lineas.append(f"Nota: {t.nota_cierre}")
     texto = "\n".join(lineas)
     return render_template("caja_facil_cerrada.html", t=t, r=r, sobre=sobre, queda=queda, otros=otros, gastos=gastos,
-                           compras=compras, estado=estado, texto=texto, wa=f"https://wa.me/?text={quote(texto)}")
+                           compras=compras, sc=sc, estado=estado, texto=texto, wa=f"https://wa.me/?text={quote(texto)}")
 
 
 @app.route("/")
