@@ -18,7 +18,7 @@
   <script>if (window.self !== window.top) document.documentElement.classList.add('embed');</script>
   {% block head %}{% endblock %}
 </head>
-<body>
+<body{% if FACIL %} class="facil"{% endif %}>
 {% include "_iconos.html" %}
 {% set ep = request.endpoint or '' %}
 <input type="checkbox" id="menu-toggle">
@@ -27,6 +27,30 @@
   <div class="brand"><img class="brand-logo" src="{{ url_for('logo', v=cfg.logo_v, f='c') }}" alt=""><div><b>{{ cfg.nombre }}</b></div></div>
   <label for="menu-toggle" aria-label="Abrir menú">☰</label>
 </header>
+{% if FACIL %}
+<header class="facil-bar no-print">
+  <a class="fb-marca" href="{{ url_for('caja_facil') }}"><img class="brand-logo" src="{{ url_for('logo', v=cfg.logo_v, f='c') }}" alt=""><span><b>{{ cfg.nombre }}</b><small>{% if TURNO %}Caja #{{ TURNO.numero }} · {% endif %}{{ current_user.nombre }}</small></span></a>
+  <nav class="fb-acc">
+    <a href="{{ url_for('caja_facil') }}" data-panel="vender" class="{{ 'on' if ep == 'caja_facil' }}">🛒 <span>Vender</span></a>
+    <a href="{{ url_for('caja_facil') }}#salidas" data-panel="salidas">💸 <span>Saqué plata</span></a>
+    <a href="{{ url_for('caja_facil') }}#compra" data-panel="compra">📦 <span>Compré repuesto</span></a>
+    <a href="{{ url_for('caja_facil') }}#contar" data-panel="contar">🧮 <span>Cerrar caja</span></a>
+    {% if MENSAJES_PEND %}<a href="{{ url_for('mensajes') }}" title="Mensajes">✉️ <span class="cnt">{{ MENSAJES_PEND }}</span></a>{% endif %}
+    <details class="fb-mas"><summary>☰ <span>Más</span></summary>
+      <div class="fb-menu">
+        <a href="{{ url_for('ventas') }}" class="{{ 'on' if ep.startswith('venta') }}">🧾 Ventas</a>
+        <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}">📦 Compras</a>
+        <a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}">💸 Registro de gastos</a>
+        <hr>
+        <a href="{{ url_for('ajustes') }}" class="fb-sec">⚙️ Ajustes de inventario</a>
+        <a href="{{ url_for('mensajes') }}" class="fb-sec">✉️ Mensajes</a>
+        <a href="{{ url_for('cuenta') }}" class="fb-sec">🔑 Mi clave</a>
+        <a href="{{ url_for('logout') }}" class="fb-sec">↩ Salir</a>
+      </div>
+    </details>
+  </nav>
+</header>
+{% endif %}
 <div class="layout">
   <aside class="sidebar">
     <div class="brand"><img class="brand-logo" src="{{ url_for('logo', v=cfg.logo_v, f='c') }}" alt=""><div><b>{{ cfg.nombre }}</b><small>{{ cfg.eslogan or 'Repuestos para tu moto' }}</small></div></div>
@@ -323,7 +347,7 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && m.classList.contains('on')) cerrar(); });
   })();
 </script>
-{% if ep not in ('pos', 'login', 'configuracion', 'panel') %}<script>
+{% if ep not in ('pos', 'login', 'configuracion', 'panel', 'caja_facil') %}<script>
   // 🔎 buscador por palabra en cualquier lista: filtra filas y tarjetas de la página (sin tildes, todas las palabras)
   (() => {
     const main = document.querySelector('main.main'); if (!main) return;

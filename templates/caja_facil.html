@@ -16,7 +16,12 @@
   .cf-sum div { background: var(--panel); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); }
   .cf-sum small { display: block; color: var(--muted); font-weight: 600; }
   .cf-sum b { font: 700 1.5rem var(--cond); }
-  .cf-panel { display: none; } .cf-panel.on { display: block; }
+  .cf-panel { display: none; scroll-margin-top: 70px; } .cf-panel.on { display: block; } #vender { scroll-margin-top: 70px; }
+  .cf-linea { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .95rem; color: var(--muted); margin: 0 0 12px; }
+  .cf-linea b { color: var(--ink); font: 700 1.1rem var(--cond); margin-left: 4px; }
+  .cf-link { display: inline-block; margin: 8px 0 2px; font-weight: 700; font-size: .9rem; }
+  .cf-hoy summary { cursor: pointer; padding: 4px 0; } .cf-hoy[open] summary { margin-bottom: 8px; }
+  #vender .cf-q input { font-size: 1.25rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
   .chip { display: inline-block; border: 0 !important; padding: 0 !important; margin: 0 !important; background: none !important; box-shadow: none !important; }
   .chip input { display: none; }
@@ -89,112 +94,14 @@
     </form>
   </div>
 {% else %}
-  <h1>Mi caja</h1>
-  <p class="cf-sub">Caja #{{ turno.numero }} abierta {{ turno.apertura.strftime('%I:%M %p') if turno.apertura else '' }} con {{ pesos(turno.base) }} de base</p>
-
+  <div class="cf-linea">
+    <span>En el cajón <b>{{ pesos(r.efectivo_esperado) }}</b></span>
+    <span>{{ r.num_ventas }} venta{{ '' if r.num_ventas == 1 else 's' }} <b>{{ pesos(r.ventas_total) }}</b></span>
+    {% for nom, v in por_medio %}<span>{{ nom }} <b>{{ pesos(v) }}</b></span>{% endfor %}
+  </div>
   {% if request.args.get('vender') %}
   <div class="flash ok" id="ya-inv" data-q="{{ request.args.get('vender') }}" data-id="{{ request.args.get('vid') }}">Ya está en el inventario. <a href="#" id="ya-vender">🛒 Agregarlo a la venta →</a></div>
   {% endif %}
-
-  <div class="cf-sum">
-    <div><small>Plata que debe haber en el cajón</small><b>{{ pesos(r.efectivo_esperado) }}</b></div>
-    <div><small>Ventas de hoy</small><b>{{ r.num_ventas }}</b> <span class="muted">· {{ pesos(r.ventas_total) }}</span></div>
-    <div><small>Por bancos (no está en el cajón)</small>{% if por_medio %}{% for nom, v in por_medio %}<div style="padding:0;box-shadow:none">{{ nom }} <b style="font-size:1rem">{{ pesos(v) }}</b></div>{% endfor %}{% else %}<b>$ 0</b>{% endif %}</div>
-  </div>
-
-  <div class="cf-grid">
-    <button type="button" class="cf-big main" data-panel="vender"><span class="e">🛒</span>Vender</button>
-    <button type="button" class="cf-big" data-panel="salidas"><span class="e">💸</span>Saqué plata</button>
-    <button type="button" class="cf-big" data-panel="compra"><span class="e">📦</span>Compré un repuesto</button>
-    <button type="button" class="cf-big" data-panel="contar"><span class="e">🧮</span>Contar y cerrar</button>
-  </div>
-
-  <!-- vender -->
-  <section class="card cf-panel" id="vender">
-    <div id="v-off" class="flash warn" style="display:none"></div>
-    <div id="v-arma">
-      <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto: nombre, código o moto" autocomplete="off"></div>
-      <div id="vb-res" class="cf-vres" style="display:none"></div>
-
-      <div id="v-vacio" class="muted" style="text-align:center;padding:18px 0 6px">Busca el repuesto y tócalo para agregarlo a la venta.</div>
-      <div id="v-items"></div>
-      <div id="v-extra" style="display:none">
-        <div class="v-row"><span>🔧 Mano de obra del mecánico <small class="muted">(opcional)</small></span><input class="input v-num" id="v-mo" inputmode="numeric" placeholder="0"></div>
-        <div class="v-total"><span>Total</span><b id="v-total">$ 0</b></div>
-
-        <label class="muted" style="font-weight:600">¿Cómo paga?</label>
-        <div class="v-medios">
-          <button type="button" data-medio="efectivo"><span>💵</span>Efectivo</button>
-          <button type="button" data-medio="bold"><span>💳</span>BOLD<small>Transferencias y QR</small></button>
-          <button type="button" data-medio="credito"><span>📒</span>Crédito<small>{{ 30 }} días</small></button>
-          <button type="button" data-medio="contra"><span>📦</span>Contraentrega<small>{{ cfg.guia_transportadora or 'Interrapidísimo' }}</small></button>
-        </div>
-
-        <div id="m-efectivo" class="v-sub" style="display:none">
-          <div class="v-row"><span>¿Con cuánto pagó?</span><input class="input v-num big" id="v-recibe" inputmode="numeric" placeholder="0"></div>
-          <div class="v-rapido" id="v-rapido"></div>
-          <label class="check" style="margin-top:6px"><input type="checkbox" id="v-mixto"> Una parte la pagó por BOLD</label>
-          <div class="v-row" id="v-mixto-box" style="display:none"><span>Valor por BOLD</span><input class="input v-num" id="v-bold-parte" inputmode="numeric" placeholder="0"></div>
-          <div class="v-dev" id="v-dev"></div>
-        </div>
-        <div id="m-bold" class="v-sub" style="display:none">
-          <div class="v-row"><span>Referencia o últimos dígitos <small class="muted">(opcional)</small></span><input class="input" id="v-ref" style="max-width:200px"></div>
-        </div>
-        <div id="m-cliente" class="v-sub" style="display:none">
-          <div id="v-cli-sel" class="cf-sel" style="display:none"><span id="v-cli-txt"></span><button type="button" class="btn ghost sm" id="v-cli-quitar">Cambiar</button></div>
-          <div id="v-cli-busca">
-            <label>Cliente <small class="muted">(obligatorio)</small></label>
-            <input class="input" id="v-cli-q" placeholder="Busca por nombre, cédula o celular" autocomplete="off">
-            <div class="cf-res-list" id="v-cli-res" style="display:none"></div>
-          </div>
-          <div id="v-cli-nuevo" style="display:none" class="v-nuevo">
-            <b>🆕 Cliente nuevo</b>
-            <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:6px">
-              <input class="input" id="nc-nombre" placeholder="Nombre completo">
-              <input class="input" id="nc-doc" placeholder="Cédula / NIT" inputmode="numeric">
-              <input class="input" id="nc-tel" placeholder="Celular" inputmode="tel">
-            </div>
-            <button type="button" class="btn sm ok" id="nc-guardar" style="margin-top:6px">Guardar cliente</button>
-          </div>
-          <div id="m-credito-extra" style="display:none">
-            <div class="v-row"><span>Abono en efectivo <small class="muted">(opcional)</small></span><input class="input v-num" id="v-abono" inputmode="numeric" placeholder="0"></div>
-            <p class="hint" id="v-cred-txt"></p>
-          </div>
-          <div id="m-contra-extra" style="display:none">
-            <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
-              <div class="field"><label>Celular para la guía</label><input class="input" id="e-tel" inputmode="tel"></div>
-              <div class="field"><label>Ciudad destino</label><input class="input" id="e-ciudad" placeholder="Ej. Lebrija, Santander"></div>
-            </div>
-            <div class="field"><label>Dirección de entrega</label><input class="input" id="e-dir" placeholder="Dirección u «Oficina Interrapidísimo»"></div>
-            <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
-              <div class="field"><label>Transportadora</label><input class="input" id="e-transp" value="{{ cfg.guia_transportadora or 'INTERRAPIDISIMO' }}"></div>
-              <div class="field"><label>Nota para la guía <small class="muted">(opcional)</small></label><input class="input" id="e-nota"></div>
-            </div>
-            <label class="check"><input type="checkbox" id="e-mas" checked> El cliente paga también el envío («más envío»)</label>
-            <p class="hint">La venta queda a crédito del cliente hasta que la transportadora pague. Se imprime la guía al terminar.</p>
-          </div>
-        </div>
-        <div class="field" style="margin-top:10px"><input class="input" id="v-nota" placeholder="Nota (opcional): placa, garantía…"></div>
-        <div id="v-err"></div>
-        <button type="button" class="btn lg ok" style="width:100%" id="v-cobrar" disabled>Cobrar</button>
-      </div>
-    </div>
-
-    <div id="v-ok" style="display:none;text-align:center">
-      <div style="font-size:2.4rem">✅</div>
-      <h2 id="ok-folio" style="margin:4px 0"></h2>
-      <div id="ok-total" class="muted"></div>
-      <div id="ok-dev" class="v-dev big" style="display:none"></div>
-      <div id="ok-saldo" class="flash warn" style="display:none;margin-top:8px"></div>
-      <div class="v-okbtns">
-        <button type="button" class="btn sec" id="ok-ticket">🖨 Imprimir recibo</button>
-        <button type="button" class="btn sec" id="ok-guia" style="display:none">📦 Imprimir guía</button>
-        <button type="button" class="btn sec" id="ok-guia-h" style="display:none">📄 Guía en hoja</button>
-        <a class="btn sec" id="ok-wa" target="_blank" rel="noopener" style="display:none">📲 Recibo por WhatsApp</a>
-      </div>
-      <button type="button" class="btn lg ok" style="width:100%;margin-top:10px" id="ok-nueva">Nueva venta</button>
-    </div>
-  </section>
 
   <!-- saqué plata -->
   <section class="card cf-panel" id="salidas">
@@ -274,9 +181,99 @@
     </form>
   </section>
 
+  <!-- vender -->
+  <section class="card" id="vender">
+    <div id="v-off" class="flash warn" style="display:none"></div>
+    <div id="v-arma">
+      <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto: nombre, código o moto" autocomplete="off"></div>
+      <div id="vb-res" class="cf-vres" style="display:none"></div>
+
+      <div id="v-vacio" class="muted" style="text-align:center;padding:18px 0 6px">Busca el repuesto y tócalo para agregarlo a la venta.</div>
+      <div id="v-items"></div>
+      <div id="v-extra" style="display:none">
+        <a href="#" id="v-extra-ver" class="cf-link">+ Mano de obra / nota</a>
+        <div id="v-extra2" style="display:none">
+          <div class="v-row"><span>🔧 Mano de obra del mecánico</span><input class="input v-num" id="v-mo" inputmode="numeric" placeholder="0"></div>
+          <div class="field" style="margin:6px 0 0"><input class="input" id="v-nota" placeholder="Nota (opcional): placa, garantía…"></div>
+        </div>
+        <div class="v-total"><span>Total</span><b id="v-total">$ 0</b></div>
+
+        <label class="muted" style="font-weight:600">¿Cómo paga?</label>
+        <div class="v-medios">
+          <button type="button" data-medio="efectivo"><span>💵</span>Efectivo</button>
+          <button type="button" data-medio="bold"><span>💳</span>BOLD<small>Transferencias y QR</small></button>
+          <button type="button" data-medio="credito"><span>📒</span>Crédito<small>{{ 30 }} días</small></button>
+          <button type="button" data-medio="contra"><span>📦</span>Contraentrega<small>{{ cfg.guia_transportadora or 'Interrapidísimo' }}</small></button>
+        </div>
+
+        <div id="m-efectivo" class="v-sub" style="display:none">
+          <div class="v-row"><span>¿Con cuánto pagó?</span><input class="input v-num big" id="v-recibe" inputmode="numeric" placeholder="0"></div>
+          <div class="v-rapido" id="v-rapido"></div>
+          <label class="check" style="margin-top:6px"><input type="checkbox" id="v-mixto"> Una parte la pagó por BOLD</label>
+          <div class="v-row" id="v-mixto-box" style="display:none"><span>Valor por BOLD</span><input class="input v-num" id="v-bold-parte" inputmode="numeric" placeholder="0"></div>
+          <div class="v-dev" id="v-dev"></div>
+        </div>
+        <div id="m-bold" class="v-sub" style="display:none">
+          <div class="v-row"><span>Referencia o últimos dígitos <small class="muted">(opcional)</small></span><input class="input" id="v-ref" style="max-width:200px"></div>
+        </div>
+        <div id="m-cliente" class="v-sub" style="display:none">
+          <div id="v-cli-sel" class="cf-sel" style="display:none"><span id="v-cli-txt"></span><button type="button" class="btn ghost sm" id="v-cli-quitar">Cambiar</button></div>
+          <div id="v-cli-busca">
+            <label>Cliente <small class="muted">(obligatorio)</small></label>
+            <input class="input" id="v-cli-q" placeholder="Busca por nombre, cédula o celular" autocomplete="off">
+            <div class="cf-res-list" id="v-cli-res" style="display:none"></div>
+          </div>
+          <div id="v-cli-nuevo" style="display:none" class="v-nuevo">
+            <b>🆕 Cliente nuevo</b>
+            <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:6px">
+              <input class="input" id="nc-nombre" placeholder="Nombre completo">
+              <input class="input" id="nc-doc" placeholder="Cédula / NIT" inputmode="numeric">
+              <input class="input" id="nc-tel" placeholder="Celular" inputmode="tel">
+            </div>
+            <button type="button" class="btn sm ok" id="nc-guardar" style="margin-top:6px">Guardar cliente</button>
+          </div>
+          <div id="m-credito-extra" style="display:none">
+            <div class="v-row"><span>Abono en efectivo <small class="muted">(opcional)</small></span><input class="input v-num" id="v-abono" inputmode="numeric" placeholder="0"></div>
+            <p class="hint" id="v-cred-txt"></p>
+          </div>
+          <div id="m-contra-extra" style="display:none">
+            <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+              <div class="field"><label>Celular para la guía</label><input class="input" id="e-tel" inputmode="tel"></div>
+              <div class="field"><label>Ciudad destino</label><input class="input" id="e-ciudad" placeholder="Ej. Lebrija, Santander"></div>
+            </div>
+            <div class="field"><label>Dirección de entrega</label><input class="input" id="e-dir" placeholder="Dirección u «Oficina Interrapidísimo»"></div>
+            <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+              <div class="field"><label>Transportadora</label><input class="input" id="e-transp" value="{{ cfg.guia_transportadora or 'INTERRAPIDISIMO' }}"></div>
+              <div class="field"><label>Nota para la guía <small class="muted">(opcional)</small></label><input class="input" id="e-nota"></div>
+            </div>
+            <label class="check"><input type="checkbox" id="e-mas" checked> El cliente paga también el envío («más envío»)</label>
+            <p class="hint">La venta queda a crédito del cliente hasta que la transportadora pague. Se imprime la guía al terminar.</p>
+          </div>
+        </div>
+        <div id="v-err"></div>
+        <button type="button" class="btn lg ok" style="width:100%" id="v-cobrar" disabled>Cobrar</button>
+      </div>
+    </div>
+
+    <div id="v-ok" style="display:none;text-align:center">
+      <div style="font-size:2.4rem">✅</div>
+      <h2 id="ok-folio" style="margin:4px 0"></h2>
+      <div id="ok-total" class="muted"></div>
+      <div id="ok-dev" class="v-dev big" style="display:none"></div>
+      <div id="ok-saldo" class="flash warn" style="display:none;margin-top:8px"></div>
+      <div class="v-okbtns">
+        <button type="button" class="btn sec" id="ok-ticket">🖨 Imprimir recibo</button>
+        <button type="button" class="btn sec" id="ok-guia" style="display:none">📦 Imprimir guía</button>
+        <button type="button" class="btn sec" id="ok-guia-h" style="display:none">📄 Guía en hoja</button>
+        <a class="btn sec" id="ok-wa" target="_blank" rel="noopener" style="display:none">📲 Recibo por WhatsApp</a>
+      </div>
+      <button type="button" class="btn lg ok" style="width:100%;margin-top:10px" id="ok-nueva">Nueva venta</button>
+    </div>
+  </section>
+
   <!-- ventas de hoy -->
-  <section class="card" style="margin-top:14px">
-    <h2>Ventas de hoy</h2>
+  <details class="card cf-hoy" style="margin-top:14px">
+    <summary><b>{% if ventas|length == 1 %}Ver la venta de hoy{% else %}Ver las {{ ventas|length }} ventas de hoy{% endif %}</b> <span class="muted">· corregir medio de pago o editar</span></summary>
     {% if ventas %}
     <ul class="cf-list">{% for v in ventas %}
       <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}">✎ Editar</a>{% endif %} <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'Cliente de mostrador' }}</small>
@@ -293,7 +290,7 @@
     {% endfor %}</ul>
     <p class="hint">¿Marcaste mal cómo pagó el cliente? Cámbialo en la lista: el cuadre se corrige solo.</p>
     {% else %}<p class="muted">Todavía no hay ventas en esta caja.</p>{% endif %}
-  </section>
+  </details>
 {% endif %}
 </div>
 {% endblock %}
@@ -313,13 +310,16 @@
     botones.forEach(b => b.classList.toggle('on', b.dataset.panel === id));
     if (scroll && $(id)) $(id).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  botones.forEach(b => b.addEventListener('click', () => {
-    const ya = $(b.dataset.panel) && $(b.dataset.panel).classList.contains('on');
+  botones.forEach(b => b.addEventListener('click', e => {
+    if (!$(b.dataset.panel)) return;   // sin caja abierta: deja que el enlace navegue
+    e.preventDefault();
+    if (b.dataset.panel === 'vender') { abrir('', false); history.replaceState(null, '', location.pathname); $('vender').scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('vb-q') && $('vb-q').focus(), 300); return; }
+    const ya = $(b.dataset.panel).classList.contains('on');
     abrir(ya ? '' : b.dataset.panel, !ya); history.replaceState(null, '', ya ? location.pathname : '#' + b.dataset.panel);
   }));
   const h = location.hash.replace('#', '');
   if (h && $(h) && $(h).classList.contains('cf-panel')) abrir(h, false);
-  else if ($('vender')) abrir('vender', false);
+  else if ($('vb-q')) setTimeout(() => $('vb-q').focus(), 50);
 
   // ======================= vender aquí mismo
   const CSRF = document.querySelector('meta[name=csrf]')?.content || '';
@@ -406,6 +406,7 @@
       if (!(Number(p.stock) > 0) && !confirm(`El sistema dice que no quedan «${p.nombre}». ¿Venderlo de todas formas?`)) return;
       const ya = carrito.find(it => it.p.id === p.id);
       if (ya) ya.cantidad++; else carrito.push({ p, cantidad: 1, precio: Number(p.detal) || 0 });
+      if (!medio) { const b = document.querySelector('[data-medio=efectivo]'); if (b) setTimeout(() => { b.click(); $('vb-q').focus(); }, 0); }
       $('vb-q').value = ''; $('vb-res').style.display = 'none'; pintarCarrito(); $('vb-q').focus();
     }
     function pintaRes(lista, q) {
@@ -440,6 +441,7 @@
     });
     $('vb-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const it = $('vb-res').querySelector('.it'); if (it) it.click(); } });
     $('v-mo').addEventListener('input', recalcular);
+    $('v-extra-ver').addEventListener('click', e => { e.preventDefault(); $('v-extra2').style.display = 'block'; $('v-extra-ver').style.display = 'none'; $('v-mo').focus(); });
 
     // medios de pago
     document.querySelectorAll('[data-medio]').forEach(b => b.addEventListener('click', () => {
@@ -564,7 +566,7 @@
     });
     if ($('ya-vender')) $('ya-vender').addEventListener('click', async e => {
       e.preventDefault(); const q = $('ya-inv').dataset.q, id = Number($('ya-inv').dataset.id);
-      try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); const p = (await r.json()).find(x => Number(x.id) === id); if (p) { abrir('vender', true); agregar(p); $('ya-inv').remove(); } } catch (err) {}
+      try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); const p = (await r.json()).find(x => Number(x.id) === id); if (p) { agregar(p); $('ya-inv').remove(); } } catch (err) {}
     });
     $('ok-nueva').addEventListener('click', () => {
       if (!sinRed && !ultimaOff && navigator.onLine) { location.href = location.pathname + '#vender'; location.reload(); return; }
