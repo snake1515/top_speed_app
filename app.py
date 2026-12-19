@@ -5737,6 +5737,26 @@ MOTIVO_A_CATEGORIA = {"almuerzo": "Alimentación", "comida": "Alimentación", "t
 PROVEEDOR_CALLE = "Compra en la calle"
 
 
+def partes_mov(m):
+    """Separa motivo, nota y quién de un ingreso extra o una salida de caja menor (para el formulario de edición)."""
+    quien = m.beneficiario or ""
+    if (m.categoria or "").startswith("Ingreso extra"):
+        motivo = m.categoria.replace("Ingreso extra · ", "", 1)
+        resto = (m.concepto or "").replace(f"Ingreso extra · {motivo}", "", 1)
+        if quien and resto.endswith(f" · {quien}"):
+            resto = resto[: -len(f" · {quien}")]
+        nota = resto[2:] if resto.startswith(": ") else resto.strip()
+    else:
+        txt = m.concepto or ""
+        for pref in ("Caja menor · ",):
+            if txt.startswith(pref):
+                txt = txt[len(pref):]
+        if (m.categoria or "") and txt.startswith(m.categoria.replace("Caja menor · ", "") + ": "):
+            txt = txt.split(": ", 1)[1]
+        motivo, _, nota = txt.partition(": ")
+    return {"motivo": motivo.strip(), "nota": nota.strip(), "quien": quien}
+
+
 def usa_caja_facil(usuario=None):
     """El cajero / vendedor trabaja con la caja sencilla; el administrador siempre ve la caja completa."""
     u = usuario or current_user
@@ -5801,6 +5821,7 @@ def caja_facil():
     salidas.sort(key=lambda m: m.id, reverse=True)
     ingresos = sorted([m for m in r["movs"] if m.tipo == "ingreso" and m.origen == "manual" and (m.categoria or "").startswith("Ingreso extra")],
                       key=lambda m: m.id, reverse=True)
+    datos["info_mov"] = {m.id: partes_mov(m) for m in ingresos + salidas}
     mo = ManoObra.query.filter(ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).order_by(ManoObra.id).all()
     ef = services.efectivo()
     por_medio = []
@@ -5925,6 +5946,83 @@ def caja_facil_ingreso_borrar(mid):
         db.session.rollback()
         errores_flash(e)
     return redirect(url_for("caja_facil") + "#ingresos")
+
+
+@app.route("/mi-caja/ingreso/<int:mid>/editar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_ingreso_editar(mid):
+    """Corrige un ingreso extra: se reversa el anterior y se registra de nuevo con los datos corregidos."""
+    m = get_or_404(MovCaja, mid)
+    t = turno_abierto()
+    f = request.form
+    try:
+        if t is None or m.turno_id != t.id or m.tipo != "ingreso" or not (m.categoria or "").startswith("Ingreso extra") or m.anulado:
+            raise ErrorNegocio("Solo se pueden editar los ingresos de la caja abierta.")
+        motivo = (f.get("motivo") or "").strip()[:30]
+        nota = (f.get("nota") or "").strip()[:150]
+        quien = (f.get("quien") or "").strip()[:120]
+        valor = round(n(f.get("valor")))
+        medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if str(f.get("medio_id") or "").isdigit() else None
+        bold = medio_bold()
+        if not motivo or valor <= 0:
+            raise ErrorNegocio("Escribe de qué es y cuánto entró.")
+        if medio is None or medio.id not in (services.efectivo().id, bold.id if bold else -1):
+            raise ErrorNegocio("Elige cómo entró la plata: efectivo o BOLD.")
+        antes = f"{m.concepto} · {pesos(m.valor)} · {m.medio.nombre}"
+        services.reversar_mov_caja(m, current_user, "Ingreso extra corregido en Mi caja")
+        concepto = f"Ingreso extra · {motivo}" + (f": {nota}" if nota else "") + (f" · {quien}" if quien else "")
+        m2 = mov_caja("ingreso", valor, medio, concepto[:200], "manual", None, current_user.id)
+        m2.categoria = f"Ingreso extra · {motivo}"[:60]
+        m2.beneficiario = quien or None
+        avisar_cambio("Caja", "Ingreso extra corregido en Mi caja", f"Antes: {antes}\nAhora: {concepto} · {pesos(valor)} · {medio.nombre}",
+                      url_for("caja"))
+        db.session.commit()
+        flash(f"Ingreso corregido: {pesos(valor)} por «{motivo}» ({medio.nombre}).", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#ingresos")
+
+
+@app.route("/mi-caja/saque/<int:mid>/editar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_saque_editar(mid):
+    """Corrige una salida (gasto de caja menor): se reversa la anterior y se registra de nuevo; la foto se conserva."""
+    from models import Adjunto
+    m = get_or_404(MovCaja, mid)
+    t = turno_abierto()
+    f = request.form
+    try:
+        if t is None or m.turno_id != t.id or m.origen != "caja_menor" or m.anulado:
+            raise ErrorNegocio("Solo se pueden editar las salidas de la caja abierta.")
+        motivo = (f.get("motivo") or "").strip()[:30]
+        nota = (f.get("nota") or "").strip()[:150]
+        quien = (f.get("quien") or "").strip()[:120]
+        valor = round(n(f.get("valor")))
+        if not motivo or valor <= 0:
+            raise ErrorNegocio("Escribe en qué se gastó y cuánto.")
+        if motivo.lower() == "otro" and len(nota) < 3:
+            raise ErrorNegocio("Cuando es «Otro», escribe en qué se gastó.")
+        antes = f"{m.concepto} · {pesos(m.valor)}"
+        gasto_viejo = m.ref_id
+        services.reversar_mov_caja(m, current_user, "Salida corregida en Mi caja")
+        concepto = motivo + (f": {nota}" if nota else "")
+        m2 = services.egreso_caja(current_user, "caja_menor", valor, services.efectivo(), concepto,
+                                  categoria=categoria_de_motivo(motivo), beneficiario=quien)
+        if gasto_viejo and m2 is not None and m2.ref_id:
+            Adjunto.query.filter_by(entidad="gasto", ref_id=gasto_viejo).update({"ref_id": m2.ref_id})
+        foto = request.files.get("foto")
+        if foto and foto.filename and m2 is not None:
+            datos_f = foto.read()
+            if datos_f and len(datos_f) <= 6 * 1024 * 1024:
+                services.adjuntar("gasto", m2.ref_id, datos_f, foto.mimetype or "image/jpeg", foto.filename)
+        avisar_cambio("Caja", "Gasto de caja corregido en Mi caja", f"Antes: {antes}\nAhora: {concepto} · {pesos(valor)}", url_for("caja"))
+        db.session.commit()
+        flash(f"Salida corregida: {pesos(valor)} por «{concepto}».", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#salidas")
 
 
 @app.route("/mi-caja/saque/<int:mid>/borrar", methods=["POST"])

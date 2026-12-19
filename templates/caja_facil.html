@@ -154,8 +154,22 @@
     <ul class="cf-list">{% for m in salidas %}
       <li style="flex-wrap:wrap"><div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · ' ~ m.folio_vale if m.folio_vale }}</small></div>
         <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(m.valor) }}</b><button type="button" class="btn ghost sm cf-tg" data-t="sd-{{ m.id }}">Detalle ▾</button>
-        {% if m.origen == 'caja_menor' %}<form method="post" action="{{ url_for('caja_facil_saque_borrar', mid=m.id) }}" onsubmit="return confirm('¿Quitar esta salida? Si el valor estaba mal, la vuelves a registrar.')">
+        {% if m.origen == 'caja_menor' %}<button type="button" class="btn ghost sm cf-tg" data-t="se-{{ m.id }}">✎ Editar</button><form method="post" action="{{ url_for('caja_facil_saque_borrar', mid=m.id) }}" onsubmit="return confirm('¿Quitar esta salida? Si el valor estaba mal, la vuelves a registrar.')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar (se equivocó)">✕ Quitar</button></form>{% endif %}</div>
+        {% if m.origen == 'caja_menor' %}{% set im = info_mov.get(m.id, {}) %}
+        <form class="cf-det v-sub" id="se-{{ m.id }}" hidden method="post" enctype="multipart/form-data" action="{{ url_for('caja_facil_saque_editar', mid=m.id) }}"
+              data-confirm="¿Guardar los cambios de esta salida? La anterior se reversa y queda la corregida.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="chips">{% set ns = namespace(ok=false) %}{% for mo in motivos %}<label class="chip"><input type="radio" name="motivo" value="{{ mo }}" {% if mo|lower == (im.motivo or '')|lower %}checked{% set ns.ok = true %}{% endif %}><span>{{ mo }}</span></label>{% endfor %}
+            {% if not ns.ok and im.motivo %}<label class="chip"><input type="radio" name="motivo" value="{{ im.motivo }}" checked><span>{{ im.motivo }}</span></label>{% endif %}</div>
+          <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>¿Cuánto?</label><input class="input" name="valor" value="{{ '{:,.0f}'.format(m.valor).replace(',', '.') }}" inputmode="numeric" data-pesos></div>
+            <div class="field"><label>¿A quién se le pagó?</label><input class="input" name="quien" value="{{ im.quien or '' }}"></div>
+          </div>
+          <div class="field"><label>Nota</label><input class="input" name="nota" value="{{ im.nota or '' }}"></div>
+          <div class="field"><label>📷 Cambiar o agregar foto (opcional)</label><input class="input" type="file" name="foto" accept="image/*" capture="environment"></div>
+          <button class="btn ok">Guardar cambios</button>
+        </form>{% endif %}
         <div class="cf-det" id="sd-{{ m.id }}" hidden>
           {% set cc = compras_salida.get(m.ref_id) if m.origen in ('compra', 'proveedor') else none %}
           {% if cc %}
@@ -266,8 +280,34 @@
     <ul class="cf-list">{% for m in ingresos %}
       <li style="flex-wrap:wrap"><div><b>{{ m.concepto|replace('Ingreso extra · ', '') }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · registró ' ~ m.usuario.nombre if m.usuario }}</small></div>
         <div style="display:flex;gap:8px;align-items:center"><b style="color:var(--ok)">+ {{ pesos(m.valor) }}</b>
+          <button type="button" class="btn ghost sm cf-tg" data-t="id-{{ m.id }}">Detalle ▾</button>
+          <button type="button" class="btn ghost sm cf-tg" data-t="ie-{{ m.id }}">✎ Editar</button>
           <form method="post" action="{{ url_for('caja_facil_ingreso_borrar', mid=m.id) }}" data-confirm="¿Quitar este ingreso de {{ pesos(m.valor) }}? Si el valor estaba mal, lo vuelves a registrar.">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">✕ Quitar</button></form></div></li>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm">✕ Quitar</button></form></div>
+        {% set im = info_mov.get(m.id, {}) %}
+        <div class="cf-det" id="id-{{ m.id }}" hidden>
+          <div class="cf-dl"><span>De qué es</span><b>{{ im.motivo }}</b></div>
+          {% if im.nota %}<div class="cf-dl"><span>Nota</span><b>{{ im.nota }}</b></div>{% endif %}
+          {% if im.quien %}<div class="cf-dl"><span>Quién pagó</span><b>{{ im.quien }}</b></div>{% endif %}
+          <div class="cf-dl"><span>Cómo entró</span><b>{{ m.medio.nombre }}</b></div>
+          <div class="cf-dl"><span>Hora · registró</span><b>{{ m.fecha.strftime('%I:%M %p') }} · {{ m.usuario.nombre if m.usuario else '' }}</b></div>
+        </div>
+        <form class="cf-det v-sub" id="ie-{{ m.id }}" hidden method="post" action="{{ url_for('caja_facil_ingreso_editar', mid=m.id) }}"
+              data-confirm="¿Guardar los cambios de este ingreso? El anterior se reversa y queda el corregido.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="chips">{% set ns = namespace(ok=false) %}{% for mo in motivos_ing %}<label class="chip"><input type="radio" name="motivo" value="{{ mo }}" {% if mo|lower == (im.motivo or '')|lower %}checked{% set ns.ok = true %}{% endif %}><span>{{ mo }}</span></label>{% endfor %}
+            {% if not ns.ok and im.motivo %}<label class="chip"><input type="radio" name="motivo" value="{{ im.motivo }}" checked><span>{{ im.motivo }}</span></label>{% endif %}</div>
+          <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>¿Cuánto entró?</label><input class="input" name="valor" value="{{ '{:,.0f}'.format(m.valor).replace(',', '.') }}" inputmode="numeric" data-pesos></div>
+            <div class="field"><label>¿Quién pagó?</label><input class="input" name="quien" value="{{ im.quien or '' }}"></div>
+          </div>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="medio_id" value="{{ efectivo_id }}" {{ 'checked' if m.medio_id == efectivo_id }}><span>💵 Efectivo</span></label>
+            {% if bold_id %}<label class="chip"><input type="radio" name="medio_id" value="{{ bold_id }}" {{ 'checked' if m.medio_id != efectivo_id }}><span>🏦 BOLD</span></label>{% endif %}
+          </div>
+          <div class="field"><label>Nota</label><input class="input" name="nota" value="{{ im.nota or '' }}"></div>
+          <button class="btn ok">Guardar cambios</button>
+        </form></li>
     {% endfor %}</ul>
     {% else %}<p class="muted">Hoy no hay ingresos extra.</p>{% endif %}
   </section>
