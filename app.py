@@ -2058,7 +2058,15 @@ def caja_mayor():
                     .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
     t_ab = turno_abierto()
     por_pasar = [x for x in services.sugerido_traslado(t_ab, config().caja_base_meta or 0) if x["sugerido"] > 0] if t_ab else []
-    return render_template("caja_mayor.html", filas=filas, total=sum(x["saldo"] for x in filas), movs=movs,
+    es_cred = lambda m: "credito" in (m.nombre or "").lower().replace("é", "e")   # medio «Crédito contraentrega»
+    cred_v = [v for v in Venta.query.filter_by(estado="credito").all() if v.saldo > 0.5]
+    tarjetas = {
+        "bancos": [x for x in filas if not x["medio"].es_efectivo and not es_cred(x["medio"]) and x["saldo"]],
+        "contra_medio": [x for x in filas if not x["medio"].es_efectivo and es_cred(x["medio"]) and x["saldo"]],
+        "credito": sum(v.saldo for v in cred_v if not v.contraentrega), "n_credito": sum(1 for v in cred_v if not v.contraentrega),
+        "contra": sum(v.saldo for v in cred_v if v.contraentrega), "n_contra": sum(1 for v in cred_v if v.contraentrega),
+    }
+    return render_template("caja_mayor.html", filas=filas, total=sum(x["saldo"] for x in filas), movs=movs, tj=tarjetas,
                            total_efectivo=sum(x["saldo"] for x in filas if x["medio"].es_efectivo),
                            total_bancos=sum(x["saldo"] for x in filas if not x["medio"].es_efectivo), por_pasar=por_pasar,
                            medios=medios, categorias=CATEGORIAS_CAJA_MAYOR, t=turno_abierto(), compras_pend=compras_pend,

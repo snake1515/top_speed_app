@@ -7,11 +7,15 @@
     <a class="btn sec" href="{{ url_for('caja') }}#traslado">⇪ Pasar desde la caja diaria</a></div>
 </div>
 
-<div class="kpis">
-  <div class="kpi hl"><div class="lbl">Total en caja mayor</div><div class="val">{{ total|pesos }}</div><div class="sub">efectivo {{ total_efectivo|pesos }} · bancos {{ total_bancos|pesos }}</div></div>
+<div class="kpis kpis5">
+  <div class="kpi hl"><div class="lbl">Total en caja mayor</div><div class="val">{{ total|pesos }}</div><div class="sub">efectivo {{ total_efectivo|pesos }} · BOLD y bancos {{ tj.bancos|sum(attribute='saldo')|pesos }}{% if tj.contra_medio %} · contraentrega {{ tj.contra_medio|sum(attribute='saldo')|pesos }}{% endif %}</div></div>
   <div class="kpi"><div class="lbl">💵 Efectivo</div><div class="val">{{ total_efectivo|pesos }}</div></div>
-  <div class="kpi"><div class="lbl">🏦 Bancos y medios electrónicos</div><div class="val">{{ total_bancos|pesos }}</div>
-    <div class="sub">{% for x in filas if not x.medio.es_efectivo and x.saldo %}{{ x.medio.nombre }} {{ x.saldo|pesos }}{{ ' · ' if not loop.last }}{% else %}Nequi, BOLD, Daviplata…{% endfor %}</div></div>
+  <div class="kpi"><div class="lbl">💳 BOLD y bancos</div><div class="val">{{ tj.bancos|sum(attribute='saldo')|pesos }}</div>
+    <div class="sub">{% for x in tj.bancos %}{{ x.medio.nombre }} {{ x.saldo|pesos }}{{ ' · ' if not loop.last }}{% else %}BOLD, transferencias, QR…{% endfor %}</div></div>
+  <div class="kpi"><div class="lbl">🚚 Crédito contraentrega</div><div class="val">{{ (tj.contra_medio|sum(attribute='saldo'))|pesos }}</div>
+    <div class="sub">{% for x in tj.contra_medio %}{{ x.medio.nombre }} en caja mayor · {% endfor %}por cobrar a la transportadora {{ tj.contra|pesos }} ({{ tj.n_contra }} guía{{ 's' if tj.n_contra != 1 }})</div></div>
+  <a class="kpi" href="{{ url_for('cartera') }}" style="text-decoration:none;color:inherit"><div class="lbl">📒 Crédito (cartera)</div><div class="val">{{ tj.credito|pesos }}</div>
+    <div class="sub">por cobrar a clientes · {{ tj.n_credito }} venta{{ 's' if tj.n_credito != 1 }} · no está en la caja</div></a>
 </div>
 
 <details class="card" id="conteo-mayor" {{ 'open' if conteo }}>
