@@ -237,6 +237,8 @@
         <div style="display:flex;gap:8px;align-items:center"><b>{{ pesos(m.valor) }}</b><button type="button" class="btn ghost sm cf-tg" data-t="sd-{{ m.id }}">Detalle ▾</button>
         {% set cc0 = compras_salida.get(m.ref_id) if m.origen in ('compra', 'proveedor') else none %}
         {% if cc0 and not cc0.anulada %}<a class="btn ghost sm" href="{{ url_for('compra_editar', cid=cc0.id) }}" data-modal="Editar compra C-{{ '%05d'|format(cc0.numero) }}">✎ Editar</a>{% endif %}
+        {% if cc0 and cc0.anulada %}<span class="badge err">COMPRA ANULADA</span><form method="post" action="{{ url_for('caja_facil_salida_devolver', mid=m.id) }}" data-confirm="La compra C-{{ '%05d'|format(cc0.numero) }} está anulada. ¿Devolver estos {{ pesos(m.valor) }} al cajón?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm">↺ Devolver al cajón</button></form>{% endif %}
         {% if m.origen == 'caja_menor' %}<button type="button" class="btn ghost sm cf-tg" data-t="se-{{ m.id }}">✎ Editar</button><form method="post" action="{{ url_for('caja_facil_saque_borrar', mid=m.id) }}" onsubmit="return confirm('¿Quitar esta salida? Si el valor estaba mal, la vuelves a registrar.')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar (se equivocó)">✕ Quitar</button></form>{% endif %}</div>
         {% if m.origen == 'caja_menor' %}{% set im = info_mov.get(m.id, {}) %}

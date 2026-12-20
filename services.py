@@ -2176,9 +2176,18 @@ def anular_compra(c, usuario):
         p.stock -= it.cantidad
         _kardex(p, "anula_compra", -it.cantidad, it.costo_unitario, f"Compra C-{c.numero:05d}", "compra", c.id,
                 usuario.id)
-    for pg in c.pagos:
+    for pg in list(c.pagos):
         if pg.desde_caja:
             anular_mov_caja(pg.mov_caja_id, usuario.id, f"Reverso pago compra C-{c.numero:05d}")
+    # salidas del cajón de esta compra que quedaron sin enlazar a su pago (en la caja abierta): también vuelven
+    for m in MovCaja.query.filter(MovCaja.tipo == "egreso", MovCaja.origen.in_(("compra", "proveedor")),
+                                  MovCaja.ref_id == c.id, MovCaja.anulado.is_(False)).all():
+        if m.turno and m.turno.abierto:
+            m.anulado = True
+    # pagos que salieron de la caja mayor (BOLD, transferencias): la plata vuelve a la caja mayor
+    from models import MovCajaMayor
+    for mm in MovCajaMayor.query.filter_by(origen="pago_compra", ref_id=c.id, anulado=False).all():
+        anular_caja_mayor(usuario, mm)
     c.anulada = True
 
 

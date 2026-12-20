@@ -6610,6 +6610,26 @@ def caja_facil_compra_editar(cid):
     return redirect(url_for("caja_facil") + "#compra")
 
 
+@app.route("/mi-caja/salida/<int:mid>/devolver", methods=["POST"])
+@requiere("cajero")
+def caja_facil_salida_devolver(mid):
+    """Salida del cajón que pagó una compra que ya está anulada: la plata vuelve al cajón."""
+    m = get_or_404(MovCaja, mid)
+    c = db.session.get(Compra, m.ref_id) if m.origen in ("compra", "proveedor") and m.ref_id else None
+    try:
+        if m.tipo != "egreso" or m.anulado or c is None or not c.anulada:
+            raise ErrorNegocio("Esa salida no es de una compra anulada.")
+        services.anular_mov_caja(m.id, current_user.id, f"Reverso pago compra anulada C-{c.numero:05d}")
+        avisar_cambio("Caja", f"Plata de la compra anulada C-{c.numero:05d} devuelta al cajón", f"{pesos(m.valor)} · {m.concepto}",
+                      url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(f"Listo: {pesos(m.valor)} de la compra anulada C-{c.numero:05d} volvieron al cajón.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#salidas")
+
+
 @app.route("/mi-caja/compra/<int:cid>/anular", methods=["POST"])
 @requiere("cajero")
 def caja_facil_compra_anular(cid):
