@@ -358,10 +358,11 @@
           </div>
           <div class="field"><label>¿Dónde se compró?</label><input class="input" name="proveedor" value="{{ c.proveedor.nombre if c.proveedor else '' }}" data-provs autocomplete="off"></div>
           <div class="chips">
-            {% set por_banco = c.saldo < 0.5 and c.pagos and c.pagos|selectattr('medio')|rejectattr('medio.es_efectivo')|list %}
-            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 and not por_banco }}><span>💵 Pagué con plata del cajón</span></label>
+            {% set por_banco = c.saldo < 0.5 and c.pagos and c.pagos|rejectattr('mov_mayor_id')|selectattr('medio')|rejectattr('medio.es_efectivo')|list %}
+            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 and not por_banco and not c.pagos|selectattr('mov_mayor_id')|list }}><span>💵 Pagué con plata del cajón</span></label>
             <label class="chip"><input type="radio" name="pago" value="bold" {{ 'checked' if por_banco }}><span>🏦 Pagué con BOLD (transferencia)</span></label>
             <label class="chip"><input type="radio" name="pago" value="credito" {{ 'checked' if c.saldo >= 0.5 }}><span>🧾 Quedé debiendo</span></label>
+            <label class="chip"><input type="radio" name="pago" value="mayor" {{ 'checked' if c.pagos|selectattr('mov_mayor_id')|list }}><span>🏛️ Salió de la caja mayor</span></label>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn ok">Guardar cambios</button>
@@ -373,10 +374,11 @@
               data-confirm="¿Cambiar cómo se pagó la compra C-{{ '%05d'|format(c.numero) }}? El pago anterior vuelve a su caja y se registra de nuevo.">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="solo_pago" value="1">
           <div class="chips">
-            {% set por_banco = c.saldo < 0.5 and c.pagos and c.pagos|selectattr('medio')|rejectattr('medio.es_efectivo')|list %}
-            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 and not por_banco }}><span>💵 Cajón</span></label>
+            {% set por_banco = c.saldo < 0.5 and c.pagos and c.pagos|rejectattr('mov_mayor_id')|selectattr('medio')|rejectattr('medio.es_efectivo')|list %}
+            <label class="chip"><input type="radio" name="pago" value="cajon" {{ 'checked' if c.saldo < 0.5 and not por_banco and not c.pagos|selectattr('mov_mayor_id')|list }}><span>💵 Cajón</span></label>
             <label class="chip"><input type="radio" name="pago" value="bold" {{ 'checked' if por_banco }}><span>🏦 BOLD</span></label>
             <label class="chip"><input type="radio" name="pago" value="credito" {{ 'checked' if c.saldo >= 0.5 }}><span>🧾 Debiendo</span></label>
+            <label class="chip"><input type="radio" name="pago" value="mayor" {{ 'checked' if c.pagos|selectattr('mov_mayor_id')|list }}><span>🏛️ Caja mayor</span></label>
             <button class="btn sec sm">Cambiar medio de pago</button>
           </div>
         </form>{% endif %}

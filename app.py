@@ -153,7 +153,7 @@ RE_CORRECCION = re.compile(r"(editar|anular|quitar|devolver|cambiar|_medio|reabr
 CORRECCIONES_CAJERO = {
     "caja_mayor_mov", "caja_mayor_anular", "caja_mayor_base", "caja_ajuste", "caja_ajustes", "caja_ajuste_anular",
     "caja_mayor_pago", "caja_egresos", "turno_reabrir", "turno_reabrir_error", "turno_ajuste", "turno_mov_medio",
-    "turno_recerrar", "cliente_unir", "cliente_archivar", "compra_pago_medio", "compra_editar", "compra_anular",
+    "turno_recerrar", "cliente_unir", "cliente_archivar", "compra_pago_medio", "compra_editar", "pago_compra_a_mayor", "compra_a_caja_mayor", "compra_anular",
     "ajuste_anular", "gasto_anular", "recordatorio_mensaje", "prospecto_borrar",
 }
 
@@ -1872,7 +1872,7 @@ def pago_compra_a_mayor(pid):
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
-    return redirect(url_for("cuentas_por_pagar") + "#pagos-recientes")
+    return redirect(request.form.get("volver") or (url_for("cuentas_por_pagar") + "#pagos-recientes"))
 
 
 @app.route("/cuentas-por-pagar/pagos.<fmt>")
@@ -6568,6 +6568,13 @@ def caja_facil_compra_editar(cid):
             raise ErrorNegocio("Primero abre la caja.")
         if len(c.items) != 1 or f.get("solo_pago"):
             pago = f.get("pago") or "cajon"
+            if pago == "mayor":
+                msg = _compra_a_caja_mayor(c)
+                avisar_cambio("Caja mayor", f"Compra C-{c.numero:05d} pasada a la caja mayor en Mi caja", msg,
+                              url_for("compra_detalle", cid=c.id))
+                db.session.commit()
+                flash(msg, "ok")
+                return redirect(url_for("caja_facil") + "#compra")
             for pg in list(c.pagos):            # el pago anterior vuelve a su caja
                 services.cambiar_pago_compra(pg, current_user, None)
             db.session.flush()
@@ -6610,13 +6617,16 @@ def caja_facil_compra_editar(cid):
             if m_pago is None:
                 raise ErrorNegocio("No hay un medio BOLD / transferencia activo.")
             services.pagar_compra(c, current_user, c.total, m_pago, True)
+        elif pago == "mayor":
+            db.session.flush()
+            services.pagar_desde_caja_mayor(current_user, "proveedor", c.saldo, services.efectivo(), compra=c)
         elif not c.vence:
             c.vence = c.fecha.date() + timedelta(days=30)
         if precio > 0 and abs(precio - (p.precio_detal or 0)) >= 1:
             p.precio_detal = precio
         avisar_cambio("Compras", f"Compra C-{c.numero:05d} corregida en Mi caja",
                       f"{p.nombre}\nAntes: {antes}\nAhora: {cant(cantidad)} × {pesos(costo)} · {prov.nombre} · "
-                      + {"credito": "a crédito", "bold": "pagada por BOLD (transferencia)"}.get(pago, "pagada con plata del cajón"),
+                      + {"credito": "a crédito", "bold": "pagada por BOLD (transferencia)", "mayor": "pagada desde la caja mayor"}.get(pago, "pagada con plata del cajón"),
                       url_for("compra_detalle", cid=c.id))
         db.session.commit()
         flash(f"Compra C-{c.numero:05d} corregida: {cant(cantidad)} × {p.nombre} a {pesos(costo)}.", "ok")
@@ -6624,6 +6634,39 @@ def caja_facil_compra_editar(cid):
         db.session.rollback()
         errores_flash(e)
     return redirect(url_for("caja_facil") + "#compra")
+
+
+def _compra_a_caja_mayor(c):
+    """Pasa una compra a la caja mayor: los pagos que salieron de la caja del día (o de ninguna caja) se descuentan
+    de la caja mayor y lo que se debía se paga desde la caja mayor en efectivo."""
+    partes = []
+    for pg in list(c.pagos):
+        if services.fuente_pago_compra(pg) in ("ninguna", "caja"):
+            partes.append(services.pago_compra_a_caja_mayor(pg, current_user))
+    db.session.flush()
+    if c.saldo > 0.5:
+        mm = services.pagar_desde_caja_mayor(current_user, "proveedor", c.saldo, services.efectivo(), compra=c)
+        partes.append(f"Pagado desde la caja mayor: {mm.medio.nombre} {pesos(mm.valor)}.")
+    if not partes:
+        raise ErrorNegocio(f"La compra C-{c.numero:05d} ya está pagada desde la caja mayor.")
+    return " ".join(partes)
+
+
+@app.route("/compras/<int:cid>/a-caja-mayor", methods=["POST"])
+@requiere("cajero")
+def compra_a_caja_mayor(cid):
+    c = get_or_404(Compra, cid)
+    try:
+        if c.anulada:
+            raise ErrorNegocio("La compra está anulada.")
+        msg = _compra_a_caja_mayor(c)
+        avisar_cambio("Caja mayor", f"Compra C-{c.numero:05d} pasada a la caja mayor", msg, url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(request.form.get("volver") or url_for("compra_detalle", cid=cid))
 
 
 @app.route("/mi-caja/salida/<int:mid>/devolver", methods=["POST"])
