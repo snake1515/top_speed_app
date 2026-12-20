@@ -50,6 +50,9 @@
   .sc-l { padding: 6px 0; border-bottom: 1px solid var(--line); } .sc-l .sub { text-align: right; font-weight: 700; }
   .sc-l input { padding: 8px; } .sc-l .num { text-align: right; }
   @media (max-width: 700px) { .sc-head { display: none; } .sc-l { grid-template-columns: 1fr 70px 100px 28px; } .sc-l .sub { display: none; } }
+  .vf-bar { margin: 4px 0 8px; } .vf-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+  .vf-chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-weight: 700; cursor: pointer; font-size: .88rem; }
+  .vf-chip.on { background: var(--ink); color: #fff; border-color: var(--ink); } .vf-n { opacity: .7; font-weight: 600; }
   .cf-hoy summary { cursor: pointer; padding: 4px 0; } .cf-hoy[open] summary { margin-bottom: 8px; }
   #vender .cf-q input { font-size: 1.25rem; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
@@ -290,8 +293,13 @@
     </form>
     <h3 style="margin-top:18px">Compras de hoy</h3>
     {% if compras_hoy %}
-    <ul class="cf-list">{% for c in compras_hoy %}{% set it = c.items[0] if c.items else none %}
-      <li style="display:block">
+    <div class="vf-bar">
+      <div class="cf-q" style="border-width:1px"><span>🔎</span><input id="cfc-q" placeholder="Buscar en las compras de hoy: repuesto, proveedor, factura, C-00095…" autocomplete="off"></div>
+      <div class="vf-chips"><button type="button" class="vf-chip on" data-cf="todas">Todas <span class="vf-n" data-cn="todas"></span></button><button type="button" class="vf-chip" data-cf="efectivo">💵 Pagadas en efectivo <span class="vf-n" data-cn="efectivo"></span></button><button type="button" class="vf-chip" data-cf="bold">💳 Pagadas por BOLD <span class="vf-n" data-cn="bold"></span></button><button type="button" class="vf-chip" data-cf="mixto">🔀 Mixto <span class="vf-n" data-cn="mixto"></span></button><button type="button" class="vf-chip" data-cf="credito">🧾 A crédito (se debe) <span class="vf-n" data-cn="credito"></span></button><button type="button" class="vf-chip" data-cf="parcial">Abonadas <span class="vf-n" data-cn="parcial"></span></button><button type="button" class="vf-chip" data-cf="otro">Otro medio <span class="vf-n" data-cn="otro"></span></button></div>
+      <div class="muted" id="cfc-res"></div>
+    </div>
+    <ul class="cf-list" id="cfc-lista">{% for c in compras_hoy %}{% set it = c.items[0] if c.items else none %}{% set ic = info_c.get(c.id, {}) %}
+      <li style="display:block" data-ctipo="{{ ic.tipo }}" data-ctotal="{{ c.total|round|int }}" data-ctexto="{{ ic.texto }}">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
           <div><b>{% if c.items|length == 1 %}{{ it.cantidad|cant }} × {{ it.producto.nombre }}{% else %}{{ c.items|length }} repuestos{% endif %}</b><br>
             <small class="muted"><a href="{{ url_for('compra_detalle', cid=c.id) }}" data-modal="Compra C-{{ '%05d'|format(c.numero) }}">C-{{ '%05d'|format(c.numero) }}</a> · {{ c.fecha.strftime('%I:%M %p') }} · {{ c.proveedor.nombre if c.proveedor else '—' }} · {{ ('pagada' ~ (' · ' ~ c.pagos[-1].medio.nombre if c.pagos and c.pagos[-1].medio else '')) if c.saldo < 0.5 else 'debe ' ~ pesos(c.saldo) }}</small></div>
@@ -535,8 +543,13 @@
   <details class="card cf-hoy" style="margin-top:14px">
     <summary><b>{% if ventas|length == 1 %}Ver la venta de hoy{% else %}Ver las {{ ventas|length }} ventas de hoy{% endif %}</b> <span class="muted">· corregir medio de pago o editar</span></summary>
     {% if ventas %}
-    <ul class="cf-list">{% for v in ventas %}
-      <li style="align-items:flex-start"><div><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'VARIOS' }}</small>
+    <div class="vf-bar">
+      <div class="cf-q" style="border-width:1px"><span>🔎</span><input id="vf-q" placeholder="Buscar en las ventas de hoy: repuesto (ej. aceite), cliente, V-00127…" autocomplete="off"></div>
+      <div class="vf-chips"><button type="button" class="vf-chip on" data-vf="todas">Todas <span class="vf-n" data-vn="todas"></span></button><button type="button" class="vf-chip" data-vf="efectivo">💵 Solo efectivo <span class="vf-n" data-vn="efectivo"></span></button><button type="button" class="vf-chip" data-vf="bold">💳 Solo BOLD <span class="vf-n" data-vn="bold"></span></button><button type="button" class="vf-chip" data-vf="mixto">🔀 Mixto <span class="vf-n" data-vn="mixto"></span></button><button type="button" class="vf-chip" data-vf="credito">📒 Crédito / contraentrega <span class="vf-n" data-vn="credito"></span></button><button type="button" class="vf-chip" data-vf="otro">Otro medio <span class="vf-n" data-vn="otro"></span></button><button type="button" class="vf-chip" data-vf="anulada">Anuladas <span class="vf-n" data-vn="anulada"></span></button></div>
+      <div class="muted" id="vf-res"></div>
+    </div>
+    <ul class="cf-list" id="vf-lista">{% for v in ventas %}{% set iv = info_v.get(v.id, {}) %}
+      <li style="align-items:flex-start" data-vtipo="{{ iv.tipo }}" data-vtotal="{{ v.total|round|int }}" data-vtexto="{{ iv.texto }}"><div>{% if iv.sc %}<span class="badge err">SIN CONTROL</span> {% endif %}<a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'VARIOS' }}</small>
         {% if v.estado == 'anulada' %}<span class="badge err">Anulada</span>{% endif %}
         {% for p in v.pagos if not p.anulado and v.estado != 'anulada' %}
         <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=p.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">
@@ -593,6 +606,44 @@
     });
   });
 
+  // buscador y filtro por tipo de pago en las ventas de hoy
+  if ($('vf-lista')) {
+    let vf = 'todas';
+    const lis = [...$('vf-lista').children];
+    const nrm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    lis.forEach(li => li.dataset.vnorm = nrm(li.dataset.vtexto));
+    const conteo = {}; lis.forEach(li => { conteo[li.dataset.vtipo] = (conteo[li.dataset.vtipo] || 0) + 1; }); conteo.todas = lis.length;
+    document.querySelectorAll('span[data-vn]').forEach(s => { s.textContent = conteo[s.dataset.vn] ? `(${conteo[s.dataset.vn]})` : '(0)'; });
+    function filtrar() {
+      const pal = nrm($('vf-q').value).split(/\s+/).filter(Boolean);
+      let n = 0, tot = 0;
+      lis.forEach(li => {
+        const ok = (vf === 'todas' || li.dataset.vtipo === vf) && pal.every(w => li.dataset.vnorm.includes(w));
+        li.style.display = ok ? '' : 'none';
+        if (ok) { n++; if (li.dataset.vtipo !== 'anulada') tot += Number(li.dataset.vtotal) || 0; }
+      });
+      $('vf-res').textContent = (pal.length || vf !== 'todas') ? `${n} venta${n === 1 ? '' : 's'} · ${COP(tot)}` : '';
+    }
+    $('vf-q').addEventListener('input', filtrar);
+    document.querySelectorAll('[data-vf]').forEach(b => b.addEventListener('click', () => { vf = b.dataset.vf; document.querySelectorAll('[data-vf]').forEach(x => x.classList.toggle('on', x === b)); filtrar(); }));
+  }
+
+  if ($('cfc-lista')) {
+    let cf = 'todas';
+    const lis = [...$('cfc-lista').children];
+    const nrm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    lis.forEach(li => li.dataset.cnorm = nrm(li.dataset.ctexto));
+    const conteo = { todas: lis.length }; lis.forEach(li => { conteo[li.dataset.ctipo] = (conteo[li.dataset.ctipo] || 0) + 1; });
+    document.querySelectorAll('span[data-cn]').forEach(sp => sp.textContent = `(${conteo[sp.dataset.cn] || 0})`);
+    function filtrarC() {
+      const pal = nrm($('cfc-q').value).split(/\s+/).filter(Boolean); let n = 0, tot = 0;
+      lis.forEach(li => { const ok = (cf === 'todas' || li.dataset.ctipo === cf) && pal.every(w => li.dataset.cnorm.includes(w)); li.style.display = ok ? '' : 'none'; if (ok) { n++; tot += Number(li.dataset.ctotal) || 0; } });
+      $('cfc-res').textContent = (pal.length || cf !== 'todas') ? `${n} compra${n === 1 ? '' : 's'} · ${COP(tot)}` : '';
+    }
+    $('cfc-q').addEventListener('input', filtrarC);
+    document.querySelectorAll('[data-cf]').forEach(b => b.addEventListener('click', () => { cf = b.dataset.cf; document.querySelectorAll('[data-cf]').forEach(x => x.classList.toggle('on', x === b)); filtrarC(); }));
+  }
+
   // desplegar ítems / detalle
   document.addEventListener('click', e => {
     const b = e.target.closest('.cf-tg'); if (!b) return;
@@ -604,6 +655,8 @@
   function abrir(id, scroll) {
     document.querySelectorAll('.cf-panel').forEach(p => p.classList.toggle('on', p.id === id));
     botones.forEach(b => b.classList.toggle('on', b.dataset.panel === id));
+    if ($('vender')) $('vender').style.display = id === 'contar' ? 'none' : '';   // en «Cerrar caja» se ve el buscador de ventas, no el de repuestos
+    const hoy = document.querySelector('.cf-hoy'); if (hoy && id === 'contar') hoy.open = true;
     if (scroll && $(id)) $(id).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   botones.forEach(b => b.addEventListener('click', e => {

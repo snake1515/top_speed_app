@@ -5889,6 +5889,28 @@ def caja_facil():
         return render_template("caja_facil.html", **datos)
     r = services.resumen_turno(t)
     ventas = Venta.query.filter(Venta.turno_id == t.id).order_by(Venta.id.desc()).all()
+    ef_id = services.efectivo().id
+    b_ = medio_bold()
+    info_v = {}
+    for v in ventas:
+        ms = {pg.medio_id for pg in v.pagos if not pg.anulado}
+        saldo = (v.total or 0) - (v.pagado or 0)
+        if v.anulada:
+            tipo = "anulada"
+        elif saldo > 0.5:
+            tipo = "credito"
+        elif len(ms) > 1:
+            tipo = "mixto"
+        elif ms == {ef_id}:
+            tipo = "efectivo"
+        elif b_ is not None and ms == {b_.id}:
+            tipo = "bold"
+        else:
+            tipo = "otro"
+        texto = " ".join([v.folio, v.cliente_nombre or "VARIOS", v.nota or ""]
+                         + [f"{it.nombre} {it.codigo or ''}" for it in v.items]
+                         + [pg.medio.nombre for pg in v.pagos if not pg.anulado and pg.medio])
+        info_v[v.id] = {"tipo": tipo, "texto": texto, "sc": any(it.producto and it.producto.origen == "sin_control" for it in v.items)}
     ef = services.efectivo()
     salidas = [m for m in r["movs"] if m.tipo == "egreso" and m.medio_id == ef.id and m.origen != "caja_mayor"]
     salidas.sort(key=lambda m: m.id, reverse=True)
@@ -5912,6 +5934,22 @@ def caja_facil():
     datos["esperado_principal"] = round((r["efectivo_esperado"] or 0) - datos["sc_t"]["efectivo"])
     compras_hoy = Compra.query.filter(Compra.fecha >= t.apertura, Compra.anulada.is_(False)).order_by(Compra.id.desc()).limit(40).all()
     datos.update(compras_hoy=compras_hoy)
+    info_c = {}
+    for c in compras_hoy:
+        ms = {pg.medio_id for pg in c.pagos if pg.medio_id}
+        if (c.saldo or 0) > 0.5:
+            tipo = "credito" if not ms else "parcial"
+        elif len(ms) > 1:
+            tipo = "mixto"
+        elif ms == {ef_id}:
+            tipo = "efectivo"
+        elif b_ is not None and ms == {b_.id}:
+            tipo = "bold"
+        else:
+            tipo = "otro"
+        info_c[c.id] = {"tipo": tipo, "texto": " ".join([f"C-{c.numero:05d}", c.proveedor.nombre if c.proveedor else "", c.factura or "", c.nota or ""]
+                                                         + [f"{it.producto.nombre} {it.producto.codigo}" for it in c.items if it.producto])}
+    datos.update(info_c=info_c)
     from models import adjuntos_de
     gasto_ids = [m.ref_id for m in salidas if m.origen == "caja_menor" and m.ref_id]
     compra_ids = [m.ref_id for m in salidas if m.origen in ("compra", "proveedor") and m.ref_id]
@@ -5923,6 +5961,7 @@ def caja_facil():
     except ValueError:
         datos["conteo"] = None
     datos.update(ingresos=ingresos, ingresos_total=round(sum(m.valor for m in ingresos)))
+    datos.update(info_v=info_v)
     datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
