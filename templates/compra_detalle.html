@@ -121,10 +121,16 @@
         {% endfor %}
         <div class="field" style="margin-top:8px"><label>Motivo</label><select class="input" name="motivo">{% for m in motivos_dev %}<option>{{ m }}</option>{% endfor %}</select></div>
         <div class="field"><input class="input" name="nota" placeholder="Detalle (ej. caja golpeada, llegó 90/90 en vez de 100/90)"></div>
-        <p class="hint">Primero se descuenta de lo que se le debe al proveedor ({{ c.saldo|pesos }}). Si ya estaba pagado:</p>
-        <label class="check"><input type="checkbox" name="reembolso" value="1" {{ 'disabled' if not turno }}> El proveedor devuelve el dinero ahora (entra a la caja)</label>
-        <div class="field"><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
-        <p class="hint">Si no lo devuelve ahora, queda <b>a favor</b> con el proveedor.</p>
+        {% if c.saldo > 0.5 %}
+        <div class="flash info" style="margin:8px 0">📒 <b>Compra a crédito:</b> lo devuelto se <b>descuenta de lo que se le debe</b> al proveedor ({{ c.saldo|pesos }}). No hay que elegir medio de pago. Si se devuelve todo lo que se debe, la compra sale de <b>Cuentas por pagar</b>.</div>
+        <p class="hint">Solo si devuelves <b>más</b> de lo que se debe (una parte ya estaba pagada):</p>
+        {% else %}
+        <p class="hint">Esta compra ya está pagada. ¿Qué pasa con la plata?</p>
+        {% endif %}
+        <label class="check"><input type="checkbox" name="reembolso" value="1" id="dev-reemb" {{ 'disabled' if not turno }}> El proveedor devuelve el dinero ahora (entra a la caja){{ ' — abre la caja del día primero' if not turno }}</label>
+        <div class="field" id="dev-medio" style="display:none"><label>¿Cómo lo devolvió?</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
+        <p class="hint">Si no lo devuelve ahora, queda <b>a favor</b> con el proveedor (para cruzarlo con otra compra).</p>
+        <script>(function () { const c = document.getElementById('dev-reemb'), m = document.getElementById('dev-medio'); if (c && m) c.addEventListener('change', () => m.style.display = c.checked ? 'block' : 'none'); })();</script>
         <button class="btn sec">Registrar devolución</button>
       </form>
     </details>
