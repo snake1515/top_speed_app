@@ -5939,7 +5939,8 @@ def caja_facil_mayor_quitar(mid):
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
-    return redirect(url_for("caja_facil_mayor"))
+    sig = request.form.get("next") or ""
+    return redirect(sig if sig.startswith("/") and not sig.startswith("//") else url_for("caja_facil_mayor"))
 
 
 @app.route("/mi-caja")
@@ -5986,6 +5987,11 @@ def caja_facil():
         info_v[v.id] = {"tipo": tipo, "texto": texto, "sc": any(it.producto and it.producto.origen == "sin_control" for it in v.items)}
     ef = services.efectivo()
     salidas = [m for m in r["movs"] if m.tipo == "egreso" and m.medio_id == ef.id and m.origen != "caja_mayor"]
+    from models import MovCajaMayor
+    _b = medio_bold()
+    salidas_bold = (MovCajaMayor.query.filter(MovCajaMayor.tipo == "salida", MovCajaMayor.origen == "gasto", MovCajaMayor.medio_id == _b.id,
+                                              MovCajaMayor.fecha >= datetime.combine(ahora().date(), datetime.min.time()))
+                    .order_by(MovCajaMayor.fecha.desc()).all()) if _b else []
     salidas.sort(key=lambda m: m.id, reverse=True)
     ingresos = sorted([m for m in r["movs"] if m.tipo == "ingreso" and m.origen == "manual" and (m.categoria or "").startswith("Ingreso extra")],
                       key=lambda m: m.id, reverse=True)
@@ -6035,7 +6041,7 @@ def caja_facil():
         datos["conteo"] = None
     datos.update(ingresos=ingresos, ingresos_total=round(sum(m.valor for m in ingresos)))
     datos.update(info_v=info_v)
-    datos.update(r=r, ventas=ventas, salidas=salidas, mo=mo, mo_total=round(sum(m.valor for m in mo)),
+    datos.update(r=r, ventas=ventas, salidas=salidas, salidas_bold=salidas_bold, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)
 
@@ -6153,15 +6159,29 @@ def caja_facil_saque():
         if motivo.lower() == "otro" and len(nota) < 3:
             raise ErrorNegocio("Cuando es «Otro», escribe en qué se gastó.")
         concepto = motivo + (f": {nota}" if nota else "")
-        m = services.egreso_caja(current_user, "caja_menor", valor, services.efectivo(), concepto,
-                                 categoria=categoria_de_motivo(motivo), beneficiario=(f.get("quien") or "").strip()[:120])
+        quien = (f.get("quien") or "").strip()[:120]
+        por_bold = f.get("medio") == "bold"
+        if por_bold:   # lo pagado por BOLD no sale del cajón: sale de la caja mayor (donde está el saldo BOLD)
+            from models import CATEGORIAS_GASTO
+            bold = medio_bold()
+            if bold is None:
+                raise ErrorNegocio("No hay medio BOLD configurado.")
+            cat = categoria_de_motivo(motivo)
+            mm = services.pagar_desde_caja_mayor(current_user, "gasto", valor, bold, categoria=cat if cat in CATEGORIAS_GASTO else "Otros",
+                                                 descripcion=f"{concepto} (pagado por BOLD desde Mi caja)", beneficiario=quien)
+            gasto_id = mm.ref_id
+        else:
+            m = services.egreso_caja(current_user, "caja_menor", valor, services.efectivo(), concepto,
+                                     categoria=categoria_de_motivo(motivo), beneficiario=quien)
+            gasto_id = m.ref_id
         foto = request.files.get("foto")
-        if foto and foto.filename:
+        if foto and foto.filename and gasto_id:
             datos = foto.read()
             if datos and len(datos) <= 6 * 1024 * 1024:
-                services.adjuntar("gasto", m.ref_id, datos, foto.mimetype or "image/jpeg", foto.filename)
+                services.adjuntar("gasto", gasto_id, datos, foto.mimetype or "image/jpeg", foto.filename)
         db.session.commit()
-        flash(f"Listo: salieron {pesos(valor)} del cajón por «{concepto}».", "ok")
+        flash(f"Listo: se pagaron {pesos(valor)} por BOLD (sale del saldo BOLD de la caja mayor, no del cajón) por «{concepto}»." if por_bold
+              else f"Listo: salieron {pesos(valor)} del cajón por «{concepto}».", "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)

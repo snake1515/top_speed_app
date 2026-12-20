@@ -209,6 +209,10 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="muted" style="font-weight:600">¿En qué se gastó?</label>
       <div class="chips">{% for m in motivos %}<label class="chip"><input type="radio" name="motivo" value="{{ m }}" {{ 'checked' if loop.first }}><span>{{ m }}</span></label>{% endfor %}</div>
+      <label class="muted" style="font-weight:600">¿Cómo se pagó?</label>
+      <div class="chips"><label class="chip"><input type="radio" name="medio" value="efectivo" checked><span>💵 Efectivo del cajón</span></label>
+        <label class="chip"><input type="radio" name="medio" value="bold"><span>💳 BOLD</span></label></div>
+      <p class="hint" id="sq-bold-h" style="display:none;margin-top:-6px">Por BOLD no sale plata del cajón: se descuenta del saldo BOLD de la caja mayor.</p>
       <div class="form-row" style="grid-template-columns:1fr 1fr;gap:10px">
         <div class="field"><label>¿Cuánto?</label><input class="input cf-money" name="valor" inputmode="numeric" placeholder="0" required data-pesos></div>
         <div class="field"><label>¿A quién se le pagó? (opcional)</label><input class="input" name="quien" placeholder="Ej. domiciliario Juan"></div>
@@ -263,6 +267,15 @@
         </div></li>
     {% endfor %}</ul>
     {% else %}<p class="muted">Todavía no ha salido plata del cajón.</p>{% endif %}
+    {% if salidas_bold %}
+    <h3 style="margin-top:18px">💳 Pagados por BOLD hoy <small class="muted" style="font-weight:500">(salen de la caja mayor, no del cajón)</small></h3>
+    <ul class="cf-list">{% for m in salidas_bold %}
+      <li class="{{ 'anulado' if m.anulado }}" {% if m.anulado %}style="opacity:.5;text-decoration:line-through"{% endif %}><div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%I:%M %p') }} · {{ m.medio.nombre }}{{ ' · ' ~ m.folio if m.numero }}{% if m.beneficiario %} · {{ m.beneficiario }}{% endif %}{% if m.anulado %} · QUITADO{% endif %}</small></div>
+        <div class="row" style="gap:6px;align-items:center"><b>{{ pesos(m.valor) }}</b>
+          {% if not m.anulado %}<form method="post" action="{{ url_for('caja_facil_mayor_quitar', mid=m.id) }}" data-confirm="¿Quitar este pago BOLD de {{ pesos(m.valor) }}? La plata vuelve al saldo BOLD. Si estaba mal, lo vuelves a registrar.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ url_for('caja_facil') }}#salidas"><button class="btn ghost sm">✕ Quitar</button></form>{% endif %}</div></li>
+    {% endfor %}</ul>
+    {% endif %}
   </section>
 
   <!-- compré un repuesto -->
@@ -673,6 +686,7 @@
     if (!ya) setTimeout(() => { const f = $(b.dataset.panel).querySelector(b.dataset.panel === 'contar' ? '[data-den]' : 'input:not([type=hidden]):not([type=radio]):not([type=file])'); if (f) f.focus(); }, 350);
   }));
   const h = location.hash.replace('#', '');
+  document.querySelectorAll('input[name=medio][value]').forEach(r => r.addEventListener('change', () => { const h = document.getElementById('sq-bold-h'); if (h) h.style.display = document.querySelector('input[name=medio][value=bold]:checked') ? 'block' : 'none'; }));
   let scOn = false; try { scOn = localStorage.getItem('ms_sincontrol') === '1'; } catch (e) {}
   if (h && $(h) && $(h).classList.contains('cf-panel') && (h !== 'sincontrol' || scOn)) abrir(h, false);
   else if ($('vb-q')) setTimeout(() => $('vb-q').focus(), 50);
