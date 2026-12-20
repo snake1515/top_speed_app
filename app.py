@@ -2992,6 +2992,11 @@ def productos_excel():
         hasta = hoy
     productos = (Producto.query.options(db.joinedload(Producto.categoria)).filter(Producto.activo.is_(True))
                  .order_by(Producto.codigo_interno, Producto.nombre).all())
+    solo = request.args.get("solo")
+    if solo == "fisico":   # solo lo que está de verdad en el local: sin bodega virtual y con unidades
+        productos = [p for p in productos if not p.virtual and (p.stock or 0) > 0]
+    elif solo == "virtual":
+        productos = [p for p in productos if p.virtual]
     por_surtir = {}
     for it in services.pendientes_por_surtir():
         por_surtir[it.producto_id] = por_surtir.get(it.producto_id, 0) + (it.por_surtir or 0)
@@ -3001,7 +3006,7 @@ def productos_excel():
             .order_by(Movimiento.fecha, Movimiento.id).all())
     buf = exportar.inventario_excel(productos, reservado_por_producto(), por_surtir, movs, current_user.ve_costos,
                                     config(), desde, hasta)
-    return send_file(buf, as_attachment=True, download_name=f"inventario_{hoy:%Y%m%d}.xlsx",
+    return send_file(buf, as_attachment=True, download_name=f"inventario{'_' + solo if solo in ('fisico', 'virtual') else ''}_{hoy:%Y%m%d}.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 

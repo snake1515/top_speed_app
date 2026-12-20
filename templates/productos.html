@@ -5,6 +5,7 @@
   <div><h1>Repuestos</h1><p>{{ total }} repuesto(s){% if current_user.ve_costos %} · inventario al costo {{ total_valor|pesos }}{% endif %}</p></div>
   <div class="actions">
     <a class="btn sec" href="{{ url_for('productos_excel') }}">⤓ Descargar Excel</a>
+    <a class="btn sec" href="{{ url_for('productos_excel', solo='fisico') }}" title="Solo los repuestos que están en el local (sin bodega virtual)">⤓ Excel solo físicos</a>
   {% if current_user.puede('bodega') %}
     <a class="btn sec" href="{{ url_for('productos_importar') }}">⇪ Subir Excel</a>
     <a class="btn sec" href="{{ url_for('productos_importar') }}#fotos">🖼 Subir fotos (ZIP)</a>

@@ -9,6 +9,8 @@
     <p><b>Para crear repuestos nuevos:</b> agrega filas al final (o usa la plantilla) con <b>Nombre</b> y <b>Precio detal</b>. Deja vacío el <b>Código interno</b>: la app pone el consecutivo.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       <a class="btn dark" href="{{ url_for('productos_excel') }}">⤓ Descargar inventario actual</a>
+      <a class="btn sec" href="{{ url_for('productos_excel', solo='fisico') }}">⤓ Solo los que están en el local</a>
+      <a class="btn sec" href="{{ url_for('productos_excel', solo='virtual') }}">⤓ Solo bodega virtual</a>
       <a class="btn sec" href="{{ url_for('productos_plantilla') }}">⇩ Plantilla vacía</a>
     </div>
     <ul class="muted" style="margin-top:14px;padding-left:18px">
