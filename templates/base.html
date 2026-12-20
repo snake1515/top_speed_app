@@ -33,6 +33,7 @@
   <nav class="fb-acc">
     <a href="{{ url_for('caja_facil') }}" data-panel="vender" class="{{ 'on' if ep == 'caja_facil' }}">🛒 <span>Vender</span></a>
     <a href="{{ url_for('caja_facil') }}#sincontrol" data-panel="sincontrol" class="fb-sc">⚠️ <span>Vender sin control</span></a>
+    <script>(function () { let on = false; try { on = localStorage.getItem('ms_sincontrol') === '1'; } catch (e) {} if (!on) document.querySelectorAll('.fb-sc').forEach(x => x.style.display = 'none'); })();</script>
     <a href="{{ url_for('caja_facil') }}#salidas" data-panel="salidas">💸 <span>Saqué plata</span></a>
     <a href="{{ url_for('caja_facil') }}#compra" data-panel="compra">📦 <span>Compré repuesto</span></a>
     <a href="{{ url_for('caja_facil') }}#ingresos" data-panel="ingresos" class="fb-ing">💵 <span>Ingresos<small>diferente a venta</small></span></a>
@@ -47,7 +48,7 @@
         <a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}">🧾 Cuentas por pagar <small style="font-weight:500;color:#777">— proveedores</small></a>
         <hr>
         <label class="fb-chk" title="Varias ventas abiertas a la vez, en pestañas (solo en este computador)"><input type="checkbox" data-mv="ms_multiventa"> 🗂️ Multiventa en Vender</label>
-        <label class="fb-chk" title="Varias ventas sin control abiertas a la vez, en pestañas (solo en este computador)"><input type="checkbox" data-mv="ms_multisc"> 🗂️ Multiventa en Vender sin control</label>
+        <label class="fb-chk" title="Muestra u oculta el botón «Vender sin control» (solo en este computador)"><input type="checkbox" data-mv="ms_sincontrol"> ⚠️ Mostrar «Vender sin control»</label>
         <script>document.querySelectorAll('[data-mv]').forEach(c => { try { c.checked = localStorage.getItem(c.dataset.mv) === '1'; } catch (e) {}
           c.addEventListener('change', () => { try { localStorage.setItem(c.dataset.mv, c.checked ? '1' : '0'); } catch (e) {}
             if (location.pathname.indexOf('{{ url_for('caja_facil') }}') === 0) location.reload(); }); });</script>

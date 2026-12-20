@@ -141,7 +141,6 @@
   <section class="card cf-panel" id="sincontrol">
     <h2 style="margin-bottom:0;color:var(--err)">⚠️ Vender sin control</h2>
     <p class="muted" style="margin-top:4px">No mira el inventario: escribe el repuesto, la cantidad y el precio que quieras. Se puede editar hasta el final del día.</p>
-    <div id="sc-tabs" class="v-tabs" style="display:none;margin-top:10px"></div>
     <div id="sc-arma">
       <label class="muted" style="font-weight:600">Cliente</label>
       <div id="sc-cli-sel" class="cf-sel" style="display:none"><span id="sc-cli-txt"></span><button type="button" class="btn ghost sm" id="sc-cli-quitar">Cambiar</button></div>
@@ -674,7 +673,8 @@
     if (!ya) setTimeout(() => { const f = $(b.dataset.panel).querySelector(b.dataset.panel === 'contar' ? '[data-den]' : 'input:not([type=hidden]):not([type=radio]):not([type=file])'); if (f) f.focus(); }, 350);
   }));
   const h = location.hash.replace('#', '');
-  if (h && $(h) && $(h).classList.contains('cf-panel')) abrir(h, false);
+  let scOn = false; try { scOn = localStorage.getItem('ms_sincontrol') === '1'; } catch (e) {}
+  if (h && $(h) && $(h).classList.contains('cf-panel') && (h !== 'sincontrol' || scOn)) abrir(h, false);
   else if ($('vb-q')) setTimeout(() => $('vb-q').focus(), 50);
 
   // ======================= vender aquí mismo
@@ -1187,7 +1187,7 @@
       let j; try { j = await postJ('{{ url_for('caja_facil_sin_control') }}', d); } catch (e) { j = { ok: false, errores: ['No hubo conexión. Toca Cobrar otra vez (no se registra doble).'] }; }
       $('sc-cobrar').disabled = false; totalSC();
       if (!j.ok) { $('sc-err').innerHTML = (j.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
-      scUid = null; if (window.scCobrada) window.scCobrada();
+      scUid = null;
       $('sc-arma').style.display = 'none'; $('sc-ok').style.display = 'block';
       $('sc-ok-folio').textContent = 'Venta ' + j.folio; $('sc-ok-total').textContent = 'Total ' + COP(j.total) + (j.saldo > 0 ? ' · contraentrega ' + COP(j.saldo) : '');
       $('sc-ok-dev').style.display = j.cambio > 0 ? 'block' : 'none'; $('sc-ok-dev').textContent = 'Devuelta: ' + COP(j.cambio);
@@ -1196,100 +1196,9 @@
       $('sc-ok-edit').href = j.detalle.replace(/\/?$/, '/editar');
       imprimirEnIframe(j.ticket); if (j.guia) imprimirEnIframe(j.guia);
     });
-    $('sc-ok-nueva').addEventListener('click', () => { if (SCMV) { scNueva(); return; } location.href = location.pathname + '#sincontrol'; location.reload(); });
+    $('sc-ok-nueva').addEventListener('click', () => { location.href = location.pathname + '#sincontrol'; location.reload(); });
     lineas.push({ nombre: '', cant: '1', precio: '' }); pintaSC();
 
-    // ---------- multiventa también en «Vender sin control» (☰ Más → Multiventa en Vender sin control)
-    let SCMV = false; try { SCMV = localStorage.getItem('ms_multisc') === '1'; } catch (e) {}
-    const SC_KEY = 'ms_multisc_{{ turno.id if turno else 0 }}', SC_CAMPOS = ['sc-cli-q', 'sc-recibe', 'sc-bold-parte', 'sc-e-tel', 'sc-e-ciudad', 'sc-e-dir', 'sc-e-transp', 'sc-e-nota', 'sc-nota'];
-    let sv = { act: -1, slots: [] }, svCargando = false;
-    const svTiene = () => lineas.some(l => l.nombre.trim() || num(l.precio)) || scCli;
-    const svNom = sl => sl.cli ? sl.cli.nombre : (((sl.campos || {})['sc-cli-q'] || '').trim().toUpperCase() || 'VARIOS');
-    const svTot = sl => (sl.lineas || []).reduce((a, l) => a + (num(l.cant) || 0) * num(l.precio), 0);
-    function svGuardarLS() { try { localStorage.setItem(SC_KEY, JSON.stringify(sv)); } catch (e) {} }
-    function svTomar() {
-      const sl = sv.slots[sv.act]; if (!sl) return;
-      sl.lineas = lineas.map(l => ({ ...l })); sl.scm = scm; sl.cli = scCli; sl.uid = scUid; sl.mixto = $('sc-mixto').checked; sl.emas = $('sc-e-mas').checked;
-      sl.campos = {}; SC_CAMPOS.forEach(k => sl.campos[k] = $(k).value);
-    }
-    function svPantalla(sl) {   // pestaña (o nada) → pantalla
-      svCargando = true;
-      lineas = sl && sl.lineas && sl.lineas.length ? sl.lineas.map(l => ({ ...l })) : [{ nombre: '', cant: '1', precio: '' }];
-      scUid = sl ? sl.uid || null : null;
-      SC_CAMPOS.forEach(k => $(k).value = sl ? ((sl.campos || {})[k] || '') : (k === 'sc-e-transp' ? $(k).defaultValue : ''));
-      if (!$('sc-e-transp').value) $('sc-e-transp').value = $('sc-e-transp').defaultValue;
-      $('sc-mixto').checked = !!(sl && sl.mixto); $('sc-mixto-box').style.display = $('sc-mixto').checked ? 'flex' : 'none'; $('sc-e-mas').checked = !sl || sl.emas !== false;
-      const b = document.querySelector(`[data-scm="${(sl && sl.scm) || 'efectivo'}"]`); if (b) b.click();
-      ponCli(sl ? sl.cli || null : null); $('sc-cli-res').style.display = 'none'; $('sc-err').innerHTML = '';
-      $('sc-ok').style.display = 'none'; $('sc-arma').style.display = 'block';
-      pintaSC(); svCargando = false;
-    }
-    function svTabs() {
-      const box = $('sc-tabs'); box.style.display = 'flex'; box.innerHTML = '';
-      if (!sv.slots.length) { const m = document.createElement('span'); m.className = 'muted'; m.style.cssText = 'align-self:center;font-size:.9rem'; m.textContent = 'Sin ventas abiertas · escribe un repuesto o abre una nueva'; box.appendChild(m); }
-      sv.slots.forEach((sl, i) => {
-        const t = svTot(sl), n = (sl.lineas || []).filter(l => l.nombre.trim() || num(l.precio)).length, tit = svNom(sl);
-        const b = document.createElement('div'); b.className = 'vt' + (i === sv.act ? ' on' : ''); b.title = 'Abrir esta venta';
-        b.innerHTML = `<span>👤 ${esc(tit)}<small>#${sl.num} · ${n ? n + ' rep. · ' + COP(t) : 'vacía'}</small></span><button type="button" class="vx" title="Descartar esta venta">✕</button>`;
-        b.addEventListener('click', e => {
-          if (e.target.closest('.vx')) {
-            if (i === sv.act) svTomar();
-            if (n && !confirm(`¿Descartar la venta sin control de ${tit} (${COP(t)})? No se cobra nada.`)) return;
-            const era = i === sv.act, a0 = sv.act; sv.slots.splice(i, 1);
-            if (!sv.slots.length) { sv.act = -1; svPantalla(null); }
-            else if (era) { sv.act = Math.min(i, sv.slots.length - 1); svPantalla(sv.slots[sv.act]); }
-            else sv.act = i < a0 ? a0 - 1 : a0;
-            svGuardarLS(); svTabs(); return;
-          }
-          if (i === sv.act && $('sc-ok').style.display === 'none') return;
-          svTomar(); sv.act = i; svPantalla(sl); svGuardarLS(); svTabs();
-        });
-        box.appendChild(b);
-      });
-      const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'vt-nueva'; nb.textContent = '＋ Nueva venta'; nb.title = 'Dejar esta venta en espera y atender otro cliente';
-      nb.addEventListener('click', scNueva); box.appendChild(nb);
-      if (sv.slots.length > 1) {
-        const c = document.createElement('button'); c.type = 'button'; c.className = 'vt-todas'; c.textContent = '✕ Cerrar todas';
-        c.addEventListener('click', () => {
-          svTomar(); const con = sv.slots.filter(x => svTot(x) > 0 || (x.lineas || []).some(l => l.nombre.trim()));
-          if (con.length && !confirm('¿Cerrar todas las ventas sin control abiertas? Se descartan sin cobrar:\n' + con.map(x => `• ${svNom(x)} #${x.num}: ${COP(svTot(x))}`).join('\n'))) return;
-          sv = { act: -1, slots: [] }; svPantalla(null); svGuardarLS(); svTabs();
-        });
-        box.appendChild(c);
-      }
-    }
-    function scNueva() {
-      if ($('sc-ok').style.display === 'none') svTomar();
-      const vacia = sv.slots.findIndex(x => !svTot(x) && !(x.lineas || []).some(l => l.nombre.trim()) && !x.cli && !((x.campos || {})['sc-cli-q'] || '').trim());
-      if (vacia >= 0) { sv.act = vacia; svPantalla(sv.slots[vacia]); }
-      else if (sv.act < 0 && $('sc-ok').style.display === 'none' && !svTiene() && !$('sc-cli-q').value.trim()) { /* la pantalla ya está en blanco */ }
-      else {
-        if (sv.slots.length >= 6) { alert('Ya hay 6 ventas sin control abiertas. Cobra o descarta alguna.'); return; }
-        sv.act = -1; svPantalla(null);
-      }
-      svGuardarLS(); svTabs(); $('sc-cli-q').focus();
-    }
-    if (SCMV) {
-      try { const g = JSON.parse(localStorage.getItem(SC_KEY) || 'null'); if (g && Array.isArray(g.slots)) sv = g; } catch (e) {}
-      try { Object.keys(localStorage).filter(k => k.indexOf('ms_multisc_') === 0 && k !== SC_KEY).forEach(k => localStorage.removeItem(k)); } catch (e) {}
-      if (!(sv.act >= 0 && sv.act < sv.slots.length)) sv.act = sv.slots.length ? 0 : -1;
-      if (sv.act >= 0) svPantalla(sv.slots[sv.act]);
-      svTabs();
-      let tg = null;
-      const guardar = () => { clearTimeout(tg); tg = setTimeout(() => {
-        if (svCargando || $('sc-ok').style.display !== 'none') return;
-        if (sv.act < 0) {
-          if (!svTiene() && !$('sc-cli-q').value.trim()) return;
-          let k = 1; while (sv.slots.some(x => x.num === k)) k++;
-          if (sv.slots.length >= 6) return;
-          sv.slots.push({ num: k }); sv.act = sv.slots.length - 1;
-        }
-        svTomar(); svGuardarLS(); svTabs();
-      }, 120); };
-      ['input', 'change', 'click'].forEach(ev => $('sc-arma').addEventListener(ev, guardar));
-      window.scCobrada = () => { if (sv.act >= 0) sv.slots.splice(sv.act, 1); sv.act = -1; svGuardarLS(); svTabs(); };
-      window.scPendientes = () => { if ($('sc-ok').style.display === 'none') svTomar(); return sv.slots.filter(x => svTot(x) > 0); };
-    }
   }
 
   // compré un repuesto
