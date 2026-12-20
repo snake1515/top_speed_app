@@ -147,6 +147,9 @@ def rango_dt(desde, hasta):
 
 
 # correcciones que antes eran solo del administrador y ahora también hace el cajero
+# todo lo que edita, anula, quita o cambia el medio queda abierto para todos los usuarios
+RE_CORRECCION = re.compile(r"(editar|anular|quitar|devolver|cambiar|_medio|reabrir|recerrar|ajuste|soporte)")
+
 CORRECCIONES_CAJERO = {
     "caja_mayor_mov", "caja_mayor_anular", "caja_mayor_base", "caja_ajuste", "caja_ajustes", "caja_ajuste_anular",
     "caja_mayor_pago", "caja_egresos", "turno_reabrir", "turno_reabrir_error", "turno_ajuste", "turno_mov_medio",
@@ -160,7 +163,8 @@ def requiere(*roles):
         @wraps(f)
         @login_required
         def envuelta(*a, **kw):
-            if not current_user.puede(*roles) and not (current_user.corrige and f.__name__ in CORRECCIONES_CAJERO):
+            if not current_user.puede(*roles) and not (current_user.corrige and (f.__name__ in CORRECCIONES_CAJERO
+                                                                               or RE_CORRECCION.search(f.__name__))):
                 flash("Tu usuario no tiene permiso para esa sección.", "err")
                 return redirect(url_for("inicio_usuario"))
             return f(*a, **kw)
@@ -5982,8 +5986,6 @@ def caja_facil_mayor_quitar(mid):
     try:
         if mm.origen not in ("pago_compra", "gasto") or mm.tipo != "salida":
             raise ErrorNegocio("Aquí solo se quitan pagos a proveedores o gastos.")
-        if not current_user.es_admin and mm.fecha.date() != ahora().date():
-            raise ErrorNegocio("Ese pago es de otro día: pídele al administrador que lo anule.")
         services.anular_caja_mayor(current_user, mm)
         if not current_user.es_admin:
             avisar_cambio("Caja mayor", f"{current_user.nombre} quitó un pago de {pesos(mm.valor)} de la caja mayor",
@@ -6418,8 +6420,6 @@ def caja_facil_saque_bold_editar(mid):
     try:
         if mm.origen != "gasto" or mm.tipo != "salida" or mm.anulado:
             raise ErrorNegocio("Ese pago no se puede editar aquí.")
-        if not current_user.es_admin and mm.fecha.date() != ahora().date():
-            raise ErrorNegocio("Ese pago es de otro día: pídele al administrador que lo corrija.")
         motivo, nota, quien, valor, por_bold = _datos_saque_form(request.form)
         if not por_bold and turno_abierto() is None:
             raise ErrorNegocio("Para pasarlo a efectivo, primero abre la caja.")
@@ -6564,10 +6564,26 @@ def caja_facil_compra_editar(cid):
     try:
         if c.anulada:
             raise ErrorNegocio("La compra está anulada.")
-        if len(c.items) != 1:
-            raise ErrorNegocio("Esta compra tiene varios repuestos: edítala en Compras.")
         if turno_abierto() is None:
             raise ErrorNegocio("Primero abre la caja.")
+        if len(c.items) != 1 or f.get("solo_pago"):
+            pago = f.get("pago") or "cajon"
+            for pg in list(c.pagos):            # el pago anterior vuelve a su caja
+                services.cambiar_pago_compra(pg, current_user, None)
+            db.session.flush()
+            if pago in ("cajon", "bold"):
+                m_pago = medio_bold() if pago == "bold" else services.efectivo()
+                if m_pago is None:
+                    raise ErrorNegocio("No hay un medio BOLD / transferencia activo.")
+                services.pagar_compra(c, current_user, c.saldo, m_pago, True)
+            elif not c.vence:
+                c.vence = c.fecha.date() + timedelta(days=30)
+            avisar_cambio("Compras", f"Medio de pago de la compra C-{c.numero:05d} cambiado en Mi caja",
+                          {"credito": "a crédito", "bold": "pagada por BOLD (transferencia)"}.get(pago, "pagada con plata del cajón"),
+                          url_for("compra_detalle", cid=c.id))
+            db.session.commit()
+            flash(f"Compra C-{c.numero:05d}: medio de pago actualizado.", "ok")
+            return redirect(url_for("caja_facil") + "#compra")
         it = c.items[0]
         p = it.producto
         costo, cantidad, precio = round(n(f.get("costo"))), n(f.get("cantidad")), round(n(f.get("precio")))

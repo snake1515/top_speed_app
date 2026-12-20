@@ -44,7 +44,7 @@
         {% if c.anulada %}anulada{% elif (c.pagado or 0) >= (c.total or 0) - 0.5 %}<b>pagada</b>{% elif (c.pagado or 0) > 0.5 %}<b>a crédito</b>, pagado {{ c.pagado|pesos }}, se le debe {{ c.saldo|pesos }}{% else %}<b>a crédito con el proveedor</b>, se le debe {{ c.saldo|pesos }}{% endif %}
         {% for pg in c.pagos %}<br><small>· {{ pg.fecha|fh }} — <b>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</b> {{ pg.valor|pesos }}
           <span class="muted">({{ {'caja': 'de la caja del día', 'mayor': 'de la caja mayor', 'ninguna': 'sin descontar de ninguna caja'}.get(pg._fuente, 'por fuera de las cajas') }})</span></small>
-          {% if current_user.puede('admin') and not c.anulada %}
+          {% if current_user.corrige and not c.anulada %}
           <form method="post" action="{{ url_for('compra_pago_medio', pid=pg.id) }}" style="display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle"
                 data-confirm="¿Cambiar cómo se le pagó al PROVEEDOR? (no toca lo que pagó el cliente)">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('venta_detalle', vid=v.id) }}">

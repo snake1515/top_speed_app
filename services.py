@@ -456,7 +456,7 @@ def ajuste_turno(t, usuario, tipo, valor, medio, motivo):
     return m
 
 
-def cambiar_medio_mov(m, usuario, medio):
+def cambiar_medio_mov(m, usuario, medio, forzar=False):
     """Cambia el medio de un movimiento de una caja reabierta (ej. Nequi → Bancolombia). No se permite
     pasar de efectivo a otro medio ni al revés, porque cambiaría el efectivo ya contado."""
     t = m.turno
@@ -465,7 +465,7 @@ def cambiar_medio_mov(m, usuario, medio):
         raise ErrorNegocio("Ese movimiento está anulado.")
     if medio is None:
         raise ErrorNegocio("Elige el nuevo medio.")
-    if m.medio.es_efectivo or medio.es_efectivo:
+    if not forzar and (m.medio.es_efectivo or medio.es_efectivo):
         raise ErrorNegocio("No se puede cambiar de o hacia efectivo en una caja reabierta: el efectivo ya fue contado.")
     if m.medio_id == medio.id:
         raise ErrorNegocio(f"Ese movimiento ya está en {medio.nombre}.")
@@ -495,12 +495,15 @@ def cambiar_medio_pago_venta(pg, usuario, medio):
         raise ErrorNegocio("Este pago no tiene un movimiento de caja que se pueda corregir.")
     t = m.turno
     if t.en_ajuste:
-        if not usuario.puede("admin"):
-            raise ErrorNegocio("La caja de este pago está reabierta para ajustes: solo el administrador puede cambiarlo.")
         return cambiar_medio_mov(m, usuario, medio)
     if not t.abierto:
-        raise ErrorNegocio(f"La caja #{t.numero} de este pago ya se cerró. El administrador puede reabrirla para ajustes "
-                           "(Caja → ver la caja → Reabrir para ajustes) y cambiar el medio allí.")
+        # caja ya cerrada: se reabre sola para el ajuste, se cambia el medio y se vuelve a cerrar con el resumen al día
+        t.estado = "ajuste"
+        _log_turno(t, usuario, f"reabrió la caja para cambiar el medio de un pago de {pg.venta.folio}")
+        antes_nombre = cambiar_medio_mov(m, usuario, medio, forzar=True)
+        db.session.flush()
+        recerrar_turno(t, usuario)
+        return antes_nombre
     antes = m.medio
     if antes.es_efectivo:
         if (pg.recibido or 0) > (pg.valor or 0) + 0.5:

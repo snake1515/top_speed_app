@@ -135,7 +135,7 @@ class Usuario(UserMixin, db.Model):
     @property
     def corrige(self):
         """Puede corregir: editar/anular compras, cambiar medios de pago, ajustes de caja, reabrir caja, unir clientes…"""
-        return self.rol in ("admin", "cajero", "desarrollador")
+        return bool(self.rol)   # todos los usuarios pueden editar/corregir lo que registró cualquiera
 
     @property
     def es_preventista(self):

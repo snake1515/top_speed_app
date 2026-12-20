@@ -101,7 +101,7 @@
         <div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%d/%m %I:%M %p') }} · {{ m.medio.nombre }}{% if m.numero %} · {{ m.folio }}{% endif %}{% if m.usuario %} · {{ m.usuario.nombre }}{% endif %}{% if m.beneficiario %} · recibió {{ m.beneficiario }}{% endif %}{% if m.anulado %} · QUITADO{% endif %}</small></div>
         <div class="cm-ac"><span class="v">−{{ pesos(m.valor) }}</span>
           {% if m.numero %}<a class="btn ghost sm" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank" title="Imprimir comprobante">🖨</a>{% endif %}
-          {% if not m.anulado and (current_user.es_admin or m.fecha >= hoy0) %}
+          {% if not m.anulado and true %}
           <form method="post" action="{{ url_for('caja_facil_mayor_quitar', mid=m.id) }}" data-confirm="¿Quitar este pago de {{ pesos(m.valor) }}? La plata vuelve a la caja mayor{{ ' y la compra vuelve a quedar debiendo' if m.origen == 'pago_compra' }}. Si el valor estaba mal, lo vuelves a registrar.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar">✕ Quitar</button></form>
           {% endif %}</div>
