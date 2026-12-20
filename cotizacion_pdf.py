@@ -145,6 +145,14 @@ def cruzar(datos, proveedor):
     filas = []
     for i, l in enumerate(datos["lineas"]):
         sug = sugerir(l, productos, aprendido)
-        costo = round(l["subtotal"] * (1 + l["iva"] / 100) / l["cantidad"]) if l["cantidad"] else 0
+        costo = costo_linea(l)
         filas.append({"i": i, "l": l, "sug": sug, "costo": costo, "aprendido": bool(sug and sug[0][1] >= 9)})
     return filas, pendientes
+
+
+
+def costo_linea(l):
+    """Costo unitario (con IVA) de una línea: el editado a mano si lo hay, si no el que trae el PDF."""
+    if l.get("costo_u") is not None:
+        return round(float(l["costo_u"]))
+    return round(l["subtotal"] * (1 + l["iva"] / 100) / l["cantidad"]) if l.get("cantidad") else 0

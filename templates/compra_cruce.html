@@ -60,7 +60,10 @@
       <input type="hidden" name="costo_{{ fl.i }}" value="{{ fl.costo }}">
       <div class="ln-top">
         <div><span class="muted">{{ fl.i + 1 }}.</span> <b class="nom">{{ l.nombre }}</b> <button type="button" class="b-copiar" title="Copiar nombre">📋</button></div>
-        <div class="num nowrap">{{ l.cantidad|cant }} × {{ fl.costo|pesos }}</div>
+        {% if q.estado == 'pendiente' %}
+        <div class="num nowrap ed-val"><input class="input ed-cant" value="{{ l.cantidad|cant }}" inputmode="decimal" title="Cantidad"> × <span class="pre">$</span><input class="input ed-costo" value="{{ '{:,.0f}'.format(fl.costo).replace(',', '.') }}" inputmode="numeric" title="Valor unitario (con IVA)">
+          <small class="ed-info muted">{% if l.orig_costo is defined %}{% if l.orig_costo|round != fl.costo or l.orig_cantidad != l.cantidad %}✎ editado · PDF: {{ l.orig_cantidad|cant }} × {{ l.orig_costo|pesos }}{% endif %}{% endif %}</small></div>
+        {% else %}<div class="num nowrap">{{ l.cantidad|cant }} × {{ fl.costo|pesos }}</div>{% endif %}
       </div>
       <div class="ln-prod">
         <span class="ico"></span>
@@ -124,6 +127,12 @@
 .ln .ico::before{content:"⚠"}
 .ln.ok .ico::before{content:"✔";color:#178a4c}
 .nowrap{white-space:nowrap}
+.ed-val{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.ed-val .input{padding:4px 6px;text-align:right;font-weight:700}
+.ed-val .ed-cant{width:58px}.ed-val .ed-costo{width:110px}
+.ed-val .ed-info{flex-basis:100%;text-align:right;color:#b45309}
+.ed-val .input.guardado{border-color:#178a4c;background:#e6f4ea}
+.ed-val .input.error{border-color:#c8102e;background:#fde8eb}
 .b-copiar{border:1px solid #ddd;background:#fff;border-radius:6px;padding:1px 6px;font-size:.85rem;cursor:pointer;vertical-align:middle}
 .b-copiar.ok{background:#e6f4ea;border-color:#178a4c}
 .buscar .res{max-height:200px;overflow:auto;border:1px solid #eee;border-radius:8px;margin-top:4px}
@@ -135,6 +144,24 @@
 </style>
 <script>
 (function(){
+  const CSRF_V = document.querySelector('meta[name=csrf]')?.content || document.querySelector('[name=csrf_token]')?.value || '';
+  const numV = v => Number(String(v || '').replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0;
+  document.querySelectorAll('.ed-val').forEach(box => {
+    const ln = box.closest('.ln'), i = Number(ln.dataset.i), ic = box.querySelector('.ed-cant'), iv = box.querySelector('.ed-costo');
+    async function guardar() {
+      const cantidad = numV(ic.value), costo = numV(iv.value);
+      [ic, iv].forEach(x => x.classList.remove('guardado', 'error'));
+      if (!(cantidad > 0) || !(costo > 0)) { [ic, iv].forEach(x => x.classList.add('error')); return; }
+      iv.value = Math.round(costo).toLocaleString('es-CO');
+      let j; try { const r = await fetch('{{ url_for('cotprov_valor', qid=q.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_V }, body: JSON.stringify({ i, cantidad, costo }) }); j = await r.json(); } catch (e) { j = { ok: false, error: 'Sin conexión' }; }
+      if (!j.ok) { [ic, iv].forEach(x => x.classList.add('error')); alert(j.error || 'No se pudo guardar'); return; }
+      [ic, iv].forEach(x => x.classList.add('guardado'));
+      const c = ln.querySelector('[name^=costo_]'); if (c) c.value = Math.round(costo);
+      box.querySelector('.ed-info').textContent = j.editado ? '✎ editado · PDF: ' + j.orig : '';
+      document.querySelectorAll('.tot').forEach(t => t.textContent = '$ ' + Math.round(j.total).toLocaleString('es-CO'));
+    }
+    [ic, iv].forEach(x => { x.addEventListener('change', guardar); x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); x.blur(); } }); });
+  });
   const lineas = [...document.querySelectorAll('.ln')];
   function estado(){
     let ok = 0;

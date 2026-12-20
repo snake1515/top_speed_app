@@ -3927,6 +3927,36 @@ def cotprov_elegir(qid):
     return jsonify(ok=True, hechas=hechas, total=total)
 
 
+@app.route("/compras/cotizaciones/<int:qid>/valor", methods=["POST"])
+@requiere("bodega")
+def cotprov_valor(qid):
+    """Edita la cantidad y el valor unitario de una línea de la cotización (se guarda al instante)."""
+    import json, cotizacion_pdf as cp
+    from models import CotizacionProv as Cotizacion
+    q = get_or_404(Cotizacion, qid)
+    if q.estado != "pendiente":
+        return jsonify(ok=False, error="Esta cotización ya no está pendiente."), 400
+    d = request.get_json(silent=True) or {}
+    datos = json.loads(q.datos or "{}")
+    lineas = datos.get("lineas", [])
+    i = int(d.get("i", -1))
+    if not 0 <= i < len(lineas):
+        return jsonify(ok=False, error="Línea no encontrada."), 400
+    l = lineas[i]
+    cant_n, costo_n = n(d.get("cantidad")), round(n(d.get("costo")))
+    if cant_n <= 0 or costo_n <= 0:
+        return jsonify(ok=False, error="La cantidad y el valor deben ser mayores a 0."), 400
+    l.setdefault("orig_cantidad", l.get("cantidad"))
+    l.setdefault("orig_costo", cp.costo_linea(l))
+    l["cantidad"], l["costo_u"] = cant_n, costo_n
+    datos["total"] = round(sum((x.get("cantidad") or 0) * cp.costo_linea(x) for x in lineas))
+    q.datos, q.total, q.actualizado = json.dumps(datos, ensure_ascii=False), datos["total"], ahora()
+    db.session.commit()
+    return jsonify(ok=True, total=datos["total"], sub=round(cant_n * costo_n),
+                   editado=(round(l["orig_costo"]) != costo_n or float(l["orig_cantidad"] or 0) != cant_n),
+                   orig=f'{cant(l["orig_cantidad"])} × {pesos(l["orig_costo"])}')
+
+
 @app.route("/compras/cotizaciones/<int:qid>/crear-faltantes", methods=["POST"])
 @requiere("bodega")
 def cotprov_crear_faltantes(qid):
@@ -3946,7 +3976,7 @@ def cotprov_crear_faltantes(qid):
         if k in nuevos_por_clave:           # la misma referencia repetida en la factura → un solo repuesto
             mapa[str(i)] = nuevos_por_clave[k]
             continue
-        costo = round(l["subtotal"] * (1 + l["iva"] / 100) / l["cantidad"]) if l.get("cantidad") else 0
+        costo = cp.costo_linea(l)
         cod = (l.get("codigo") or "").strip()[:60] or None
         if cod and Producto.query.filter(Producto.codigo.ilike(cod)).first():
             cod = None
@@ -4016,7 +4046,7 @@ def cotprov_aprobar(qid):
             if pid is None or db.session.get(Producto, pid) is None:
                 faltan.append(f"{i + 1}. {l['nombre']}")
                 continue
-            costo = round(l["subtotal"] * (1 + l["iva"] / 100) / l["cantidad"]) if l["cantidad"] else 0
+            costo = cp.costo_linea(l)
             k = cp.clave(l["codigo"], l["nombre"])
             ref = db.session.query(ProveedorRef).filter_by(proveedor_id=prov.id, clave=k).first()
             if ref is None:
