@@ -480,3 +480,7 @@ html.embed .facil-bar { display: none !important; }
 .v-tabs .vt .vx { border: 0; background: transparent; color: var(--muted); font-size: 1rem; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 .v-tabs .vt .vx:hover { color: var(--err); background: #fee2e2; }
 .v-tabs .vt-nueva { padding: 7px 14px; border-radius: 10px; border: 2px dashed #16a34a; background: #fff; color: #15803d; font-weight: 700; cursor: pointer; }
+.v-tabs .vt .vr { border: 0; background: transparent; color: var(--muted); font-size: .9rem; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.v-tabs .vt .vr:hover { color: #111; background: #f1f1f1; }
+.v-tabs .vt-pide { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; padding: 8px 10px; border-radius: 10px; background: #ecfdf3; border: 2px solid #16a34a; }
+.v-tabs .vt-pide label { font-weight: 700; } .v-tabs .vt-pide .input { flex: 1; min-width: 180px; max-width: 320px; text-transform: uppercase; }
