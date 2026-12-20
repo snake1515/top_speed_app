@@ -65,7 +65,9 @@
   {% if not turno %}<div class="flash warn">La caja del día está cerrada: para cambiar pagos primero ábrela. Puedes cambiar el cliente y los repuestos.</div>{% endif %}
   <div id="pagos"></div>
   <button type="button" class="btn sec sm" id="pg-mas" style="margin-top:6px" {{ 'disabled' if not turno }}>＋ Agregar pago</button>
+  <button type="button" class="btn sec sm" id="pg-credito" style="margin-top:6px" {{ 'disabled' if not turno }}>📒 Dejar todo a crédito (30 días)</button>
   <p class="hint">Si cambias un pago, el anterior se reversa y el nuevo entra a la caja abierta de hoy. Lo que quede sin pagar queda a crédito del cliente (necesita cliente registrado).</p>
+  <div id="cred-aviso" class="flash warn" style="display:none;margin-top:8px">Para dejar saldo a crédito la venta necesita un cliente (no «VARIOS»): búscalo arriba o escribe su nombre (y si quieres cédula y celular) y se crea al guardar.</div>
   <div class="ve-tot"><div><small>Total de la venta</small><b id="t-total"></b></div><div><small>Pagado</small><b id="t-pagado"></b></div><div><small id="t-saldo-l">Saldo a crédito</small><b id="t-saldo"></b></div></div>
 </div>
 
@@ -109,6 +111,7 @@
     pagos[k].valor = Math.max(total() - otros, 0);
     pintarPagos();
   }
+  const esVarios = n => ['', 'VARIOS', 'CLIENTE VARIOS', 'CLIENTES VARIOS', 'MOSTRADOR', 'CLIENTE DE MOSTRADOR', 'CLIENTE MOSTRADOR'].includes((n || '').trim().toUpperCase());
   const nomMedio = id => (MEDIOS.find(m => m.id === Number(id)) || {}).nombre || '—';
   const total = () => Math.max(items.reduce((a, it) => a + it.cantidad * it.precio, 0) - DESC, 0);
   const pagado = () => pagos.reduce((a, p) => a + (Number(p.valor) || 0), 0);
@@ -135,6 +138,7 @@
     $('t-total').textContent = COP(t); $('t-pagado').textContent = COP(pg);
     $('t-saldo-l').textContent = s < 0 ? 'Pagado de más' : 'Saldo a crédito';
     $('t-saldo').textContent = COP(Math.abs(s)); $('t-saldo').style.color = s < -0.5 ? 'var(--err)' : '';
+    $('cred-aviso').style.display = (s > 0.5 && !cliente && esVarios($('c-nombre').value)) ? 'block' : 'none';
   }
   $('items').addEventListener('click', e => {
     const d = e.target.dataset;
@@ -158,6 +162,12 @@
   });
   $('pagos').addEventListener('input', e => { if (e.target.dataset.pvalor !== undefined) { pagosTocados = true; pagos[e.target.dataset.pvalor].valor = num(e.target.value); totales(); } });
   $('pagos').addEventListener('click', e => { const i = e.target.dataset.pquitar; if (i === undefined) return; pagosTocados = true; pagos.splice(i, 1); pintarPagos(); });
+  $('pg-credito').addEventListener('click', () => {
+    if (pagos.length && !confirm('¿Quitar los pagos y dejar todo el valor de la venta a crédito? (Los pagos se reversan de la caja al guardar.)')) return;
+    pagosTocados = true; pagos = []; pintarPagos();
+    if (!cliente && esVarios($('c-nombre').value)) { $('cli-q').focus(); $('cli-q').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  });
+  $('c-nombre').addEventListener('input', totales);
   $('pg-mas').addEventListener('click', () => { pagosTocados = true;
     const ef = MEDIOS.find(m => m.activo && !m.wompi) || MEDIOS[0];
     pagos.push({ id: null, medio_id: ef.id, valor: Math.max(total() - pagado(), 0), referencia: '' }); pintarPagos();
@@ -198,7 +208,12 @@
       let lista = []; try { lista = await (await fetch('{{ url_for('api_clientes') }}?q=' + encodeURIComponent(q))).json(); } catch (e) {}
       const res = $('cli-res'); res.innerHTML = '';
       lista.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<span><b>${esc(c.nombre)}</b><br><small class="muted">${esc([c.documento, c.telefono].filter(Boolean).join(' · '))}</small></span>`; b.addEventListener('click', () => { cliente = c; res.style.display = 'none'; $('cli-q').value = ''; pintarCliente(); }); res.appendChild(b); });
-      if (!lista.length) res.innerHTML = '<div class="muted" style="padding:10px">No hay clientes con ese dato. Escribe el nombre abajo (queda como VARIOS si lo dejas vacío) o créalo en Clientes.</div>';
+      if (!lista.length) {
+        res.innerHTML = '<div class="muted" style="padding:10px">No hay clientes con ese dato.</div>';
+        const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<span><b>＋ Crear cliente «${esc(q)}»</b><br><small class="muted">Si es cédula o celular, escríbelo en su casilla de abajo y pon el nombre</small></span>`;
+        b.addEventListener('click', () => { res.style.display = 'none'; const sd = /^[0-9 .-]{5,}$/.test(q); if (sd) { $(q.replace(/\D/g, '').length >= 10 && q.trim().startsWith('3') ? 'c-tel' : 'c-doc').value = q; $('c-nombre').focus(); } else { $('c-nombre').value = q; $('c-doc').focus(); } $('cli-q').value = ''; totales(); });
+        res.appendChild(b);
+      }
       res.style.display = 'block';
     }, 250);
   });
@@ -240,6 +255,17 @@
   $('conf-no').addEventListener('click', () => $('m-conf').classList.remove('on'));
   $('conf-si').addEventListener('click', async () => {
     $('conf-si').disabled = true; $('conf-si').textContent = 'Guardando…';
+    if (!cliente && total() - pagado() > 0.5 && !esVarios($('c-nombre').value)) {   // crédito con cliente nuevo: se crea primero
+      let jc; try { const r = await fetch('{{ url_for('api_cliente_nuevo') }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF },
+        body: JSON.stringify({ nombre: $('c-nombre').value.trim(), documento: $('c-doc').value.trim(), telefono: $('c-tel').value.trim(), moto: $('c-moto').value.trim() }) }); jc = await r.json(); }
+      catch (e) { jc = { ok: false, errores: ['No hubo conexión. Intenta otra vez.'] }; }
+      if (!jc.ok && $('c-doc').value.trim()) {   // ya existía con esa cédula: se usa ese
+        try { const l = await (await fetch('{{ url_for('api_clientes') }}?q=' + encodeURIComponent($('c-doc').value.trim()))).json(); const c = l.find(x => x.documento === $('c-doc').value.trim()); if (c) jc = { ok: true, cliente: c }; } catch (e) {}
+      }
+      if (!jc.ok) { $('conf-si').disabled = false; $('conf-si').textContent = 'Sí, guardar cambios'; $('m-conf').classList.remove('on');
+        $('err').innerHTML = (jc.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
+      cliente = jc.cliente; pintarCliente();
+    }
     const d = { cliente_id: cliente ? cliente.id : null, cliente_nombre: cliente ? '' : $('c-nombre').value.trim(), cliente_doc: cliente ? '' : $('c-doc').value.trim(),
                 cliente_tel: cliente ? '' : $('c-tel').value.trim(), moto: $('c-moto').value.trim(), nota: $('c-nota').value.trim(),
                 items: BLOQ ? null : items.map(it => SC ? { nombre: it.p.nombre, cantidad: it.cantidad, precio: it.precio } : { producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio }),
