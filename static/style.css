@@ -484,3 +484,5 @@ html.embed .facil-bar { display: none !important; }
 .v-tabs .vt .vr:hover { color: #111; background: #f1f1f1; }
 .v-tabs .vt-pide { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; padding: 8px 10px; border-radius: 10px; background: #ecfdf3; border: 2px solid #16a34a; }
 .v-tabs .vt-pide label { font-weight: 700; } .v-tabs .vt-pide .input { flex: 1; min-width: 180px; max-width: 320px; text-transform: uppercase; }
+.v-tabs .vt-todas { margin-left: auto; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--err); font-weight: 600; cursor: pointer; font-size: .85rem; }
+.v-tabs .vt-todas:hover { background: #fee2e2; }

@@ -950,7 +950,8 @@
     const CAMPOS = ['v-mo', 'v-nota', 'v-recibe', 'v-bold-parte', 'v-ref', 'v-abono', 'e-tel', 'e-ciudad', 'e-dir', 'e-transp', 'e-nota', 'vb-q'];
     let mv = { n: 0, act: -1, slots: [] }, mvCargando = false;
     function mvPersistir() { try { localStorage.setItem(MV_KEY, JSON.stringify(mv)); } catch (e) {} }
-    function mvVacio(nombre) { mv.n++; return { num: mv.n, nombre: (nombre || 'VARIOS').trim().toUpperCase().slice(0, 60), carrito: [], medio: null, cliente: null, uid: null, campos: { 'e-transp': $('e-transp').defaultValue }, mixto: false, emas: true }; }
+    function mvLibre() { let k = 1; while (mv.slots.some(s => s.num === k)) k++; return k; }   // el número más bajo libre: vuelve a empezar en 1
+    function mvVacio(nombre) { return { num: mvLibre(), nombre: (nombre || 'VARIOS').trim().toUpperCase().slice(0, 60), carrito: [], medio: null, cliente: null, uid: null, campos: { 'e-transp': $('e-transp').defaultValue }, mixto: false, emas: true }; }
     function mvTomar() {   // lo que está en pantalla → pestaña activa
       const s = mv.slots[mv.act]; if (!s) return;
       s.carrito = carrito; s.medio = medio; s.cliente = cliente; s.uid = uid; s.mixto = $('v-mixto').checked; s.emas = $('e-mas').checked;
@@ -968,8 +969,19 @@
       $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block';
       mvCargando = false; pintarCarrito();
     }
+    function mvLimpiar() {   // sin ventas abiertas: pantalla en blanco, sin pestaña (se crea sola al agregar el primer repuesto)
+      mvCargando = true; mv.act = -1;
+      carrito = []; uid = null;
+      CAMPOS.forEach(k => { if ($(k)) $(k).value = k === 'e-transp' ? $('e-transp').defaultValue : ''; });
+      $('v-mixto').checked = false; $('v-mixto-box').style.display = 'none'; $('e-mas').checked = true;
+      $('v-extra2').style.display = 'none'; $('v-extra-ver').style.display = '';
+      aplicarMedio(null); ponerCliente(null); $('v-err').innerHTML = '';
+      $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block';
+      mvCargando = false; pintarCarrito();
+    }
     function mvTabs() {
       const box = $('v-tabs'); box.style.display = 'flex'; box.innerHTML = '';
+      if (!mv.slots.length) { const m = document.createElement('span'); m.className = 'muted'; m.style.cssText = 'align-self:center;font-size:.9rem'; m.textContent = 'Sin ventas abiertas · agrega un repuesto o abre una nueva'; box.appendChild(m); }
       mv.slots.forEach((s, i) => {
         const t = (s.carrito || []).reduce((a, it) => a + it.cantidad * it.precio, 0) + num((s.campos || {})['v-mo']);
         const nit = (s.carrito || []).reduce((a, it) => a + it.cantidad, 0);
@@ -981,10 +993,12 @@
           if (e.target.closest('.vx')) {
             if ((s.carrito || []).length && !confirm(`¿Descartar la venta de ${tit} (${COP(t)})? No se cobra nada.`)) return;
             if (i === mv.act) mvTomar();
+            const eraAct = i === mv.act, act0 = mv.act;
             mv.slots.splice(i, 1);
-            if (!mv.slots.length) mv.slots.push(mvVacio());
-            const nuevo = i === mv.act ? Math.min(i, mv.slots.length - 1) : (i < mv.act ? mv.act - 1 : mv.act);
-            mv.act = -1; mvPoner(nuevo); mvPersistir(); mvTabs(); return;
+            if (!mv.slots.length) { mvLimpiar(); mvPersistir(); mvTabs(); return; }
+            if (eraAct) { mv.act = -1; mvPoner(Math.min(i, mv.slots.length - 1)); }
+            else mv.act = i < act0 ? act0 - 1 : act0;
+            mvPersistir(); mvTabs(); return;
           }
           if (i === mv.act && $('v-ok').style.display === 'none') return;
           mvTomar(); mvPoner(i); mvPersistir(); mvTabs(); $('vb-q').focus();
@@ -994,6 +1008,16 @@
       const n = document.createElement('button'); n.type = 'button'; n.className = 'vt-nueva'; n.textContent = '＋ Nueva venta';
       n.title = 'Dejar esta venta en espera y atender otro cliente';
       n.addEventListener('click', () => mvNueva(true)); box.appendChild(n);
+      if (mv.slots.length > 1) {
+        const c = document.createElement('button'); c.type = 'button'; c.className = 'vt-todas'; c.textContent = '✕ Cerrar todas';
+        c.title = 'Descartar todas las ventas abiertas (no se cobra nada)';
+        c.addEventListener('click', () => {
+          mvTomar(); const con = mv.slots.filter(s => (s.carrito || []).length);
+          if (con.length && !confirm(`¿Cerrar todas las ventas abiertas? Se descartan sin cobrar:\n` + con.map(s => `• ${s.cliente ? s.cliente.nombre : s.nombre || 'VARIOS'} #${s.num}: ${COP(s.carrito.reduce((a, it) => a + it.cantidad * it.precio, 0))}`).join('\n'))) return;
+          mv.slots = []; mvLimpiar(); mvPersistir(); mvTabs(); $('vb-q').focus();
+        });
+        box.appendChild(c);
+      }
     }
     function mvPedirNombre(actual, listo) {
       const box = $('v-tabs'); if (box.querySelector('.vt-pide')) return;
@@ -1021,10 +1045,18 @@
     if (MV) {
       try { const g = JSON.parse(localStorage.getItem(MV_KEY) || 'null'); if (g && Array.isArray(g.slots)) mv = g; } catch (e) {}
       try { Object.keys(localStorage).filter(k => k.indexOf('ms_multiventas_') === 0 && k !== MV_KEY).forEach(k => localStorage.removeItem(k)); } catch (e) {}   // de cajas ya cerradas
-      if (!mv.slots.length) mv.slots.push(mvVacio());
-      if (!(mv.act >= 0 && mv.act < mv.slots.length)) { const v = mv.slots.findIndex(s => !(s.carrito || []).length); if (v >= 0) mv.act = v; else if (mv.slots.length < MV_MAX) { mv.slots.push(mvVacio()); mv.act = mv.slots.length - 1; } else mv.act = 0; }
-      mvPoner(mv.act); mvPersistir(); mvTabs();
-      window.mvGuardar = () => { if (mvCargando) return; mvTomar(); mvPersistir(); mvTabs(); };
+      mv.slots = mv.slots.filter(s => (s.carrito || []).length || s.cliente || (s.nombre && s.nombre !== 'VARIOS'));   // las vacías no se guardan
+      if (mv.slots.length) { if (!(mv.act >= 0 && mv.act < mv.slots.length)) mv.act = 0; mvPoner(mv.act); } else mv.act = -1;
+      mvPersistir(); mvTabs();
+      window.mvGuardar = () => {
+        if (mvCargando) return;
+        if (mv.act < 0) {   // primer repuesto sin venta abierta: se abre sola como VARIOS
+          if (!carrito.length) return;
+          if (mv.slots.length >= MV_MAX) { alert(`Ya hay ${MV_MAX} ventas abiertas. Cobra o descarta alguna.`); carrito = []; pintarCarrito(); return; }
+          mv.slots.push(mvVacio('VARIOS')); mv.act = mv.slots.length - 1;
+        }
+        mvTomar(); mvPersistir(); mvTabs();
+      };
       ['e-tel', 'e-ciudad', 'e-dir', 'e-transp', 'e-nota', 'v-ref', 'v-nota'].forEach(k => $(k) && $(k).addEventListener('input', window.mvGuardar));
       $('e-mas').addEventListener('change', window.mvGuardar);
       window.mvCobrada = () => { mv.slots.splice(mv.act, 1); mv.act = -1; mvPersistir(); mvTabs(); };
