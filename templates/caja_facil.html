@@ -867,7 +867,7 @@
       const t = totalV(), mo = num($('v-mo').value), err = m => { $('v-err').innerHTML = `<div class="flash err">${esc(m)}</div>`; };
       if (carrito.some(it => !(it.precio > 0))) return err('Hay un repuesto sin precio.');
       const d = { items: carrito.map(it => ({ producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio })), descuento: 0, mano_obra: mo, lista: 'detal',
-                  cliente_id: null, cliente_nombre: (window.mvNombre ? window.mvNombre() : ''), cliente_doc: '', cliente_tel: '', moto: '', nota: $('v-nota').value.trim(), pagos: [], credito: false };
+                  cliente_id: (window.mvNombre && cliente) ? cliente.id : null, cliente_nombre: (window.mvNombre ? window.mvNombre() : ''), cliente_doc: '', cliente_tel: '', moto: '', nota: $('v-nota').value.trim(), pagos: [], credito: false };
       if (medio === 'efectivo') {
         const parte = $('v-mixto').checked ? num($('v-bold-parte').value) : 0;
         if (parte >= t) return err('Si todo fue por BOLD, toca el botón BOLD.');
@@ -989,7 +989,7 @@
         const tit = s.cliente ? s.cliente.nombre : (s.nombre || 'VARIOS');
         b.innerHTML = `<span>👤 ${esc(tit)}<small>#${s.num} · ${nit ? nit + ' rep. · ' + COP(t) : 'vacía'}</small></span><button type="button" class="vr" title="Cambiar el nombre">✎</button><button type="button" class="vx" title="Descartar esta venta">✕</button>`;
         b.addEventListener('click', e => {
-          if (e.target.closest('.vr')) { mvPedirNombre(tit, nm => { s.nombre = nm; if (s.cliente && s.cliente.nombre.toUpperCase() !== nm) { s.cliente = null; if (i === mv.act) ponerCliente(null); } mvPersistir(); mvTabs(); }); return; }
+          if (e.target.closest('.vr')) { mvPedirNombre(tit, (nm, c) => { s.nombre = nm; s.cliente = c; if (i === mv.act) ponerCliente(c); mvPersistir(); mvTabs(); }); return; }
           if (e.target.closest('.vx')) {
             if ((s.carrito || []).length && !confirm(`¿Descartar la venta de ${tit} (${COP(t)})? No se cobra nada.`)) return;
             if (i === mv.act) mvTomar();
@@ -1019,28 +1019,58 @@
         box.appendChild(c);
       }
     }
-    function mvPedirNombre(actual, listo) {
+    function mvPedirNombre(actual, listo) {   // listo(nombre, clienteRegistrado|null)
       const box = $('v-tabs'); if (box.querySelector('.vt-pide')) return;
       const f = document.createElement('form'); f.className = 'vt-pide';
-      f.innerHTML = `<label>👤 ¿Nombre del cliente?</label><input class="input" maxlength="60" placeholder="VARIOS" value="${esc(actual && actual !== 'VARIOS' ? actual : '')}"><button class="btn ok sm">Listo</button><button type="button" class="btn ghost sm">Cancelar</button>`;
-      const inp = f.querySelector('input');
-      f.addEventListener('submit', e => { e.preventDefault(); f.remove(); listo((inp.value.trim() || 'VARIOS').toUpperCase().slice(0, 60)); });
-      f.querySelector('.ghost').addEventListener('click', () => f.remove());
-      inp.addEventListener('keydown', e => { if (e.key === 'Escape') f.remove(); });
-      box.appendChild(f); inp.focus();
+      f.innerHTML = `<label>👤 ¿Cliente?</label><div class="vt-pq"><input class="input" maxlength="60" placeholder="Busca por nombre, cédula o celular · vacío = VARIOS" autocomplete="off" value="${esc(actual && actual !== 'VARIOS' ? actual : '')}"><div class="vt-pres" style="display:none"></div></div><button class="btn ok sm">Listo</button><button type="button" class="btn ghost sm vt-cancel">Cancelar</button>
+        <div class="vt-pnuevo" style="display:none"><b>🆕 Cliente nuevo</b><input class="input" data-n="nombre" placeholder="Nombre completo"><input class="input" data-n="documento" placeholder="Cédula / NIT" inputmode="numeric"><input class="input" data-n="telefono" placeholder="Celular" inputmode="tel"><button type="button" class="btn ok sm vt-pguardar">Guardar cliente</button></div>`;
+      const inp = f.querySelector('input'), res = f.querySelector('.vt-pres'), nuevo = f.querySelector('.vt-pnuevo');
+      const fin = (nm, c) => { f.remove(); listo((nm || 'VARIOS').toUpperCase().slice(0, 60), c || null); };
+      f.addEventListener('submit', e => { e.preventDefault(); if (nuevo.style.display !== 'none') return; fin(inp.value.trim()); });
+      f.querySelector('.vt-cancel').addEventListener('click', () => f.remove());
+      f.addEventListener('keydown', e => { if (e.key === 'Escape') f.remove(); });
+      let tp = null;
+      inp.addEventListener('input', () => {
+        clearTimeout(tp); const q = inp.value.trim();
+        if (q.length < 2) { res.style.display = 'none'; return; }
+        tp = setTimeout(async () => {
+          let lista = []; try { lista = await (await fetch(API_C + '?q=' + encodeURIComponent(q))).json(); } catch (e) {}
+          if (inp.value.trim() !== q) return;
+          res.innerHTML = '';
+          lista.slice(0, 8).forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<b>${esc(c.nombre)}</b> <small class="muted">${esc([c.documento, c.telefono].filter(Boolean).join(' · '))}${c.saldo > 0 ? ' · debe ' + COP(c.saldo) : ''}</small>`; b.addEventListener('click', () => fin(c.nombre, c)); res.appendChild(b); });
+          const n = document.createElement('button'); n.type = 'button'; n.className = 'nv'; n.innerHTML = `<b>🆕 Crear cliente «${esc(q)}»</b>`;
+          n.addEventListener('click', () => {
+            res.style.display = 'none'; nuevo.style.display = 'flex';
+            const dig = /^[0-9 .-]{5,}$/.test(q), sd = q.replace(/\D/g, '');
+            if (dig) { nuevo.querySelector(sd.length >= 10 && sd.startsWith('3') ? '[data-n=telefono]' : '[data-n=documento]').value = sd; nuevo.querySelector('[data-n=nombre]').focus(); }
+            else { nuevo.querySelector('[data-n=nombre]').value = q.toUpperCase(); nuevo.querySelector('[data-n=documento]').focus(); }
+          });
+          res.appendChild(n);
+          const v = document.createElement('button'); v.type = 'button'; v.innerHTML = `<span class="muted">Usar solo el nombre «${esc(q.toUpperCase())}» (sin registrar)</span>`; v.addEventListener('click', () => fin(q)); res.appendChild(v);
+          res.style.display = 'block';
+        }, 250);
+      });
+      f.querySelector('.vt-pguardar').addEventListener('click', async () => {
+        const d = {}; nuevo.querySelectorAll('[data-n]').forEach(x => d[x.dataset.n] = x.value.trim());
+        if (d.nombre.length < 3) { alert('Escribe el nombre del cliente.'); nuevo.querySelector('[data-n=nombre]').focus(); return; }
+        const j = await postJ(API_C, d);
+        if (!j.ok) { alert((j.errores || ['No se pudo guardar']).join('\n')); return; }
+        fin(j.cliente.nombre, j.cliente);
+      });
+      box.appendChild(f); inp.focus(); if (inp.value) inp.dispatchEvent(new Event('input'));
     }
     function mvNueva(pedir) {
       if (pedir === true) {
         if (mv.slots.length >= MV_MAX && !mv.slots.some(s => !(s.carrito || []).length && !s.cliente)) { alert(`Ya hay ${MV_MAX} ventas abiertas. Cobra o descarta alguna antes de abrir otra.`); return; }
-        mvPedirNombre('', nm => mvNueva(nm)); return;
+        mvPedirNombre('', (nm, c) => mvNueva({ nombre: nm, cliente: c })); return;
       }
-      const nombre = typeof pedir === 'string' ? pedir : 'VARIOS';
+      const nombre = pedir && pedir.nombre ? pedir.nombre : 'VARIOS', cli = pedir && pedir.cliente ? pedir.cliente : null;
       if ($('v-ok').style.display !== 'none') { $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block'; }
       else mvTomar();
       const vacia = mv.slots.findIndex(s => !(s.carrito || []).length && !s.cliente);
-      if (vacia >= 0) { mv.slots[vacia].nombre = nombre; mvPoner(vacia); mvPersistir(); mvTabs(); $('vb-q').focus(); return; }
+      if (vacia >= 0) { mv.slots[vacia].nombre = nombre; mv.slots[vacia].cliente = cli; mvPoner(vacia); mvPersistir(); mvTabs(); $('vb-q').focus(); return; }
       if (mv.slots.length >= MV_MAX) { alert(`Ya hay ${MV_MAX} ventas abiertas. Cobra o descarta alguna antes de abrir otra.`); return; }
-      mv.slots.push(mvVacio(nombre)); mvPoner(mv.slots.length - 1); mvPersistir(); mvTabs(); $('vb-q').focus();
+      const sl = mvVacio(nombre); sl.cliente = cli; mv.slots.push(sl); mvPoner(mv.slots.length - 1); mvPersistir(); mvTabs(); $('vb-q').focus();
     }
     if (MV) {
       try { const g = JSON.parse(localStorage.getItem(MV_KEY) || 'null'); if (g && Array.isArray(g.slots)) mv = g; } catch (e) {}

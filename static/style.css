@@ -486,3 +486,10 @@ html.embed .facil-bar { display: none !important; }
 .v-tabs .vt-pide label { font-weight: 700; } .v-tabs .vt-pide .input { flex: 1; min-width: 180px; max-width: 320px; text-transform: uppercase; }
 .v-tabs .vt-todas { margin-left: auto; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--err); font-weight: 600; cursor: pointer; font-size: .85rem; }
 .v-tabs .vt-todas:hover { background: #fee2e2; }
+.v-tabs .vt-pq { position: relative; flex: 1; min-width: 220px; max-width: 420px; }
+.v-tabs .vt-pq .input { width: 100%; max-width: none; text-transform: uppercase; }
+.v-tabs .vt-pres { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,.15); max-height: 320px; overflow: auto; }
+.v-tabs .vt-pres button { display: block; width: 100%; text-align: left; padding: 9px 12px; border: 0; border-bottom: 1px solid #f1f1f1; background: #fff; cursor: pointer; font: inherit; }
+.v-tabs .vt-pres button:hover { background: #ecfdf3; } .v-tabs .vt-pres button.nv b { color: #15803d; }
+.v-tabs .vt-pnuevo { width: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.v-tabs .vt-pnuevo .input { flex: 1; min-width: 150px; }
