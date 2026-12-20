@@ -196,7 +196,7 @@ def mov_caja(tipo, valor, medio, concepto, origen, ref_id, usuario_id, turno=Non
                 origen=origen, ref_id=ref_id, usuario_id=usuario_id)
     db.session.add(m)
     db.session.flush()
-    if tipo == "ingreso" and not medio.es_efectivo and origen in ("venta", "abono", "mano_obra") and config().bancos_directo is not False:
+    if tipo == "ingreso" and not medio.es_efectivo and origen in ("venta", "abono", "mano_obra", "manual") and config().bancos_directo is not False:
         directo_a_caja_mayor(m, turno, usuario_id)
     return m
 
@@ -293,6 +293,11 @@ def reversar_mov_caja(m, usuario, motivo):
                            "El dinero de ventas, abonos, compras, devoluciones y gastos se revierte anulando ese documento.")
     if len(motivo) < 5:
         raise ErrorNegocio("Escribe el motivo de la reversión (mínimo 5 letras).")
+    if m.tipo == "ingreso":   # si había pasado directo a la caja mayor (BOLD…), primero se devuelve de allá
+        from models import MovCajaMayor
+        mm = MovCajaMayor.query.filter_by(origen="traslado", categoria="directo", ref_id=m.id, anulado=False).first()
+        if mm is not None:
+            anular_caja_mayor(usuario, mm)
     abierta = bool(m.turno and m.turno.abierto)
     if abierta:
         m.anulado = True
