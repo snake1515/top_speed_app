@@ -44,6 +44,11 @@
         <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}">📦 Compras</a>
         <a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}">💸 Registro de gastos</a>
         <hr>
+        <label class="fb-chk" title="Varias ventas abiertas a la vez, en pestañas (solo en este computador)"><input type="checkbox" id="fb-multi"> 🗂️ Modo multiventa</label>
+        <script>(function () { const c = document.getElementById('fb-multi'); try { c.checked = localStorage.getItem('ms_multiventa') === '1'; } catch (e) {}
+          c.addEventListener('change', () => { try { localStorage.setItem('ms_multiventa', c.checked ? '1' : '0'); } catch (e) {}
+            if (location.pathname.indexOf('{{ url_for('caja_facil') }}') === 0) location.reload(); }); })();</script>
+        <hr>
         <a href="{{ url_for('ajustes') }}" class="fb-sec">⚙️ Ajustes de inventario</a>
         <a href="{{ url_for('mensajes') }}" class="fb-sec">✉️ Mensajes</a>
         <a href="{{ url_for('cuenta') }}" class="fb-sec">🔑 Mi clave</a>

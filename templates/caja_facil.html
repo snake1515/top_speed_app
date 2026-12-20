@@ -400,6 +400,7 @@
   <!-- contar y cerrar -->
   <section class="card cf-panel" id="contar">
     <h2>🧮 Contar la plata y cerrar</h2>
+    <div id="mv-aviso" class="flash warn" style="display:none"></div>
     <p class="muted" style="margin-top:0">Escribe cuántos billetes y monedas hay de cada uno.</p>
     {% if bold_saldo %}<div class="cc-bold">
       <div><span>🏦 Saldo {{ bold_saldo.nombre }}</span><b>{{ pesos(bold_saldo.total) }}</b></div>
@@ -451,6 +452,7 @@
 
   <!-- vender -->
   <section class="card" id="vender">
+    <div id="v-tabs" class="v-tabs" style="display:none"></div>
     <div id="v-off" class="flash warn" style="display:none"></div>
     <div id="v-arma">
       <div class="cf-q"><span>🔎</span><input id="vb-q" placeholder="Buscar repuesto: nombre, código o moto" autocomplete="off"></div>
@@ -657,6 +659,9 @@
     botones.forEach(b => b.classList.toggle('on', b.dataset.panel === id));
     if ($('vender')) $('vender').style.display = id === 'contar' ? 'none' : '';   // en «Cerrar caja» se ve el buscador de ventas, no el de repuestos
     const hoy = document.querySelector('.cf-hoy'); if (hoy && id === 'contar') hoy.open = true;
+    if (id === 'contar' && $('mv-aviso')) { const pend = window.mvPendientes ? window.mvPendientes() : [];
+      $('mv-aviso').style.display = pend.length ? 'block' : 'none';
+      $('mv-aviso').innerHTML = pend.length ? `🗂️ <b>Tienes ${pend.length} venta${pend.length > 1 ? 's' : ''} abierta${pend.length > 1 ? 's' : ''} sin cobrar:</b> ` + pend.map(s => `Venta ${s.num}${s.cliente ? ' (' + esc(s.cliente.nombre) + ')' : ''} ${COP(s.carrito.reduce((a, it) => a + it.cantidad * it.precio, 0))}`).join(' · ') + '. Cóbralas o descártalas antes de cerrar.' : ''; }
     if (scroll && $(id)) $(id).scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   botones.forEach(b => b.addEventListener('click', e => {
@@ -735,6 +740,7 @@
         const rec = num($('v-recibe').value);
         $('v-dev').innerHTML = !rec ? (parte ? `En efectivo: <b>${COP(debe)}</b>` : '') : rec < debe ? `<span style="color:var(--err)">Faltan ${COP(debe - rec)}</span>` : `Devuelta: <b>${COP(rec - debe)}</b>`;
       }
+      if (window.mvGuardar) window.mvGuardar();
       if (medio === 'credito') $('v-cred-txt').textContent = cliente ? `Quedan ${COP(Math.max(t - num($('v-abono').value), 0))} en la cartera de ${cliente.nombre}, a ${cliente.plazo || 30} días.` : '';
     }
     $('v-items').addEventListener('click', e => {
@@ -794,15 +800,20 @@
     $('v-extra-ver').addEventListener('click', e => { e.preventDefault(); $('v-extra2').style.display = 'block'; $('v-extra-ver').style.display = 'none'; $('v-mo').focus(); });
 
     // medios de pago
-    document.querySelectorAll('[data-medio]').forEach(b => b.addEventListener('click', () => {
-      medio = b.dataset.medio;
-      document.querySelectorAll('[data-medio]').forEach(x => x.classList.toggle('on', x === b));
+    function aplicarMedio(m) {
+      medio = m;
+      document.querySelectorAll('[data-medio]').forEach(x => x.classList.toggle('on', x.dataset.medio === m));
+      ['m-efectivo', 'm-bold', 'm-cliente', 'm-credito-extra', 'm-contra-extra'].forEach(k => $(k).style.display = 'none');
+      if (!m) return;
       $('m-efectivo').style.display = medio === 'efectivo' ? 'block' : 'none';
       $('m-bold').style.display = medio === 'bold' ? 'block' : 'none';
       $('m-cliente').style.display = medio === 'credito' || medio === 'contra' ? 'block' : 'none';
       $('m-credito-extra').style.display = medio === 'credito' ? 'block' : 'none';
       $('m-contra-extra').style.display = medio === 'contra' ? 'block' : 'none';
       $('v-err').innerHTML = sinRed && (medio === 'credito' || medio === 'contra') ? '<div class="flash err">📴 Sin conexión: el crédito y la contraentrega necesitan internet. Cóbrala en Efectivo o BOLD, o espera a que vuelva.</div>' : '';
+    }
+    document.querySelectorAll('[data-medio]').forEach(b => b.addEventListener('click', () => {
+      aplicarMedio(b.dataset.medio);
       recalcular();
       if (medio === 'efectivo') $('v-recibe').focus();
       if ((medio === 'credito' || medio === 'contra') && !cliente) $('v-cli-q').focus();
@@ -892,7 +903,7 @@
         if (!MSCola.encolar(d, t)) return err('No hay conexión y no se pudo guardar la venta en este equipo. Anótala a mano.');
         const ef = d.pagos.find(x => x.medio_id === MEDIO.efectivo), otros = d.pagos.filter(x => x !== ef).reduce((a, x) => a + x.valor, 0);
         const cambio = ef ? Math.max(ef.valor - (t - otros), 0) : 0;
-        uid = null; ultimaOff = true;
+        uid = null; ultimaOff = true; if (window.mvCobrada) window.mvCobrada();
         $('v-arma').style.display = 'none'; $('v-ok').style.display = 'block';
         $('ok-folio').textContent = '⏳ Venta guardada SIN CONEXIÓN'; $('ok-total').textContent = 'Total ' + COP(t) + ' · se envía sola cuando vuelva el internet (no borres este navegador)';
         $('ok-dev').style.display = cambio > 0 ? 'block' : 'none'; $('ok-dev').textContent = 'Devuelta: ' + COP(cambio);
@@ -902,7 +913,7 @@
       }
       ultimaOff = false; $('ok-ticket').style.display = '';
       if (!j.ok) { $('v-err').innerHTML = (j.errores || []).map(m => `<div class="flash err">${esc(m)}</div>`).join(''); return; }
-      uid = null;
+      uid = null; if (window.mvCobrada) window.mvCobrada();
       $('v-arma').style.display = 'none'; $('v-ok').style.display = 'block';
       $('ok-folio').textContent = 'Venta ' + j.folio; $('ok-total').textContent = 'Total ' + COP(j.total);
       $('ok-dev').style.display = j.cambio > 0 ? 'block' : 'none'; $('ok-dev').textContent = 'Devuelta: ' + COP(j.cambio);
@@ -919,6 +930,7 @@
       try { const r = await fetch(API_P + '?q=' + encodeURIComponent(q)); const p = (await r.json()).find(x => Number(x.id) === id); if (p) { agregar(p); $('ya-inv').remove(); } } catch (err) {}
     });
     $('ok-nueva').addEventListener('click', () => {
+      if (MV) { mvNueva(); return; }
       if (!sinRed && !ultimaOff && navigator.onLine) { location.href = location.pathname + '#vender'; location.reload(); return; }
       carrito = []; medio = null; cliente = null;   // sin conexión: se limpia aquí mismo, sin recargar
       document.querySelectorAll('[data-medio]').forEach(x => x.classList.remove('on'));
@@ -927,6 +939,76 @@
       $('v-mixto').checked = false; $('v-mixto-box').style.display = 'none'; $('v-err').innerHTML = '';
       $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block'; pintarCarrito(); $('vb-q').focus();
     });
+
+    // ---------- multiventa (opcional, por computador: ☰ Más → Modo multiventa)
+    let MV = false; try { MV = localStorage.getItem('ms_multiventa') === '1'; } catch (e) {}
+    const MV_KEY = 'ms_multiventas_{{ turno.id if turno else 0 }}', MV_MAX = 6;
+    const CAMPOS = ['v-mo', 'v-nota', 'v-recibe', 'v-bold-parte', 'v-ref', 'v-abono', 'e-tel', 'e-ciudad', 'e-dir', 'e-transp', 'e-nota', 'vb-q'];
+    let mv = { n: 0, act: -1, slots: [] }, mvCargando = false;
+    function mvPersistir() { try { localStorage.setItem(MV_KEY, JSON.stringify(mv)); } catch (e) {} }
+    function mvVacio() { mv.n++; return { num: mv.n, carrito: [], medio: null, cliente: null, uid: null, campos: { 'e-transp': $('e-transp').defaultValue }, mixto: false, emas: true }; }
+    function mvTomar() {   // lo que está en pantalla → pestaña activa
+      const s = mv.slots[mv.act]; if (!s) return;
+      s.carrito = carrito; s.medio = medio; s.cliente = cliente; s.uid = uid; s.mixto = $('v-mixto').checked; s.emas = $('e-mas').checked;
+      s.campos = {}; CAMPOS.forEach(k => { if ($(k)) s.campos[k] = $(k).value; });
+    }
+    function mvPoner(i) {   // pestaña → pantalla
+      const s = mv.slots[i]; if (!s) return;
+      mvCargando = true; mv.act = i;
+      carrito = s.carrito || []; cliente = null; uid = s.uid || null;
+      CAMPOS.forEach(k => { if ($(k)) $(k).value = (s.campos || {})[k] || ''; });
+      $('v-mixto').checked = !!s.mixto; $('v-mixto-box').style.display = s.mixto ? 'flex' : 'none'; $('e-mas').checked = s.emas !== false;
+      const ex = num($('v-mo').value) || $('v-nota').value; $('v-extra2').style.display = ex ? 'block' : 'none'; $('v-extra-ver').style.display = ex ? 'none' : '';
+      aplicarMedio(s.medio || null); ponerCliente(s.cliente || null);
+      $('v-cli-q').value = ''; $('v-cli-res').style.display = 'none'; $('vb-res').style.display = 'none'; $('v-err').innerHTML = '';
+      $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block';
+      mvCargando = false; pintarCarrito();
+    }
+    function mvTabs() {
+      const box = $('v-tabs'); box.style.display = 'flex'; box.innerHTML = '';
+      mv.slots.forEach((s, i) => {
+        const t = (s.carrito || []).reduce((a, it) => a + it.cantidad * it.precio, 0) + num((s.campos || {})['v-mo']);
+        const nit = (s.carrito || []).reduce((a, it) => a + it.cantidad, 0);
+        const b = document.createElement('div'); b.className = 'vt' + (i === mv.act ? ' on' : ''); b.title = 'Abrir esta venta';
+        b.innerHTML = `<span>🧾 Venta ${s.num}<small>${s.cliente ? esc(s.cliente.nombre) + ' · ' : ''}${nit ? nit + ' rep. · ' + COP(t) : 'vacía'}</small></span><button type="button" class="vx" title="Descartar esta venta">✕</button>`;
+        b.addEventListener('click', e => {
+          if (e.target.closest('.vx')) {
+            if ((s.carrito || []).length && !confirm(`¿Descartar la Venta ${s.num}${s.cliente ? ' de ' + s.cliente.nombre : ''} (${COP(t)})? No se cobra nada.`)) return;
+            if (i === mv.act) mvTomar();
+            mv.slots.splice(i, 1);
+            if (!mv.slots.length) mv.slots.push(mvVacio());
+            const nuevo = i === mv.act ? Math.min(i, mv.slots.length - 1) : (i < mv.act ? mv.act - 1 : mv.act);
+            mv.act = -1; mvPoner(nuevo); mvPersistir(); mvTabs(); return;
+          }
+          if (i === mv.act && $('v-ok').style.display === 'none') return;
+          mvTomar(); mvPoner(i); mvPersistir(); mvTabs(); $('vb-q').focus();
+        });
+        box.appendChild(b);
+      });
+      const n = document.createElement('button'); n.type = 'button'; n.className = 'vt-nueva'; n.textContent = '＋ Nueva venta';
+      n.title = 'Dejar esta venta en espera y atender otro cliente';
+      n.addEventListener('click', mvNueva); box.appendChild(n);
+    }
+    function mvNueva() {
+      if ($('v-ok').style.display !== 'none') { $('v-ok').style.display = 'none'; $('v-arma').style.display = 'block'; }
+      else mvTomar();
+      const vacia = mv.slots.findIndex(s => !(s.carrito || []).length && !s.cliente);
+      if (vacia >= 0) { mvPoner(vacia); mvPersistir(); mvTabs(); $('vb-q').focus(); return; }
+      if (mv.slots.length >= MV_MAX) { alert(`Ya hay ${MV_MAX} ventas abiertas. Cobra o descarta alguna antes de abrir otra.`); return; }
+      mv.slots.push(mvVacio()); mvPoner(mv.slots.length - 1); mvPersistir(); mvTabs(); $('vb-q').focus();
+    }
+    if (MV) {
+      try { const g = JSON.parse(localStorage.getItem(MV_KEY) || 'null'); if (g && Array.isArray(g.slots)) mv = g; } catch (e) {}
+      try { Object.keys(localStorage).filter(k => k.indexOf('ms_multiventas_') === 0 && k !== MV_KEY).forEach(k => localStorage.removeItem(k)); } catch (e) {}   // de cajas ya cerradas
+      if (!mv.slots.length) mv.slots.push(mvVacio());
+      if (!(mv.act >= 0 && mv.act < mv.slots.length)) { const v = mv.slots.findIndex(s => !(s.carrito || []).length); if (v >= 0) mv.act = v; else if (mv.slots.length < MV_MAX) { mv.slots.push(mvVacio()); mv.act = mv.slots.length - 1; } else mv.act = 0; }
+      mvPoner(mv.act); mvPersistir(); mvTabs();
+      window.mvGuardar = () => { if (mvCargando) return; mvTomar(); mvPersistir(); mvTabs(); };
+      ['e-tel', 'e-ciudad', 'e-dir', 'e-transp', 'e-nota', 'v-ref', 'v-nota'].forEach(k => $(k) && $(k).addEventListener('input', window.mvGuardar));
+      $('e-mas').addEventListener('change', window.mvGuardar);
+      window.mvCobrada = () => { mv.slots.splice(mv.act, 1); mv.act = -1; mvPersistir(); mvTabs(); };
+      window.mvPendientes = () => { mvTomar(); return mv.slots.filter(s => (s.carrito || []).length); };
+    }
   }
 
   // ======================= vender sin control
@@ -1180,6 +1262,8 @@
     $('calc-total').addEventListener('click', () => { let t = 0; dens.forEach(i => t += num(i.value) * Number(i.dataset.den)); cur = String(t); nuevo = true; acc = null; op = null; cm.textContent = 'Lo contado'; pinta(); cd.focus(); });
     $('calc-copiar').addEventListener('click', async () => { try { await navigator.clipboard.writeText(String(Math.round(valor()))); $('calc-copiar').textContent = '✔ Copiado'; setTimeout(() => $('calc-copiar').textContent = 'Copiar', 1200); } catch (e) {} });
     $('f-cerrar').addEventListener('submit', e => {
+      const pend = window.mvPendientes ? window.mvPendientes() : [];
+      if (pend.length && !confirm(`Tienes ${pend.length} venta${pend.length > 1 ? 's' : ''} abierta${pend.length > 1 ? 's' : ''} sin cobrar (${pend.map(s => 'Venta ' + s.num).join(', ')}). Si cierras la caja se descartan. ¿Cerrar de todas formas?`)) { e.preventDefault(); return; }
       const algo = [...document.querySelectorAll('[data-den]')].some(i => num(i.value) > 0);
       if (!algo && !confirm('No escribiste billetes ni monedas: se cerrará con $ 0 en el cajón. ¿Seguro?')) { e.preventDefault(); return; }
       if (!confirm('¿Cerrar la caja? Después ya no se pueden registrar ventas en ella.')) e.preventDefault();
