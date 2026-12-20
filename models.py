@@ -34,6 +34,7 @@ ROLES = {
     "cajero": "Cajero / vendedor",
     "bodega": "Bodega",
     "preventista": "Preventista (ventas en ruta)",
+    "desarrollador": "Desarrollador (todo, incluida la caja del cajero)",
 }
 DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 RESULTADOS_VISITA = {
@@ -116,8 +117,17 @@ class Usuario(UserMixin, db.Model):
     def rol_nombre(self):
         return ROLES.get(self.rol, self.rol)
 
+    @property
+    def es_admin(self):
+        """Administrador o desarrollador: el desarrollador tiene todos los permisos del administrador."""
+        return self.rol in ("admin", "desarrollador")
+
+    @property
+    def es_dev(self):
+        return self.rol == "desarrollador"
+
     def puede(self, *roles):
-        if self.rol == "admin" or self.rol in roles:
+        if self.es_admin or self.rol in roles:
             return True
         # el cajero también maneja compras, proveedores, ajustes y kardex (lo de bodega)
         return self.rol == "cajero" and "bodega" in roles
@@ -125,7 +135,7 @@ class Usuario(UserMixin, db.Model):
     @property
     def corrige(self):
         """Puede corregir: editar/anular compras, cambiar medios de pago, ajustes de caja, reabrir caja, unir clientes…"""
-        return self.rol in ("admin", "cajero")
+        return self.rol in ("admin", "cajero", "desarrollador")
 
     @property
     def es_preventista(self):
@@ -133,7 +143,7 @@ class Usuario(UserMixin, db.Model):
 
     @property
     def ve_costos(self):
-        return self.rol in ("admin", "bodega", "cajero")
+        return self.rol in ("admin", "bodega", "cajero", "desarrollador")
 
 
 class Config(db.Model):
@@ -844,7 +854,7 @@ def mensajes_de(usuario):
     """Mensajes que puede ver el usuario: el admin ve todos; los demás, los enviados a todos."""
     q = Mensaje.query
     personal = or_(~Mensaje.para.like("u:%"), Mensaje.para == f"u:{usuario.id}")   # "u:<id>": solo para ese usuario
-    if usuario.rol != "admin":
+    if not usuario.es_admin:
         return q.filter(or_(Mensaje.para == "todos", Mensaje.para == f"u:{usuario.id}"))
     return q.filter(personal)
 

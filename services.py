@@ -323,8 +323,8 @@ def reversar_mov_caja(m, usuario, motivo):
                   else "La caja ya estaba cerrada: se registró el movimiento contrario en la caja abierta."))[:600],
         url=f"/caja/turno/{m.turno_id}" if m.turno_id else "/caja",
         autor_id=usuario.id,
-        leido=usuario.rol == "admin",  # lo que hace el propio admin queda como historial, ya leído
-        leido_por_id=usuario.id if usuario.rol == "admin" else None,
+        leido=usuario.es_admin,  # lo que hace el propio admin queda como historial, ya leído
+        leido_por_id=usuario.id if usuario.es_admin else None,
     ))
     return m
 

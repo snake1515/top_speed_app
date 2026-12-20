@@ -57,6 +57,7 @@
         <a href="{{ url_for('ajustes') }}" class="fb-sec">⚙️ Ajustes de inventario</a>
         <a href="{{ url_for('mensajes') }}" class="fb-sec">✉️ Mensajes</a>
         <a href="{{ url_for('cuenta') }}" class="fb-sec">🔑 Mi clave</a>
+        {% if current_user.es_dev %}<a href="{{ url_for('dev_vista', modo='completa') }}" class="fb-sec" style="color:var(--accent,#c00);font-weight:700">🛠️ Vista completa (desarrollador)</a>{% endif %}
         <a href="{{ url_for('logout') }}" class="fb-sec">↩ Salir</a>
       </div>
     </details>
@@ -125,6 +126,10 @@
       {% if current_user.puede('bodega') %}<a href="{{ url_for('indicadores_inventario') }}" class="{{ 'on' if ep == 'indicadores_inventario' }}"><svg class="ico"><use href="#i-gauge"/></svg>Indicadores</a>{% endif %}
       {% endif %}
       {% if current_user.puede('admin') %}
+      {% if current_user.es_dev %}
+      <div class="nav-sep">Desarrollador</div>
+      <a href="{{ url_for('dev_vista', modo='cajero') }}"><svg class="ico"><use href="#i-calculator"/></svg>Ver como cajero (Mi caja)</a>
+      {% endif %}
       <div class="nav-sep">Administración</div>
       <a href="{{ url_for('empleados') }}" class="{{ 'on' if ep.startswith('empleado') }}"><svg class="ico"><use href="#i-id-card"/></svg>Empleados</a>
       <a href="{{ url_for('nominas') }}" class="{{ 'on' if ep.startswith('nomina') }}"><svg class="ico"><use href="#i-banknote"/></svg>Nómina</a>

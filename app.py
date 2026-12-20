@@ -766,7 +766,9 @@ def logout():
 @app.route("/inicio")
 @login_required
 def inicio_usuario():
-    if current_user.rol == "admin":
+    if current_user.es_dev and session.get("vista_cajero"):
+        return redirect(url_for("caja_facil"))
+    if current_user.es_admin:
         return redirect(url_for("panel"))
     if current_user.rol == "bodega":
         return redirect(url_for("productos"))
@@ -5136,7 +5138,7 @@ def usuario_form(uid=None):
             errores.append("La clave debe tener al menos 6 caracteres.")
         if uid and clave and len(clave) < 6:
             errores.append("La clave debe tener al menos 6 caracteres.")
-        if u.id == current_user.id and (rol != "admin" or not activo):
+        if u.id == current_user.id and (rol not in ("admin", "desarrollador") or not activo):
             errores.append("No puedes quitarte a ti mismo el rol de administrador ni desactivarte.")
         if errores:
             for m in errores:
@@ -5597,7 +5599,7 @@ def ruta_form(rid=None):
             return redirect(url_for("ruta_detalle", rid=r.id))
     return render_template("ruta_form.html", r=r, DIAS=DIAS,
                            preventistas=Usuario.query.filter(Usuario.activo.is_(True),
-                                                             Usuario.rol.in_(["preventista", "admin"])).all())
+                                                             Usuario.rol.in_(["preventista", "admin", "desarrollador"])).all())
 
 
 @app.route("/rutas/<int:rid>")
@@ -5835,9 +5837,26 @@ def producto_sin_control(nombre, precio):
 
 
 def usa_caja_facil(usuario=None):
-    """El cajero / vendedor trabaja con la caja sencilla; el administrador siempre ve la caja completa."""
+    """El cajero / vendedor trabaja con la caja sencilla; el administrador siempre ve la caja completa.
+    El desarrollador la ve cuando activa «Ver como cajero» (y vuelve a su vista completa cuando quiera)."""
     u = usuario or current_user
-    return bool(u and u.is_authenticated and u.rol == "cajero" and config().caja_facil is not False)
+    if not (u and u.is_authenticated):
+        return False
+    if u.rol == "desarrollador":
+        return bool(session.get("vista_cajero"))
+    return u.rol == "cajero" and config().caja_facil is not False
+
+
+@app.route("/dev/vista/<modo>")
+@login_required
+def dev_vista(modo):
+    """Solo el desarrollador: cambia entre la vista del cajero (caja fácil) y la vista completa."""
+    if not current_user.es_dev:
+        abort(403)
+    session["vista_cajero"] = modo == "cajero"
+    flash("Estás viendo la app como el cajero (Mi caja). Para volver: ☰ Más → 🛠️ Vista completa." if modo == "cajero"
+          else "Volviste a la vista completa de desarrollador.", "ok")
+    return redirect(url_for("caja_facil") if modo == "cajero" else url_for("panel"))
 
 
 def motivos_caja_facil():
@@ -5906,7 +5925,7 @@ def caja_facil_mayor_pago():
         mm = services.pagar_desde_caja_mayor(current_user, f.get("clase"), n(f.get("valor")), medio, compra=compra,
                                              categoria=f.get("categoria"), descripcion=f.get("descripcion"),
                                              beneficiario=f.get("beneficiario"))
-        if current_user.rol != "admin":
+        if not current_user.es_admin:
             avisar_cambio("Caja mayor", f"{current_user.nombre} pagó {pesos(mm.valor)} desde la caja mayor",
                           f"{mm.concepto} · {mm.medio.nombre}", url_for("caja_mayor"), current_user)
         db.session.commit()
@@ -5928,10 +5947,10 @@ def caja_facil_mayor_quitar(mid):
     try:
         if mm.origen not in ("pago_compra", "gasto") or mm.tipo != "salida":
             raise ErrorNegocio("Aquí solo se quitan pagos a proveedores o gastos.")
-        if current_user.rol != "admin" and mm.fecha.date() != ahora().date():
+        if not current_user.es_admin and mm.fecha.date() != ahora().date():
             raise ErrorNegocio("Ese pago es de otro día: pídele al administrador que lo anule.")
         services.anular_caja_mayor(current_user, mm)
-        if current_user.rol != "admin":
+        if not current_user.es_admin:
             avisar_cambio("Caja mayor", f"{current_user.nombre} quitó un pago de {pesos(mm.valor)} de la caja mayor",
                           f"{mm.concepto} · {mm.medio.nombre}", url_for("caja_mayor"), current_user)
         db.session.commit()
@@ -6364,7 +6383,7 @@ def caja_facil_saque_bold_editar(mid):
     try:
         if mm.origen != "gasto" or mm.tipo != "salida" or mm.anulado:
             raise ErrorNegocio("Ese pago no se puede editar aquí.")
-        if current_user.rol != "admin" and mm.fecha.date() != ahora().date():
+        if not current_user.es_admin and mm.fecha.date() != ahora().date():
             raise ErrorNegocio("Ese pago es de otro día: pídele al administrador que lo corrija.")
         motivo, nota, quien, valor, por_bold = _datos_saque_form(request.form)
         if not por_bold and turno_abierto() is None:
