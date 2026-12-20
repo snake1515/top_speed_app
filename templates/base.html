@@ -45,6 +45,7 @@
         <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}">📦 Compras</a>
         <a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}">💸 Registro de gastos</a>
         <a href="{{ url_for('cartera') }}" class="{{ 'on' if ep.startswith('cartera') }}">📒 Cartera <small style="font-weight:500;color:#777">— clientes que deben (abonos)</small></a>
+        <a href="{{ url_for('caja_facil_mayor') }}" class="{{ 'on' if ep.startswith('caja_facil_mayor') }}">🏦 Caja mayor <small style="font-weight:500;color:#777">— pagos a proveedores y gastos</small></a>
         <a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}">🧾 Cuentas por pagar <small style="font-weight:500;color:#777">— proveedores</small></a>
         <hr>
         <label class="fb-chk" title="Varias ventas abiertas a la vez, en pestañas (solo en este computador)"><input type="checkbox" data-mv="ms_multiventa"> 🗂️ Multiventa en Vender</label>

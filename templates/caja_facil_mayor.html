@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Caja mayor{% endblock %}
+{% block head %}
+<style>
+  .cm { max-width: 860px; margin: 0 auto; }
+  .cm-sal { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 4px 0 14px; }
+  .cm-sal div { background: var(--panel); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); }
+  .cm-sal small { display: block; color: var(--muted); font-weight: 700; }
+  .cm-sal b { font: 700 1.9rem var(--cond); }
+  .cm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .cm-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 96px; border-radius: 14px;
+            border: 2px solid var(--line); background: var(--panel); color: var(--ink); font: 700 1.1rem var(--cond); text-transform: uppercase;
+            cursor: pointer; box-shadow: var(--shadow); }
+  .cm-big .e { font-size: 1.9rem; line-height: 1; } .cm-big small { font: 600 .78rem var(--sans, inherit); text-transform: none; color: var(--muted); }
+  .cm-big.on { border-color: var(--ink); background: #fffbea; }
+  .cm-panel { display: none; } .cm-panel.on { display: block; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+  .chip { display: inline-block; } .chip input { display: none; }
+  .chip span { display: inline-block; padding: 10px 14px; border-radius: 999px; border: 2px solid var(--line); background: #fff; font-weight: 700; cursor: pointer; }
+  .chip input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .cm-medios { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 12px; }
+  .cm-medios label { display: block; } .cm-medios input { display: none; }
+  .cm-medios span { display: flex; flex-direction: column; align-items: center; padding: 12px 6px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font: 700 1rem var(--cond); text-transform: uppercase; cursor: pointer; }
+  .cm-medios span small { font: 600 .78rem var(--sans, inherit); text-transform: none; color: var(--muted); }
+  .cm-medios input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); } .cm-medios input:checked + span small { color: #ddd; }
+  .cm-money { font: 700 1.6rem var(--cond) !important; text-align: right; }
+  .cm-list { list-style: none; margin: 0; padding: 0; }
+  .cm-list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .cm-list li:last-child { border-bottom: 0; }
+  .cm-list .v { font: 700 1.15rem var(--cond); white-space: nowrap; }
+  .cm-list .anul { opacity: .5; text-decoration: line-through; }
+  .cm-ac { display: flex; gap: 6px; }
+  .cm-ok { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .pv-sel { font-size: .95rem; }
+  @media (max-width: 640px) { .cm-grid, .cm-medios { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="cm">
+  <h1 style="margin:0 0 2px">🏦 Caja mayor</h1>
+  <p class="muted" style="margin:0 0 12px">Aquí está la plata que sobra de las cajas del día y lo que entra por BOLD. Desde aquí se pagan proveedores y gastos.</p>
+
+  <div class="cm-sal">
+    {% for x in caja %}<div><small>{{ '💵' if x.medio.es_efectivo else '💳' }} {{ x.medio.nombre }}</small><b>{{ pesos(x.saldo) }}</b></div>{% endfor %}
+  </div>
+
+  {% if request.args.get('recibo') %}
+  <div class="card cm-ok"><span>✅ Pago registrado. ¿Imprimes el comprobante?</span>
+    <a class="btn sec" href="{{ url_for('caja_mayor_recibo', mid=request.args.get('recibo')|int, auto=1) }}" target="_blank">🖨 Imprimir comprobante</a></div>
+  {% endif %}
+
+  <div class="cm-grid">
+    <button type="button" class="cm-big" data-p="proveedor"><span class="e">📦</span>Pagar a un proveedor<small>Abona a una compra a crédito</small></button>
+    <button type="button" class="cm-big" data-p="gasto"><span class="e">🧾</span>Pagar un gasto<small>Arriendo, servicios, fletes…</small></button>
+  </div>
+
+  <!-- pagar proveedor -->
+  <section class="card cm-panel" id="proveedor">
+    <h2>📦 Pagar a un proveedor</h2>
+    <form method="post" action="{{ url_for('caja_facil_mayor_pago') }}" data-confirm="¿Registrar este pago al proveedor desde la caja mayor?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="clase" value="proveedor">
+      {% if compras_pend %}
+      <label class="muted" style="font-weight:600">¿Qué compra le pagas?</label>
+      <input class="input" id="pv-q" placeholder="Busca por proveedor, factura o C-000…" autocomplete="off" style="margin:4px 0 6px">
+      <select class="input pv-sel" name="compra_id" id="pv-compra" size="6" required>
+        {% for c in compras_pend %}<option value="{{ c.id }}" data-saldo="{{ c.saldo|round|int }}">{{ c.proveedor.nombre if c.proveedor else 'Sin proveedor' }} · C-{{ '%05d'|format(c.numero) }}{% if c.factura %} · fact. {{ c.factura }}{% endif %} · debe {{ pesos(c.saldo) }}{% if c.vence and c.vence < hoy %} · ⚠️ VENCIDA{% endif %}</option>{% endfor %}
+      </select>
+      <div class="hint" id="pv-debe"></div>
+      {% else %}<div class="flash ok">No hay compras a crédito pendientes por pagar. 🎉</div>{% endif %}
+      <label class="muted" style="font-weight:600">¿Con qué se paga?</label>
+      <div class="cm-medios">{% for x in caja %}<label><input type="radio" name="medio_id" value="{{ x.medio.id }}" {{ 'checked' if loop.first }}><span>{{ '💵' if x.medio.es_efectivo else '💳' }} {{ x.medio.nombre }}<small>hay {{ pesos(x.saldo) }}</small></span></label>{% endfor %}</div>
+      <div class="field"><label>Valor</label><input class="input cm-money" name="valor" id="pv-valor" inputmode="numeric" placeholder="0" required autocomplete="off"></div>
+      <div class="field"><input class="input" name="descripcion" placeholder="Nota (opcional): referencia de la transferencia…"></div>
+      <div class="field"><input class="input" name="beneficiario" placeholder="Quién recibe la plata (opcional)"></div>
+      <button class="btn ok lg" style="width:100%" {{ 'disabled' if not compras_pend }}>Registrar pago</button>
+    </form>
+  </section>
+
+  <!-- pagar gasto -->
+  <section class="card cm-panel" id="gasto">
+    <h2>🧾 Pagar un gasto</h2>
+    <form method="post" action="{{ url_for('caja_facil_mayor_pago') }}" data-confirm="¿Registrar este gasto pagado desde la caja mayor?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="clase" value="gasto">
+      <label class="muted" style="font-weight:600">¿Qué se pagó?</label>
+      <div class="chips">{% for x in cats_gasto %}<label class="chip"><input type="radio" name="categoria" value="{{ x }}" required><span>{{ x }}</span></label>{% endfor %}</div>
+      <div class="field"><label>Detalle</label><input class="input" name="descripcion" placeholder="Ej. arriendo de diciembre, recibo de luz" required minlength="3"></div>
+      <label class="muted" style="font-weight:600">¿Con qué se paga?</label>
+      <div class="cm-medios">{% for x in caja %}<label><input type="radio" name="medio_id" value="{{ x.medio.id }}" {{ 'checked' if loop.first }}><span>{{ '💵' if x.medio.es_efectivo else '💳' }} {{ x.medio.nombre }}<small>hay {{ pesos(x.saldo) }}</small></span></label>{% endfor %}</div>
+      <div class="field"><label>Valor</label><input class="input cm-money" name="valor" inputmode="numeric" placeholder="0" required autocomplete="off"></div>
+      <div class="field"><input class="input" name="beneficiario" placeholder="Quién recibe la plata (opcional)"></div>
+      <button class="btn ok lg" style="width:100%">Registrar gasto</button>
+    </form>
+  </section>
+
+  <!-- pagos recientes -->
+  <section class="card">
+    <h2>Pagos de los últimos días</h2>
+    <ul class="cm-list">
+      {% for m in pagos %}
+      <li class="{{ 'anul' if m.anulado }}">
+        <div><b>{{ m.concepto }}</b><br><small class="muted">{{ m.fecha.strftime('%d/%m %I:%M %p') }} · {{ m.medio.nombre }}{% if m.numero %} · {{ m.folio }}{% endif %}{% if m.usuario %} · {{ m.usuario.nombre }}{% endif %}{% if m.beneficiario %} · recibió {{ m.beneficiario }}{% endif %}{% if m.anulado %} · QUITADO{% endif %}</small></div>
+        <div class="cm-ac"><span class="v">−{{ pesos(m.valor) }}</span>
+          {% if m.numero %}<a class="btn ghost sm" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank" title="Imprimir comprobante">🖨</a>{% endif %}
+          {% if not m.anulado and (current_user.rol == 'admin' or m.fecha >= hoy0) %}
+          <form method="post" action="{{ url_for('caja_facil_mayor_quitar', mid=m.id) }}" data-confirm="¿Quitar este pago de {{ pesos(m.valor) }}? La plata vuelve a la caja mayor{{ ' y la compra vuelve a quedar debiendo' if m.origen == 'pago_compra' }}. Si el valor estaba mal, lo vuelves a registrar.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Quitar">✕ Quitar</button></form>
+          {% endif %}</div>
+      </li>
+      {% else %}<li class="muted">Todavía no hay pagos desde la caja mayor en estos días.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const num = v => Number(String(v || '').replace(/[^\d]/g, '')) || 0;
+  const COP = v => '$ ' + Math.round(v).toLocaleString('es-CO');
+  const btns = document.querySelectorAll('[data-p]');
+  function abrir(id) {
+    document.querySelectorAll('.cm-panel').forEach(p => p.classList.toggle('on', p.id === id));
+    btns.forEach(b => b.classList.toggle('on', b.dataset.p === id));
+    if (id && $(id)) { $(id).scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { const f = $(id).querySelector(id === 'proveedor' ? '#pv-q' : '[name=descripcion]'); if (f) f.focus(); }, 300); }
+  }
+  btns.forEach(b => b.addEventListener('click', () => { const ya = b.classList.contains('on'); abrir(ya ? '' : b.dataset.p); history.replaceState(null, '', ya ? location.pathname : '#' + b.dataset.p); }));
+  const h = location.hash.replace('#', ''); if (h === 'proveedor' || h === 'gasto') abrir(h);
+  document.querySelectorAll('.cm-money').forEach(i => i.addEventListener('input', () => { const v = num(i.value); i.value = v ? v.toLocaleString('es-CO') : ''; }));
+  if ($('pv-compra')) {
+    const opts = [...$('pv-compra').options].map(o => ({ o, t: o.textContent.toLowerCase() }));
+    $('pv-q').addEventListener('input', () => { const q = $('pv-q').value.trim().toLowerCase(); opts.forEach(x => x.o.hidden = q && !x.t.includes(q)); });
+    $('pv-compra').addEventListener('change', () => {
+      const o = $('pv-compra').selectedOptions[0]; if (!o) return;
+      const s = Number(o.dataset.saldo || 0); $('pv-valor').value = s.toLocaleString('es-CO');
+      $('pv-debe').textContent = `Debe ${COP(s)}. Si pagas menos, queda el resto pendiente.`;
+    });
+  }
+})();
+</script>
+{% endblock %}

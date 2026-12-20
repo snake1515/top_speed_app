@@ -5877,6 +5877,71 @@ def precio_sugerido(costo):
     return int(math.ceil((costo or 0) * 1.3 / 100.0) * 100) if costo and costo > 0 else 0
 
 
+@app.route("/mi-caja/caja-mayor")
+@requiere("cajero")
+def caja_facil_mayor():
+    """Caja mayor en modo sencillo (☰ Más): saldos y pagos a proveedores o gastos, igual de simple que Mi caja."""
+    from models import MovCajaMayor, CATEGORIAS_GASTO
+    saldos = services.saldos_caja_mayor()
+    ef, bold = services.efectivo(), medio_bold()
+    medios = [m for m in (ef, bold) if m is not None]
+    caja = [{"medio": m, "saldo": saldos.get(m.id, {}).get("saldo", 0.0)} for m in medios]
+    compras_pend = [c for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
+                    .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
+    hoy0 = datetime.combine(ahora().date(), datetime.min.time())
+    pagos = (MovCajaMayor.query.filter(MovCajaMayor.tipo == "salida", MovCajaMayor.origen.in_(("pago_compra", "gasto")),
+                                       MovCajaMayor.fecha >= hoy0 - timedelta(days=6))
+             .order_by(MovCajaMayor.fecha.desc(), MovCajaMayor.id.desc()).limit(40).all())
+    return render_template("caja_facil_mayor.html", caja=caja, compras_pend=compras_pend, cats_gasto=CATEGORIAS_GASTO,
+                           pagos=pagos, hoy=ahora().date(), hoy0=hoy0)
+
+
+@app.route("/mi-caja/caja-mayor/pago", methods=["POST"])
+@requiere("cajero")
+def caja_facil_mayor_pago():
+    f = request.form
+    medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if (f.get("medio_id") or "").isdigit() else None
+    compra = db.session.get(Compra, int(f.get("compra_id") or 0)) if (f.get("compra_id") or "").isdigit() else None
+    try:
+        mm = services.pagar_desde_caja_mayor(current_user, f.get("clase"), n(f.get("valor")), medio, compra=compra,
+                                             categoria=f.get("categoria"), descripcion=f.get("descripcion"),
+                                             beneficiario=f.get("beneficiario"))
+        if current_user.rol != "admin":
+            avisar_cambio("Caja mayor", f"{current_user.nombre} pagó {pesos(mm.valor)} desde la caja mayor",
+                          f"{mm.concepto} · {mm.medio.nombre}", url_for("caja_mayor"), current_user)
+        db.session.commit()
+        flash(f"✅ Pago registrado: {mm.medio.nombre} {pesos(mm.valor)} · {mm.concepto}"
+              + (f". La compra queda debiendo {pesos(compra.saldo)}." if compra and compra.saldo > 0.5 else (". La compra quedó pagada." if compra else "")), "ok")
+        return redirect(url_for("caja_facil_mayor", recibo=mm.id))
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil_mayor") + ("#gasto" if f.get("clase") == "gasto" else "#proveedor"))
+
+
+@app.route("/mi-caja/caja-mayor/<int:mid>/quitar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_mayor_quitar(mid):
+    """Quita (anula) un pago de la caja mayor hecho hoy; si es de otro día solo lo hace el administrador."""
+    from models import MovCajaMayor
+    mm = get_or_404(MovCajaMayor, mid)
+    try:
+        if mm.origen not in ("pago_compra", "gasto") or mm.tipo != "salida":
+            raise ErrorNegocio("Aquí solo se quitan pagos a proveedores o gastos.")
+        if current_user.rol != "admin" and mm.fecha.date() != ahora().date():
+            raise ErrorNegocio("Ese pago es de otro día: pídele al administrador que lo anule.")
+        services.anular_caja_mayor(current_user, mm)
+        if current_user.rol != "admin":
+            avisar_cambio("Caja mayor", f"{current_user.nombre} quitó un pago de {pesos(mm.valor)} de la caja mayor",
+                          f"{mm.concepto} · {mm.medio.nombre}", url_for("caja_mayor"), current_user)
+        db.session.commit()
+        flash(f"Pago quitado: {mm.medio.nombre} {pesos(mm.valor)} · {mm.concepto}. La plata vuelve a la caja mayor.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil_mayor"))
+
+
 @app.route("/mi-caja")
 @requiere("cajero")
 def caja_facil():
