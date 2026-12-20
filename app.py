@@ -5996,6 +5996,7 @@ def caja_facil():
     ingresos = sorted([m for m in r["movs"] if m.tipo == "ingreso" and m.origen == "manual" and (m.categoria or "").startswith("Ingreso extra")],
                       key=lambda m: m.id, reverse=True)
     datos["info_mov"] = {m.id: partes_mov(m) for m in ingresos + salidas}
+    datos["info_bold"] = {m.id: partes_saque_bold(m) for m in salidas_bold}
     mo = ManoObra.query.filter(ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).order_by(ManoObra.id).all()
     ef = services.efectivo()
     por_medio = []
@@ -6275,41 +6276,111 @@ def caja_facil_ingreso_editar(mid):
     return redirect(url_for("caja_facil") + "#ingresos")
 
 
+def _registrar_saque(motivo, nota, quien, valor, por_bold):
+    """Registra una salida de «Saqué plata»: en efectivo sale del cajón; por BOLD sale del saldo BOLD de la caja mayor.
+    Devuelve el id del gasto creado."""
+    concepto = motivo + (f": {nota}" if nota else "")
+    if por_bold:
+        from models import CATEGORIAS_GASTO
+        bold = medio_bold()
+        if bold is None:
+            raise ErrorNegocio("No hay medio BOLD configurado.")
+        cat = categoria_de_motivo(motivo)
+        mm = services.pagar_desde_caja_mayor(current_user, "gasto", valor, bold, categoria=cat if cat in CATEGORIAS_GASTO else "Otros",
+                                             descripcion=f"{concepto} (pagado por BOLD desde Mi caja)", beneficiario=quien)
+        return mm.ref_id
+    m = services.egreso_caja(current_user, "caja_menor", valor, services.efectivo(), concepto,
+                             categoria=categoria_de_motivo(motivo), beneficiario=quien)
+    return m.ref_id if m is not None else None
+
+
+def _datos_saque_form(f):
+    motivo = (f.get("motivo") or "").strip()[:30]
+    nota = (f.get("nota") or "").strip()[:150]
+    quien = (f.get("quien") or "").strip()[:120]
+    valor = round(n(f.get("valor")))
+    if not motivo or valor <= 0:
+        raise ErrorNegocio("Escribe en qué se gastó y cuánto.")
+    if motivo.lower() == "otro" and len(nota) < 3:
+        raise ErrorNegocio("Cuando es «Otro», escribe en qué se gastó.")
+    return motivo, nota, quien, valor, f.get("medio") == "bold"
+
+
+def _pasar_fotos_gasto(gasto_viejo, gasto_nuevo):
+    from models import Adjunto
+    if gasto_viejo and gasto_nuevo:
+        Adjunto.query.filter_by(entidad="gasto", ref_id=gasto_viejo).update({"ref_id": gasto_nuevo})
+    foto = request.files.get("foto")
+    if foto and foto.filename and gasto_nuevo:
+        datos_f = foto.read()
+        if datos_f and len(datos_f) <= 6 * 1024 * 1024:
+            services.adjuntar("gasto", gasto_nuevo, datos_f, foto.mimetype or "image/jpeg", foto.filename)
+
+
+def partes_saque_bold(mm):
+    """Motivo, nota y quién de un gasto pagado por BOLD desde Mi caja (para el formulario de edición)."""
+    txt = mm.concepto or ""
+    if txt.startswith("Gasto · ") and ": " in txt:
+        txt = txt.split(": ", 1)[1]
+    txt = txt.replace(" (pagado por BOLD desde Mi caja)", "")
+    motivo, _, nota = txt.partition(": ")
+    return {"motivo": motivo.strip(), "nota": nota.strip(), "quien": mm.beneficiario or ""}
+
+
 @app.route("/mi-caja/saque/<int:mid>/editar", methods=["POST"])
 @requiere("cajero")
 def caja_facil_saque_editar(mid):
-    """Corrige una salida (gasto de caja menor): se reversa la anterior y se registra de nuevo; la foto se conserva."""
-    from models import Adjunto
+    """Corrige una salida en efectivo (caja menor): se reversa la anterior y se registra de nuevo, en efectivo o por BOLD;
+    la foto se conserva."""
     m = get_or_404(MovCaja, mid)
     t = turno_abierto()
-    f = request.form
     try:
         if t is None or m.turno_id != t.id or m.origen != "caja_menor" or m.anulado:
             raise ErrorNegocio("Solo se pueden editar las salidas de la caja abierta.")
-        motivo = (f.get("motivo") or "").strip()[:30]
-        nota = (f.get("nota") or "").strip()[:150]
-        quien = (f.get("quien") or "").strip()[:120]
-        valor = round(n(f.get("valor")))
-        if not motivo or valor <= 0:
-            raise ErrorNegocio("Escribe en qué se gastó y cuánto.")
-        if motivo.lower() == "otro" and len(nota) < 3:
-            raise ErrorNegocio("Cuando es «Otro», escribe en qué se gastó.")
-        antes = f"{m.concepto} · {pesos(m.valor)}"
+        motivo, nota, quien, valor, por_bold = _datos_saque_form(request.form)
+        antes = f"{m.concepto} · {pesos(m.valor)} · Efectivo"
         gasto_viejo = m.ref_id
         services.reversar_mov_caja(m, current_user, "Salida corregida en Mi caja")
+        gasto_nuevo = _registrar_saque(motivo, nota, quien, valor, por_bold)
+        _pasar_fotos_gasto(gasto_viejo, gasto_nuevo)
         concepto = motivo + (f": {nota}" if nota else "")
-        m2 = services.egreso_caja(current_user, "caja_menor", valor, services.efectivo(), concepto,
-                                  categoria=categoria_de_motivo(motivo), beneficiario=quien)
-        if gasto_viejo and m2 is not None and m2.ref_id:
-            Adjunto.query.filter_by(entidad="gasto", ref_id=gasto_viejo).update({"ref_id": m2.ref_id})
-        foto = request.files.get("foto")
-        if foto and foto.filename and m2 is not None:
-            datos_f = foto.read()
-            if datos_f and len(datos_f) <= 6 * 1024 * 1024:
-                services.adjuntar("gasto", m2.ref_id, datos_f, foto.mimetype or "image/jpeg", foto.filename)
-        avisar_cambio("Caja", "Gasto de caja corregido en Mi caja", f"Antes: {antes}\nAhora: {concepto} · {pesos(valor)}", url_for("caja"))
+        medio_txt = "BOLD" if por_bold else "Efectivo"
+        avisar_cambio("Caja", "Gasto de caja corregido en Mi caja", f"Antes: {antes}\nAhora: {concepto} · {pesos(valor)} · {medio_txt}", url_for("caja"))
         db.session.commit()
-        flash(f"Salida corregida: {pesos(valor)} por «{concepto}».", "ok")
+        flash(f"Salida corregida: {pesos(valor)} por «{concepto}» ({medio_txt}"
+              + (": sale del saldo BOLD de la caja mayor y el efectivo vuelve al cajón)." if por_bold else ")."), "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_facil") + "#salidas")
+
+
+@app.route("/mi-caja/saque-bold/<int:mid>/editar", methods=["POST"])
+@requiere("cajero")
+def caja_facil_saque_bold_editar(mid):
+    """Corrige un gasto de «Saqué plata» pagado por BOLD (de hoy): se anula y se registra de nuevo, por BOLD o en efectivo."""
+    from models import MovCajaMayor
+    mm = get_or_404(MovCajaMayor, mid)
+    try:
+        if mm.origen != "gasto" or mm.tipo != "salida" or mm.anulado:
+            raise ErrorNegocio("Ese pago no se puede editar aquí.")
+        if current_user.rol != "admin" and mm.fecha.date() != ahora().date():
+            raise ErrorNegocio("Ese pago es de otro día: pídele al administrador que lo corrija.")
+        motivo, nota, quien, valor, por_bold = _datos_saque_form(request.form)
+        if not por_bold and turno_abierto() is None:
+            raise ErrorNegocio("Para pasarlo a efectivo, primero abre la caja.")
+        antes = f"{mm.concepto} · {pesos(mm.valor)} · {mm.medio.nombre}"
+        gasto_viejo = mm.ref_id
+        services.anular_caja_mayor(current_user, mm)
+        gasto_nuevo = _registrar_saque(motivo, nota, quien, valor, por_bold)
+        _pasar_fotos_gasto(gasto_viejo, gasto_nuevo)
+        concepto = motivo + (f": {nota}" if nota else "")
+        medio_txt = "BOLD" if por_bold else "Efectivo"
+        avisar_cambio("Caja", "Gasto pagado por BOLD corregido en Mi caja", f"Antes: {antes}\nAhora: {concepto} · {pesos(valor)} · {medio_txt}",
+                      url_for("caja_mayor"))
+        db.session.commit()
+        flash(f"Salida corregida: {pesos(valor)} por «{concepto}» ({medio_txt}"
+              + (": el valor vuelve al saldo BOLD y sale del cajón)." if not por_bold else ")."), "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
