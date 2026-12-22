@@ -10,7 +10,7 @@
   <div class="field"><label>Hasta</label><input class="input" type="date" name="hasta" value="{{ hasta }}"></div>
   <div class="field"><label>Estado</label><select class="input" name="estado"><option value="">Todas</option>{% for k, l in [('pagada','Pagadas'),('credito','A crédito'),('anulada','Anuladas')] %}<option value="{{ k }}" {{ 'selected' if request.args.estado == k }}>{{ l }}</option>{% endfor %}</select></div>
   <div class="field"><label>Origen</label><select class="input" name="origen"><option value="">Todos</option><option value="pos" {{ 'selected' if request.args.origen == 'pos' }}>Mostrador</option><option value="tienda" {{ 'selected' if request.args.origen == 'tienda' }}>Tienda web</option><option value="preventa" {{ 'selected' if request.args.origen == 'preventa' }}>Preventa</option><option value="arrastre" {{ 'selected' if request.args.origen == 'arrastre' }}>Venta de arrastre</option></select></div>
-  <div class="field"><label>Buscar</label><input class="input" name="q" value="{{ request.args.q or '' }}" placeholder="Nº o cliente"></div>
+  <div class="field"><label>Buscar</label><input class="input" name="q" value="{{ request.args.q or '' }}" placeholder="Nº, cliente o repuesto (ej. freno disco)"></div>
   <button class="btn dark">Filtrar</button>
 </form>
 <div class="card"><div class="table-wrap"><table>

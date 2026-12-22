@@ -1197,10 +1197,16 @@ def ventas():
         q = q.filter(Venta.arrastre.is_(True))
     texto = (request.args.get("q") or "").strip()
     if texto:
+        from models import VentaItem as _VI
         num = "".join(ch for ch in texto if ch.isdigit())
         conds = [Venta.cliente_nombre.ilike(f"%{texto}%"), Venta.cliente_doc.ilike(f"%{texto}%")]
-        if num:
+        if num and (texto.upper().startswith("V") or texto.isdigit()):
             conds.append(Venta.numero == int(num))
+        # también por repuesto: todas las palabras deben estar en el nombre o el código del ítem (ej. «freno disco»)
+        palabras = [w for w in texto.split() if w]
+        if palabras:
+            sub = db.session.query(_VI.venta_id).filter(*[or_(_VI.nombre.ilike(f"%{w}%"), _VI.codigo.ilike(f"%{w}%")) for w in palabras])
+            conds.append(Venta.id.in_(sub))
         q = q.filter(or_(*conds))
     from sqlalchemy.orm import selectinload as _sel
     lista = q.options(_sel(Venta.items)).order_by(Venta.fecha.desc()).limit(500).all()

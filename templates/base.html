@@ -376,7 +376,7 @@
       el.querySelectorAll('input[type=text][value],input:not([type])[value]').forEach(i => { t += ' ' + i.value; });
       return (el._tx = norm(t)); };
     const filas = [...main.querySelectorAll('table tbody tr')].filter(tr => !tr.closest('form') || tr.querySelector('td'));
-    const tarjetas = [...main.querySelectorAll(':scope > .card, :scope > div > .card, :scope > section > .card')].filter(c => !c.querySelector('form[action*="seccion"]'));
+    const tarjetas = [...main.querySelectorAll(':scope > .card, :scope > div > .card, :scope > section > .card')].filter(c => !c.querySelector('form[action*="seccion"]') && !c.matches('.filters'));
     const hayLista = filas.length >= 4 || tarjetas.length >= 3; if (!hayLista) return;
     const caja = document.createElement('div'); caja.className = 'buscador no-print no-buscar';
     caja.innerHTML = '<input class="input" type="search" placeholder="🔎 Buscar en esta página (ej. reja, Tiger, V-00045, 50.000)…" aria-label="Buscar"><small class="muted"></small>';
@@ -387,8 +387,17 @@
       const pal = norm(inp.value).trim().split(' ').filter(Boolean);
       const ok = el => pal.every(p => texto(el).includes(p));
       let vis = 0;
+      // filas de detalle que la búsqueda abrió antes (ej. los ítems de una venta) se vuelven a cerrar
+      main.querySelectorAll('tr[data-abierta-busq]').forEach(tr => { tr.hidden = true; delete tr.dataset.abiertaBusq; });
       filas.forEach(tr => { const c = tr.closest('.card'); const m = !pal.length || ok(tr) || (c && tarjetas.includes(c) && pal.every(p => titulo(c).includes(p)));
-        tr.style.display = m ? '' : 'none'; if (m && pal.length) vis++; });
+        tr.style.display = m ? '' : 'none'; });
+      if (pal.length) {
+        // si coincide una fila de una tabla interna (ítems de una venta), se muestran su fila de detalle y la fila principal
+        filas.forEach(tr => { if (tr.style.display === 'none') return; const det = tr.parentElement.closest('tr'); if (!det) return;
+          det.style.display = ''; if (det.hidden) { det.hidden = false; det.dataset.abiertaBusq = '1'; }
+          const dueno = det.previousElementSibling; if (dueno) dueno.style.display = ''; });
+        vis = filas.filter(tr => tr.style.display !== 'none' && !tr.parentElement.closest('tr') && !tr.hidden && !tr.querySelector('table')).length;
+      }
       tarjetas.forEach(c => { if (!pal.length) { c.style.display = ''; return; }
         const rows = [...c.querySelectorAll('table tbody tr')];
         const m = ok(c) && (!rows.length || rows.some(r => r.style.display !== 'none') || pal.every(p => titulo(c).includes(p)));
