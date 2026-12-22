@@ -1575,6 +1575,28 @@ def venta_pago_medio(vid, pid):
     return redirect(url_for("venta_detalle", vid=vid))
 
 
+@app.route("/ventas/<int:vid>/mano-obra", methods=["POST"])
+@requiere("cajero")
+def venta_mano_obra(vid):
+    v = get_or_404(Venta, vid)
+    f = request.form
+    medio = medio_bold() if f.get("medio") == "bold" else services.efectivo()
+    antes = v.mano_obra or 0
+    try:
+        val = services.fijar_mano_obra(v, current_user, n(f.get("valor")), medio)
+        if current_user.rol != "admin":
+            avisar_cambio("Ventas", f"Mano de obra de la venta {v.folio}: {pesos(antes)} → {pesos(val)}",
+                          f"{current_user.nombre} · {medio.nombre if val else 'quitada'}", url_for("venta_detalle", vid=v.id), current_user)
+        db.session.commit()
+        flash((f"Mano de obra del mecánico de {pesos(val)} registrada en la venta {v.folio} ({medio.nombre})." if val
+               else f"Mano de obra quitada de la venta {v.folio}.") + " Queda por pagar al mecánico." * bool(val), "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    sig = request.form.get("next") or ""
+    return redirect(sig if sig.startswith("/") and not sig.startswith("//") else url_for("venta_editar", vid=v.id))
+
+
 @app.route("/ventas/<int:vid>/editar", methods=["GET", "POST"])
 @requiere("cajero")
 def venta_editar(vid):

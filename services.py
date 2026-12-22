@@ -827,6 +827,39 @@ def registrar_venta(usuario, items, pagos, cliente=None, cliente_nombre="", clie
 
 
 
+def fijar_mano_obra(v, usuario, valor, medio):
+    """Pone, cambia o quita la mano de obra del mecánico de una venta. Se cobra aparte del total de la venta:
+    la plata entra a la caja abierta (BOLD pasa directo a la caja mayor) y queda «por pagar al mecánico».
+    Lo que había antes se reversa."""
+    from models import ManoObra
+    if v.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    try:
+        valor = max(round(float(valor or 0)), 0)
+    except (TypeError, ValueError):
+        raise ErrorNegocio("Escribe un valor válido.")
+    manos = ManoObra.query.filter_by(venta_id=v.id, anulado=False).all()
+    if any(m.pagado for m in manos):
+        raise ErrorNegocio("La mano de obra de esta venta ya se le pagó al mecánico: anula primero ese pago en «Mano de obra mecánico».")
+    turno = turno_abierto()
+    if valor and turno is None:
+        raise ErrorNegocio("Abre la caja del día para registrar la mano de obra.")
+    if valor and medio is None:
+        raise ErrorNegocio("Elige cómo pagó el cliente la mano de obra.")
+    for m in manos:
+        for mid in (m.movs or "").split(","):
+            if mid.strip():
+                anular_mov_caja(int(mid), usuario.id, f"Cambio de mano de obra · Venta {v.folio}")
+        m.anulado = True
+    v.mano_obra = 0
+    if valor:
+        mm = mov_caja("ingreso", valor, medio, f"Mano de obra mecánico · Venta {v.folio}" + (f" · {v.cliente_nombre}" if v.cliente_nombre else ""),
+                      "mano_obra", v.id, usuario.id, turno)
+        db.session.add(ManoObra(venta_id=v.id, valor=valor, movs=str(mm.id), turno_id=turno.id, usuario_id=usuario.id))
+        v.mano_obra = valor
+    return valor
+
+
 def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="", moto="", nota="",
                  items=None, pagos=None):
     """Edita una venta ya registrada (administrador y cajero). Cambia cliente, nota, repuestos (cantidades y
