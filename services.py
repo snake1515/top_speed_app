@@ -420,6 +420,15 @@ def reabrir_turno_error(t, usuario, motivo):
     _log_turno(t, usuario, f"reabrió la caja (cierre por error) · cierre anulado: contado {pesos(t.efectivo_contado or 0)}, "
                            f"diferencia {pesos(t.diferencia or 0)}, cerrada por {t.cerrado_por.nombre if t.cerrado_por else '—'} "
                            f"el {t.cierre.strftime('%d/%m/%Y %I:%M %p') if t.cierre else '—'} · {motivo}")
+    # el conteo del cierre anulado queda guardado para no tener que volver a contar billete por billete
+    try:
+        cant = {str(int(k)): int(v) for k, v in json.loads(t.denominaciones or "{}").items() if int(v or 0) > 0}
+    except (ValueError, TypeError):
+        cant = {}
+    if cant:
+        t.conteo_guardado = json.dumps({"cantidades": cant, "sin_control": {}, "nota": t.nota_cierre or "",
+                                        "por": f"{t.cerrado_por.nombre if t.cerrado_por else ''} (conteo del cierre anulado)".strip(),
+                                        "hora": (t.cierre or ahora()).strftime("%d/%m/%Y %I:%M %p").lower()})
     t.estado = "abierto"
     t.cierre = None
     t.cerrado_por_id = None
