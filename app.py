@@ -1448,7 +1448,10 @@ def venta_abono(vid):
         if medio is None:
             raise ErrorNegocio("Elige el medio de pago.")
         valor = n(request.form.get("valor"))
-        registrar_abono(v, current_user, valor, medio, request.form.get("referencia"))
+        if turno_abierto() is None and not medio.es_efectivo:   # sin caja abierta, lo que llega por bancos entra directo a la caja mayor
+            services.abono_directo_caja_mayor(v, current_user, valor, medio, request.form.get("referencia"))
+        else:
+            registrar_abono(v, current_user, valor, medio, request.form.get("referencia"))
         db.session.commit()
         flash(f"Abono de {pesos(valor)} a la venta {v.folio} ({v.cliente_nombre or 'cliente'}) registrado.", "ok")
         g.aviso_texto = (f"Medio: {medio.nombre}" + (f" · ref. {request.form.get('referencia')}" if request.form.get("referencia") else "")
@@ -1718,7 +1721,19 @@ def venta_devolucion(vid):
 @app.route("/cartera")
 @requiere("cajero")
 def cartera():
-    vs = Venta.query.filter_by(estado="credito").order_by(Venta.fecha).all()
+    tipo = request.args.get("tipo") or ""
+    todas = Venta.query.filter_by(estado="credito").order_by(Venta.fecha).all()
+    n_tipo = {"credito": sum(1 for v in todas if not v.contraentrega), "contraentrega": sum(1 for v in todas if v.contraentrega)}
+    vs = [v for v in todas if (tipo != "credito" or not v.contraentrega) and (tipo != "contraentrega" or v.contraentrega)]
+    # ventas que se cobraron con el medio «Crédito contraentrega»: quedaron «pagadas» pero la transportadora aún no paga
+    from models import PagoVenta as _PV
+    ce_medios = [m.id for m in MedioPago.query.all() if "contraentrega" in (m.nombre or "").lower()]
+    ce_pagos = []
+    if ce_medios and tipo != "credito":
+        ce_pagos = (_PV.query.join(Venta, _PV.venta_id == Venta.id)
+                    .filter(_PV.medio_id.in_(ce_medios), _PV.anulado.is_(False), Venta.estado != "anulada")
+                    .order_by(_PV.fecha).all())
+    medios_pago = [m for m in MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all() if m.id not in ce_medios and not m.wompi]
     hoy = ahora().date()
     por_cliente = defaultdict(lambda: {"saldo": 0, "ventas": [], "vencido": 0})
     for v in vs:
@@ -1736,7 +1751,9 @@ def cartera():
         d["wa"] = wa_link(c.telefono if c else "", f"Hola {d['nombre']}, te saluda {config().nombre}. "
                           f"Te recordamos que tienes un saldo pendiente de {pesos(d['saldo'])}. ¡Gracias!") if c and c.telefono else ""
     return render_template("cartera.html", filas=filas, total=sum(d["saldo"] for d in filas),
-                           vencido=sum(d["vencido"] for d in filas), hoy=hoy)
+                           vencido=sum(d["vencido"] for d in filas), hoy=hoy, tipo=tipo, n_tipo=n_tipo,
+                           ce_pagos=ce_pagos, ce_total=sum(p.valor or 0 for p in ce_pagos), medios_pago=medios_pago,
+                           turno=turno_abierto())
 
 
 def _abonos_periodo():

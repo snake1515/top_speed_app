@@ -12,9 +12,9 @@
   <div class="kpi"><div class="lbl">💵 Efectivo</div><div class="val">{{ total_efectivo|pesos }}</div></div>
   <div class="kpi"><div class="lbl">💳 BOLD y bancos</div><div class="val">{{ tj.bancos|sum(attribute='saldo')|pesos }}</div>
     <div class="sub">{% for x in tj.bancos %}{{ x.medio.nombre }} {{ x.saldo|pesos }}{{ ' · ' if not loop.last }}{% else %}BOLD, transferencias, QR…{% endfor %}</div></div>
-  <div class="kpi"><div class="lbl">🚚 Crédito contraentrega</div><div class="val">{{ (tj.contra_medio|sum(attribute='saldo'))|pesos }}</div>
-    <div class="sub">{% for x in tj.contra_medio %}{{ x.medio.nombre }} en caja mayor · {% endfor %}por cobrar a la transportadora {{ tj.contra|pesos }} ({{ tj.n_contra }} guía{{ 's' if tj.n_contra != 1 }})</div></div>
-  <a class="kpi" href="{{ url_for('cartera') }}" style="text-decoration:none;color:inherit"><div class="lbl">📒 Crédito (cartera)</div><div class="val">{{ tj.credito|pesos }}</div>
+  <a class="kpi" href="{{ url_for('cartera', tipo='contraentrega') }}" style="text-decoration:none;color:inherit" title="Ver las ventas contraentrega y registrar lo que pague la transportadora"><div class="lbl">🚚 Crédito contraentrega ›</div><div class="val">{{ (tj.contra_medio|sum(attribute='saldo'))|pesos }}</div>
+    <div class="sub">{% for x in tj.contra_medio %}{{ x.medio.nombre }} en caja mayor · {% endfor %}por cobrar a la transportadora {{ tj.contra|pesos }} ({{ tj.n_contra }} guía{{ 's' if tj.n_contra != 1 }}) · <b>ver y abonar</b></div></a>
+  <a class="kpi" href="{{ url_for('cartera', tipo='credito') }}" style="text-decoration:none;color:inherit"><div class="lbl">📒 Crédito (cartera) ›</div><div class="val">{{ tj.credito|pesos }}</div>
     <div class="sub">por cobrar a clientes · {{ tj.n_credito }} venta{{ 's' if tj.n_credito != 1 }} · no está en la caja</div></a>
 </div>
 
