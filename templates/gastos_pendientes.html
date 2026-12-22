@@ -20,7 +20,8 @@
     {% for motivo, x in duplicados[g.id] %}<br>· {{ motivo }}:
       {% if x.venta is defined %}<a href="{{ url_for('venta_detalle', vid=x.venta_id) }}">{{ x.venta.folio }}</a> · {{ x.venta.cliente_nombre or '' }} · {{ x.tipo }} {{ x.valor|pesos }} en {{ x.medio.nombre }} · {{ x.fecha|fh }}{% if x.referencia %} · ref. {{ x.referencia }}{% endif %}
       {% else %}reporte de {{ x.reportado_por or '—' }} · {{ x.valor|pesos }} · {{ (x.fecha_reporte or x.creado)|fh }} ({{ x.estado }}){% endif %}{% endfor %}</div>{% endif %}
-  <form method="post" action="{{ url_for('ingreso_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="¿Registrar este abono? Desde ahí sí entra la plata y baja la deuda del cliente.">
+  {% if g.origen == 'contraentrega' %}<p class="note" style="margin:8px 0 0;border-left-color:#c98a00;background:#fff7e0">📦 <b>Contraentrega por verificar:</b> revisa en {{ g.medio_txt }} que llegaron {{ g.valor|pesos }}{% if g.referencia %} (ref. {{ g.referencia }}){% endif %} antes de aprobar.{% if g.pago_id %} Al aprobar, el pago pasa de «Crédito contraentrega» a {{ g.medio_txt }} en la caja mayor.{% endif %}</p>{% endif %}
+  <form method="post" action="{{ url_for('ingreso_pendiente_aprobar', gid=g.id) }}" style="margin-top:10px" data-confirm="{{ '¿Ya verificaste que la plata llegó? Se confirma el pago de la contraentrega.' if g.origen == 'contraentrega' else '¿Registrar este abono? Desde ahí sí entra la plata y baja la deuda del cliente.' }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="field"><label>Venta a crédito que paga</label><select class="input" name="venta_id" required><option value="">— Elige la venta (cartera) —</option>
       {% for v in cartera %}<option value="{{ v.id }}" {{ 'selected' if sug_venta[g.id] == v.id }}>{{ v.folio }} · {{ v.cliente_nombre or 'Sin cliente' }} · {{ v.fecha|f }} · debe {{ v.saldo|pesos }}{{ ' · contraentrega' if v.contraentrega }}</option>{% endfor %}</select></div>
@@ -31,7 +32,7 @@
       <div class="field"><label>Nº comprobante</label><input class="input" name="referencia" value="{{ g.referencia or '' }}"></div>
     </div>
     <p class="muted" style="margin:0 0 8px">{% if turno %}Hay caja abierta: si es efectivo entra al cajón; si es por bancos pasa directo a la caja mayor.{% else %}No hay caja abierta: los pagos por bancos entran directo a la caja mayor. Los de efectivo necesitan la caja abierta.{% endif %}</p>
-    <div class="actions"><button class="btn ok">✓ Registrar abono</button></div>
+    <div class="actions"><button class="btn ok">{{ '✓ Verificado, llegó la plata' if g.origen == 'contraentrega' else '✓ Registrar abono' }}</button></div>
   </form>
   <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">Rechazar</summary>
     <form method="post" action="{{ url_for('gasto_pendiente_rechazar', gid=g.id) }}" style="display:flex;gap:6px;margin-top:6px">

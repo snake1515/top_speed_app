@@ -1556,7 +1556,12 @@ def venta_pago_medio(vid, pid):
                       f"{pesos(p.valor)}: {antes} → {medio.nombre}", url_for("venta_detalle", vid=v.id))
         db.session.commit()
         msg = f"Pago de {pesos(p.valor)} pasado de {antes} a {medio.nombre}."
-        if antes.lower().startswith("efectivo"):
+        mc = db.session.get(MovCaja, p.mov_caja_id) if p.mov_caja_id else None
+        caja_abierta = bool(mc and mc.turno and mc.turno.abierto)
+        if not caja_abierta:
+            msg += (f" Era de una caja ya cerrada: la caja de hoy no cambia y el dinero queda en la caja mayor en {medio.nombre}."
+                    + (" Guarda ese efectivo con la caja mayor, no en el cajón." if medio.es_efectivo else ""))
+        elif antes.lower().startswith("efectivo"):
             msg += " Ese dinero ya no se cuenta en el cajón."
         elif medio.es_efectivo:
             msg += " Ahora ese dinero debe estar en el cajón."
@@ -1734,6 +1739,8 @@ def cartera():
                     .filter(_PV.medio_id.in_(ce_medios), _PV.anulado.is_(False), Venta.estado != "anulada")
                     .order_by(_PV.fecha).all())
     medios_pago = [m for m in MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all() if m.id not in ce_medios and not m.wompi]
+    from models import GastoPendiente as _GP
+    por_verificar = {g.venta_id: g for g in _GP.query.filter(_GP.estado == "pendiente", _GP.tipo == "ingreso", _GP.venta_id.isnot(None)).all()}
     hoy = ahora().date()
     por_cliente = defaultdict(lambda: {"saldo": 0, "ventas": [], "vencido": 0})
     for v in vs:
@@ -1753,7 +1760,46 @@ def cartera():
     return render_template("cartera.html", filas=filas, total=sum(d["saldo"] for d in filas),
                            vencido=sum(d["vencido"] for d in filas), hoy=hoy, tipo=tipo, n_tipo=n_tipo,
                            ce_pagos=ce_pagos, ce_total=sum(p.valor or 0 for p in ce_pagos), medios_pago=medios_pago,
-                           turno=turno_abierto())
+                           turno=turno_abierto(), por_verificar=por_verificar)
+
+
+@app.route("/cartera/contraentrega/<int:vid>/pago", methods=["POST"])
+@requiere("cajero")
+def cartera_ce_pago(vid):
+    """La transportadora pagó una contraentrega. Por BOLD/transferencia queda por verificar en «Por aprobar»;
+    en efectivo se registra de una vez."""
+    from models import PagoVenta
+    v = get_or_404(Venta, vid)
+    f = request.form
+    volver = f.get("volver") or url_for("cartera", tipo="contraentrega")
+    try:
+        medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if (f.get("medio_id") or "").isdigit() else None
+        if medio is None:
+            raise ErrorNegocio("Elige por dónde pagó la transportadora.")
+        pid = f.get("pago_id") or ""
+        pago = db.session.get(PagoVenta, int(pid)) if pid.isdigit() else None
+        if pago is not None and pago.venta_id != v.id:
+            abort(404)
+        if medio.es_efectivo:
+            if pago is not None:
+                services.cambiar_medio_pago_venta(pago, current_user, medio)
+                msg = f"{v.folio}: {pesos(pago.valor)} pasó de contraentrega a efectivo en la caja mayor. Guarda ese efectivo con la caja mayor."
+            else:
+                registrar_abono(v, current_user, n(f.get("valor")), medio, f.get("referencia"))
+                msg = f"Abono en efectivo de {pesos(n(f.get('valor')))} a {v.folio} registrado."
+        else:
+            gp = services.reportar_pago_por_verificar(v, current_user, n(f.get("valor")), medio, f.get("referencia"), pago)
+            avisar_cambio("Cartera", f"Contraentrega {v.folio} por verificar en {medio.nombre}",
+                          f"{v.cliente_nombre or ''} · {pesos(gp.valor)}\nVerifica en {medio.nombre} y apruébalo en «Por aprobar».",
+                          url_for("gastos_pendientes") + "#gp-")
+            msg = (f"⏳ {v.folio}: {pesos(gp.valor)} por {medio.nombre} quedó PENDIENTE POR VERIFICAR. "
+                   f"Cuando confirmes en {medio.nombre} que llegó, apruébalo en «Por aprobar».")
+        db.session.commit()
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(volver if volver.startswith("/") and not volver.startswith("//") else url_for("cartera"))
 
 
 def _abonos_periodo():
@@ -4674,6 +4720,8 @@ def gastos_pendientes():
         return None
     medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
     def medio_sug(gp):
+        if getattr(gp, "medio_id", None):
+            return gp.medio_id
         t = normalizar(gp.medio_txt or gp.texto or "")
         for m in medios:
             if normalizar(m.nombre).split()[0] in t:
@@ -4688,7 +4736,16 @@ def gastos_pendientes():
         return None
     cartera = [v for v in Venta.query.filter(Venta.estado.notin_(("anulada", "pagada"))).order_by(Venta.fecha.desc()).limit(600).all()
                if v.saldo > 0.5]
+    _ids_cart = {v.id for v in cartera}
+    for _g in pendientes:
+        if getattr(_g, "venta_id", None) and _g.venta_id not in _ids_cart:
+            _v = db.session.get(Venta, _g.venta_id)
+            if _v is not None:
+                cartera.append(_v)
+                _ids_cart.add(_v.id)
     def venta_sug(gp):   # la venta a crédito del cliente que pagó (por nombre) o con ese mismo saldo
+        if getattr(gp, "venta_id", None):
+            return gp.venta_id
         txt = normalizar(f"{gp.beneficiario or ''} {gp.texto or ''}")
         por_nombre = [v for v in cartera if v.cliente_nombre and any(len(w) > 3 and w in txt for w in normalizar(v.cliente_nombre).split())]
         exactas = [v for v in (por_nombre or cartera) if abs(v.saldo - (gp.valor or 0)) < 1]

@@ -17,15 +17,18 @@
 {% if ce_pagos %}
 <div class="card" style="border-left:4px solid #c98a00">
   <div class="card-head"><div><h2>📦 Contraentrega por cobrar a la transportadora</h2>
-    <small class="muted">Ventas cobradas con el medio «Crédito contraentrega»: la plata está en la caja mayor como contraentrega hasta que la transportadora pague.</small></div>
+    <small class="muted">Ventas cobradas con el medio «Crédito contraentrega»: la plata está en la caja mayor como contraentrega hasta que la transportadora pague. Con «Ya pagó» por BOLD o transferencia queda <b>⏳ pendiente por verificar</b>: cuando confirmes en el banco que llegó, apruébalo en «Por aprobar» y ahí pasa al medio real dentro de la caja mayor (la caja del día no cambia). En efectivo se registra de una vez; guárdalo con la caja mayor.</small></div>
     <div class="actions"><b style="font-size:1.2rem">{{ ce_total|pesos }}</b></div></div>
   <div class="table-wrap"><table>
     <thead><tr><th>Venta</th><th>Fecha</th><th>Cliente</th><th class="num">Valor</th><th>¿La transportadora ya pagó?</th></tr></thead>
     <tbody>{% for p in ce_pagos %}{% set cv = p.venta %}<tr>
       <td><a href="{{ url_for('venta_detalle', vid=cv.id) }}" data-modal="Venta {{ cv.folio }}">{{ cv.folio }}</a>{% if cv.guia_folio %}<br><small class="muted">guía {{ cv.guia_folio }}</small>{% endif %}</td>
       <td>{{ p.fecha|f }}</td><td>{{ cv.cliente_nombre or '—' }}</td><td class="num"><b>{{ p.valor|pesos }}</b></td>
-      <td>{% if p.mov_caja_id %}<form method="post" action="{{ url_for('venta_pago_medio', vid=cv.id, pid=p.id) }}" data-confirm="¿La transportadora pagó {{ p.valor|pesos }} de {{ cv.folio }}? Pasa de contraentrega al medio que elijas." style="display:flex;gap:6px;align-items:center">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('cartera', tipo=tipo or None) }}">
+      <td>{% if por_verificar.get(cv.id) %}{% set pv = por_verificar[cv.id] %}<span class="badge warn">⏳ Por verificar en {{ pv.medio_txt }}</span>
+          {% if current_user.puede('admin') %}<a class="btn ghost sm" href="{{ url_for('gastos_pendientes') }}#gp-{{ pv.id }}">Verificar</a>{% endif %}
+        {% elif p.mov_caja_id %}<form method="post" action="{{ url_for('cartera_ce_pago', vid=cv.id) }}" data-confirm="¿La transportadora pagó {{ p.valor|pesos }} de {{ cv.folio }}? Por BOLD o transferencia queda pendiente por verificar." style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('cartera', tipo=tipo or None) }}"><input type="hidden" name="pago_id" value="{{ p.id }}">
+          <input class="input" name="referencia" placeholder="Nº transferencia (opcional)" style="width:170px">
           <select class="input" name="medio_id" style="width:auto">{% for m in medios_pago %}<option value="{{ m.id }}" {{ 'selected' if 'bold' in m.nombre|lower }}>{{ m.nombre }}</option>{% endfor %}</select>
           <button class="btn sm ok">Ya pagó</button></form>
         {% else %}<a class="btn ghost sm" href="{{ url_for('venta_detalle', vid=cv.id) }}" data-modal="Venta {{ cv.folio }}">Abrir venta</a>{% endif %}</td>
@@ -46,15 +49,16 @@
     <tbody>{% for v in d.ventas %}<tr><td><a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }} · {{ v.cliente_nombre or '' }}">{{ v.folio }}</a></td><td>{{ v.fecha|f }}</td>
       <td>{% if v.vence %}<span class="{{ 'neg' if v.vence < hoy }}">{{ v.vence|f }}</span>{% endif %}</td>
       <td class="num">{{ v.neto|pesos }}{% if v.desc_extra %}<br><small class="muted">desc. {{ v.desc_extra|pesos }}</small>{% endif %}</td><td class="num">{{ v.pagado|pesos }}</td><td class="num"><b>{{ v.saldo|pesos }}</b>{% if v.contraentrega %}<br><span class="badge warn">📦 {{ v.guia_folio }}</span>{% endif %}</td>
-      <td style="white-space:nowrap"><details class="ab-cart"><summary class="btn sm ok" style="list-style:none;cursor:pointer">💵 Abonar</summary>
-        <form method="post" action="{{ url_for('venta_abono', vid=v.id) }}" data-confirm="¿Registrar este abono a {{ v.folio }}?" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;min-width:210px">
+      <td style="white-space:nowrap">{% if por_verificar.get(v.id) %}{% set pv = por_verificar[v.id] %}<span class="badge warn">⏳ {{ pv.valor|pesos }} por verificar en {{ pv.medio_txt }}</span>{% if current_user.puede('admin') %} <a class="btn ghost sm" href="{{ url_for('gastos_pendientes') }}#gp-{{ pv.id }}">Verificar</a>{% endif %}<br>{% endif %}
+        <details class="ab-cart"><summary class="btn sm ok" style="list-style:none;cursor:pointer">💵 Abonar</summary>
+        <form method="post" action="{{ url_for('cartera_ce_pago', vid=v.id) if v.contraentrega else url_for('venta_abono', vid=v.id) }}" data-confirm="¿Registrar este abono a {{ v.folio }}?" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;min-width:210px">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('cartera', tipo=tipo or None) }}">
           {% if not turno %}<small class="flash warn" style="margin:0;white-space:normal">No hay caja abierta: por BOLD o transferencia entra directo a la caja mayor; en efectivo, abre la caja primero.</small>{% endif %}
           <input class="input" name="valor" data-pesos inputmode="numeric" required value="{{ '{:,.0f}'.format(v.saldo).replace(',', '.') }}" title="Valor (debe {{ v.saldo|pesos }})">
           <select class="input" name="medio_id">{% for m in medios_pago %}<option value="{{ m.id }}" {{ 'selected' if v.contraentrega and 'bold' in m.nombre|lower }}>{{ m.nombre }}</option>{% endfor %}</select>
           <input class="input" name="referencia" placeholder="{{ 'Nº guía o transferencia' if v.contraentrega else 'Nº transferencia (opcional)' }}" value="{{ v.guia_externa or '' if v.contraentrega else '' }}">
           <button class="btn sm ok">Registrar abono</button>
-          {% if v.contraentrega %}<small class="muted" style="white-space:normal">Si la transportadora descontó comisión, abona lo que llegó y usa «％ Descuento» por la diferencia.</small>{% endif %}
+          {% if v.contraentrega %}<small class="muted" style="white-space:normal">Por BOLD o transferencia queda ⏳ pendiente por verificar hasta aprobarlo en «Por aprobar». Si la transportadora descontó comisión, abona lo que llegó y usa «％ Descuento» por la diferencia.</small>{% endif %}
         </form></details>
         {% if not v.fe_numero %}<details><summary class="btn ghost sm" style="list-style:none;cursor:pointer">％ Descuento</summary>
         <form method="post" action="{{ url_for('venta_descuento', vid=v.id) }}" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;min-width:190px"
