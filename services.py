@@ -3175,10 +3175,53 @@ def abono_directo_caja_mayor(venta, usuario, valor, medio, referencia=""):
     return pg
 
 
+def reportar_pago_por_verificar(venta, usuario, valor, medio, referencia="", pago=None):
+    """La transportadora dice que pagó una contraentrega por BOLD/transferencia: queda en «Por aprobar» hasta que
+    alguien verifique en la app del banco que la plata llegó. No mueve plata todavía."""
+    from models import GastoPendiente
+    if venta is None or venta.anulada:
+        raise ErrorNegocio("La venta no existe o está anulada.")
+    if medio is None:
+        raise ErrorNegocio("Elige por dónde pagó la transportadora.")
+    if medio.es_efectivo:
+        raise ErrorNegocio("El efectivo no se verifica en el banco: regístralo directo.")
+    valor = round(pago.valor if pago is not None else (valor or 0))
+    if valor <= 0:
+        raise ErrorNegocio("Escribe el valor que pagó la transportadora.")
+    if pago is None and valor > (venta.saldo or 0) + 0.5:
+        raise ErrorNegocio(f"El valor supera lo que debe ({pesos(venta.saldo)}).")
+    ya = GastoPendiente.query.filter_by(estado="pendiente", tipo="ingreso", venta_id=venta.id).first()
+    if ya is not None:
+        raise ErrorNegocio(f"{venta.folio} ya tiene un pago de {pesos(ya.valor)} esperando verificación en «Por aprobar».")
+    guia = venta.guia_folio if getattr(venta, "guia_folio", None) else ""
+    gp = GastoPendiente(tipo="ingreso", origen="contraentrega", valor=valor, medio_txt=medio.nombre[:60], medio_id=medio.id,
+                        referencia=(referencia or "").strip()[:60] or None, venta_id=venta.id, pago_id=pago.id if pago else None,
+                        reportado_por=usuario.nombre[:80], creado_por_id=usuario.id, fecha_reporte=ahora(),
+                        beneficiario=(venta.cliente_nombre or "")[:140] or None,
+                        texto=(f"Contraentrega {venta.folio}" + (f" · guía {guia}" if guia else "")
+                               + f": la transportadora pagó {pesos(valor)} por {medio.nombre}. Verifica en {medio.nombre} que llegó.")[:500])
+    db.session.add(gp)
+    return gp
+
+
 def aprobar_ingreso_pendiente(gp, usuario, venta, valor, medio, referencia=""):
     """Convierte un pago de cliente reportado en un abono real a la venta a crédito que corresponde."""
     if gp.estado != "pendiente":
         raise ErrorNegocio("Ese pago ya fue revisado.")
+    if gp.pago_id:   # contraentrega cobrada con el medio «Crédito contraentrega»: verificado, pasa al medio real
+        pg = db.session.get(PagoVenta, gp.pago_id)
+        if pg is None or pg.anulado:
+            raise ErrorNegocio("Ese pago ya no existe o fue reversado. Rechaza este pendiente.")
+        if medio is None:
+            raise ErrorNegocio("Elige el medio por el que llegó la plata.")
+        if "contraentrega" not in (pg.medio.nombre or "").lower():
+            raise ErrorNegocio(f"Ese pago ya está en {pg.medio.nombre}. Rechaza este pendiente como repetido.")
+        cambiar_medio_pago_venta(pg, usuario, medio)
+        if referencia:
+            pg.referencia = (referencia or "").strip()[:80]
+        res = f"Contraentrega {pg.venta.folio} verificada: {pesos(pg.valor)} pasó de contraentrega a {medio.nombre} en la caja mayor"
+        gp.estado, gp.revisado_por_id, gp.revisado_fecha, gp.resultado = "aprobado", usuario.id, ahora(), res[:300]
+        return res
     errores = []
     valor = round(valor or 0)
     if venta is None:

@@ -1578,6 +1578,10 @@ class GastoPendiente(db.Model):
     origen = db.Column(db.String(20), default="whatsapp")
     tipo = db.Column(db.String(10), default="gasto")       # gasto (sale plata) | ingreso (pago o abono de un cliente)
     clave = db.Column(db.String(64), unique=True)          # evita meter dos veces el mismo mensaje
+    # pago de contraentrega que la transportadora dice que consignó: espera verificación en BOLD/banco
+    venta_id = db.Column(db.Integer)                       # venta que paga
+    pago_id = db.Column(db.Integer)                        # pago con el medio «Crédito contraentrega» que pasa al medio real
+    medio_id = db.Column(db.Integer)                       # medio por el que dicen que llegó
 
     @property
     def es_ingreso(self):
