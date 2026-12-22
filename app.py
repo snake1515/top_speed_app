@@ -1556,7 +1556,12 @@ def venta_pago_medio(vid, pid):
                       f"{pesos(p.valor)}: {antes} → {medio.nombre}", url_for("venta_detalle", vid=v.id))
         db.session.commit()
         msg = f"Pago de {pesos(p.valor)} pasado de {antes} a {medio.nombre}."
-        if antes.lower().startswith("efectivo"):
+        mc = db.session.get(MovCaja, p.mov_caja_id) if p.mov_caja_id else None
+        caja_abierta = bool(mc and mc.turno and mc.turno.abierto)
+        if not caja_abierta:
+            msg += (f" Era de una caja ya cerrada: la caja de hoy no cambia y el dinero queda en la caja mayor en {medio.nombre}."
+                    + (" Guarda ese efectivo con la caja mayor, no en el cajón." if medio.es_efectivo else ""))
+        elif antes.lower().startswith("efectivo"):
             msg += " Ese dinero ya no se cuenta en el cajón."
         elif medio.es_efectivo:
             msg += " Ahora ese dinero debe estar en el cajón."
