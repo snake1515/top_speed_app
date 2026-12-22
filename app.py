@@ -1499,6 +1499,37 @@ def venta_abono_reversar(vid, pid):
     return redirect(request.form.get("volver") or url_for("venta_detalle", vid=vid))
 
 
+@app.route("/ventas/<int:vid>/abono/<int:pid>/editar", methods=["POST"])
+@requiere("cajero")
+def venta_abono_editar(vid, pid):
+    """Editar un abono de cliente: valor, medio de pago y referencia (lo puede hacer cualquier usuario)."""
+    v = get_or_404(Venta, vid)
+    from models import PagoVenta
+    p = get_or_404(PagoVenta, pid)
+    if p.venta_id != v.id:
+        abort(404)
+    f = request.form
+    try:
+        val = f.get("medio_id") or ""
+        medio = db.session.get(MedioPago, int(val)) if val.isdigit() else None
+        valor = round(n(f.get("valor")))
+        nuevo, antes = services.editar_abono(p, current_user, valor, medio, f.get("referencia"), f.get("motivo"))
+        ahora_txt = f"{pesos(nuevo.valor)} en {nuevo.medio.nombre}" + (f" · ref. {nuevo.referencia}" if nuevo.referencia else "")
+        avisar_cambio("Ventas", f"Abono editado en {v.folio}",
+                      f"{v.cliente_nombre or 'Cliente'}\nAntes: {antes}\nAhora: {ahora_txt}\nSaldo pendiente: {pesos(v.saldo)}",
+                      url_for("venta_detalle", vid=v.id))
+        db.session.commit()
+        flash(f"Abono de {v.folio} corregido: {ahora_txt}. "
+              + (f"El cliente sigue debiendo {pesos(v.saldo)}." if (v.saldo or 0) > 0.5 else "La venta quedó pagada."), "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    volver = f.get("volver") or ""
+    if volver.startswith("/") and not volver.startswith("//"):
+        return redirect(volver)
+    return redirect(url_for("venta_detalle", vid=vid))
+
+
 @app.route("/ventas/<int:vid>/pago/<int:pid>/medio", methods=["POST"])
 @requiere("cajero")
 def venta_pago_medio(vid, pid):
@@ -6098,6 +6129,11 @@ def caja_facil():
         datos["conteo"] = None
     datos.update(ingresos=ingresos, ingresos_total=round(sum(m.valor for m in ingresos)))
     datos.update(info_v=info_v)
+    from models import PagoVenta
+    datos["abonos_hoy"] = (PagoVenta.query.filter(PagoVenta.tipo == "abono", PagoVenta.anulado.is_(False),
+                                                  db.or_(PagoVenta.turno_id == t.id,
+                                                         db.and_(PagoVenta.turno_id.is_(None), PagoVenta.fecha >= t.apertura)))
+                           .order_by(PagoVenta.id.desc()).all())
     datos.update(r=r, ventas=ventas, salidas=salidas, salidas_bold=salidas_bold, mo=mo, mo_total=round(sum(m.valor for m in mo)),
                  por_medio=por_medio, denominaciones=DENOMINACIONES, efectivo_id=ef.id, bold_id=bold.id if bold else 0)
     return render_template("caja_facil.html", **datos)

@@ -1317,6 +1317,59 @@ def reversar_abono(pago, usuario, motivo):
     return pago
 
 
+def editar_abono(pago, usuario, valor, medio, referencia="", motivo=""):
+    """Corrige un abono de cliente (valor, medio o referencia). Cualquier usuario puede hacerlo.
+
+    - Solo cambia la referencia: se corrige en el mismo abono.
+    - Solo cambia el medio: se usa el cambio de medio de siempre (el abono se queda en su caja).
+    - Cambia el valor: el abono anterior se reversa y se registra el corregido (en la caja abierta o,
+      si no hay caja y no es efectivo, directo a la caja mayor). Se conserva la fecha del abono y su comprobante.
+    Devuelve (pago_final, texto_antes)."""
+    from models import Adjunto
+    venta = pago.venta
+    if pago.tipo != "abono":
+        raise ErrorNegocio("Solo se editan abonos aquí. El pago de contado se corrige editando la venta.")
+    if pago.anulado:
+        raise ErrorNegocio("Ese abono ya estaba reversado.")
+    if venta.anulada:
+        raise ErrorNegocio("La venta está anulada.")
+    if medio is None:
+        raise ErrorNegocio("Elige el medio de pago.")
+    valor = round(valor or 0)
+    if valor <= 0:
+        raise ErrorNegocio("El abono debe ser mayor a 0. Si no hubo abono, usa «Reversar».")
+    referencia = (referencia or "").strip()[:80]
+    antes = f"{pesos(pago.valor)} en {pago.medio.nombre if pago.medio else ''}" + (f" · ref. {pago.referencia}" if pago.referencia else "")
+    cambia_valor = abs(valor - (pago.valor or 0)) > 0.5
+    cambia_medio = medio.id != pago.medio_id
+    cambia_ref = referencia != (pago.referencia or "")
+    if not (cambia_valor or cambia_medio or cambia_ref):
+        raise ErrorNegocio("No cambiaste nada del abono.")
+    if not cambia_valor:
+        if cambia_medio:
+            cambiar_medio_pago_venta(pago, usuario, medio)
+        pago.referencia = referencia or None
+        return pago, antes
+    maximo = (venta.saldo or 0) + (pago.valor or 0)
+    if valor > maximo + 0.5:
+        raise ErrorNegocio(f"El abono supera lo que debe el cliente ({pesos(maximo)}).")
+    fecha = pago.fecha
+    motivo = (motivo or "").strip()
+    reversar_abono(pago, usuario, ("EDITADO" + (f": {motivo}" if motivo else ""))[:60])
+    db.session.flush()
+    if turno_abierto():
+        registrar_abono(venta, usuario, valor, medio, referencia)
+        db.session.flush()
+        nuevo = (PagoVenta.query.filter_by(venta_id=venta.id, tipo="abono", anulado=False)
+                 .order_by(PagoVenta.id.desc()).first())
+    else:
+        nuevo = abono_directo_caja_mayor(venta, usuario, valor, medio, referencia)
+        db.session.flush()
+    nuevo.fecha = fecha
+    Adjunto.query.filter_by(entidad="abono", ref_id=pago.id).update({"ref_id": nuevo.id})
+    return nuevo, antes
+
+
 def anular_venta(venta, usuario, motivo):
     if venta.anulada:
         raise ErrorNegocio("Esta venta ya estaba anulada.")
