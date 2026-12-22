@@ -2601,6 +2601,96 @@ def anular_caja_mayor(usuario, mm):
     mm.anulado = True
 
 
+def partes_gasto_mayor(mm):
+    """Categoría y descripción de un gasto pagado desde la caja mayor («Gasto · Categoría: descripción»)."""
+    txt = mm.concepto or ""
+    if txt.startswith("Gasto · "):
+        txt = txt[len("Gasto · "):]
+    cat, _, desc = txt.partition(": ")
+    return cat.strip(), desc.strip()
+
+
+def editar_caja_mayor(usuario, mm, valor, medio, concepto="", categoria="", beneficiario=""):
+    """Corrige un movimiento de la caja mayor (lo puede hacer cualquier usuario).
+
+    - Entradas y salidas manuales, gastos pagados desde la caja mayor y devoluciones a la caja diaria.
+    - Si solo cambian concepto, tipo o quién recibe: se corrige en el mismo movimiento.
+    - Si cambian valor o medio: el anterior se anula (con su 4x1000) y se registra el corregido con la misma
+      fecha y el mismo número de comprobante.
+    Lo demás (ventas, abonos, compras, traslados, ajustes) se corrige en su propio documento."""
+    from models import MovCajaMayor, CATEGORIAS_GASTO, Adjunto
+    if mm.anulado:
+        raise ErrorNegocio("Ese movimiento está anulado.")
+    if mm.gmf_de_id:
+        raise ErrorNegocio("Ese es el 4x1000 de otra salida: se corrige solo al editar esa salida.")
+    donde = {"pago_compra": "Edita el pago desde la compra (Compras → la compra → pagos).",
+             "abono": "Edita el abono desde la venta (Pagos y abonos).",
+             "traslado": "Es plata que pasó desde la caja diaria: edita la venta o el abono si entró por bancos, "
+                         "o anula el traslado y pasa el valor correcto.",
+             "ajuste": "Es un documento de ajuste: anúlalo y haz uno nuevo.",
+             "dev_venta": "Es el reembolso de una devolución: corrígelo desde la venta."}
+    if mm.origen not in ("manual", "gasto", "devolucion"):
+        raise ErrorNegocio(donde.get(mm.origen, "Este movimiento no se edita aquí."))
+    if medio is None:
+        raise ErrorNegocio("Elige el medio.")
+    valor = round(valor or 0)
+    if valor <= 0:
+        raise ErrorNegocio("El valor debe ser mayor a 0. Si no hubo movimiento, usa «Anular».")
+    concepto = (concepto or "").strip()
+    beneficiario = (beneficiario or "").strip()
+    cambia_plata = abs(valor - (mm.valor or 0)) > 0.5 or medio.id != mm.medio_id
+    fecha, numero, tipo = mm.fecha, mm.numero, mm.tipo
+    tuvo_gmf = MovCajaMayor.query.filter_by(gmf_de_id=mm.id, anulado=False).first() is not None
+
+    if mm.origen == "gasto":
+        categoria = (categoria or "").strip()
+        if categoria not in CATEGORIAS_GASTO:
+            raise ErrorNegocio("Elige la categoría del gasto.")
+        if len(concepto) < 3:
+            raise ErrorNegocio("Describe el gasto.")
+        g = db.session.get(Gasto, mm.ref_id) if mm.ref_id else None
+        if not cambia_plata:
+            mm.concepto = f"Gasto · {categoria}: {concepto}"[:200]
+            mm.beneficiario = beneficiario[:140] or None
+            if g is not None:
+                g.categoria = categoria
+                g.descripcion = (concepto if "(pagado" in concepto else f"{concepto} (pagado desde la caja mayor)")[:200]
+            return mm
+        anular_caja_mayor(usuario, mm)
+        db.session.flush()
+        nuevo = pagar_desde_caja_mayor(usuario, "gasto", valor, medio, categoria=categoria, descripcion=concepto,
+                                       beneficiario=beneficiario)
+        if g is not None and nuevo.ref_id:
+            Adjunto.query.filter_by(entidad="gasto", ref_id=g.id).update({"ref_id": nuevo.ref_id})
+            ng = db.session.get(Gasto, nuevo.ref_id)
+            if ng is not None:
+                ng.fecha = g.fecha
+    elif mm.origen == "devolucion":
+        if not cambia_plata:
+            mm.concepto = (concepto or mm.concepto)[:200]
+            return mm
+        anular_caja_mayor(usuario, mm)
+        db.session.flush()
+        nuevo = mov_caja_mayor(usuario, "salida", valor, medio, concepto or "Devuelto a la caja diaria", a_caja=True)
+    else:   # manual
+        if len(concepto) < 3:
+            raise ErrorNegocio("Escribe el concepto.")
+        cat = (categoria or "").strip()[:60] or None
+        if not cambia_plata:
+            mm.concepto = concepto[:200]
+            mm.categoria = cat
+            mm.beneficiario = beneficiario[:140] or None
+            return mm
+        anular_caja_mayor(usuario, mm)
+        db.session.flush()
+        nuevo = mov_caja_mayor(usuario, tipo, valor, medio, concepto, cat, beneficiario=beneficiario,
+                               sin_gmf=(tipo == "salida" and not tuvo_gmf))
+    nuevo.fecha = fecha
+    if numero and nuevo.numero:
+        nuevo.numero = numero
+    return nuevo
+
+
 # ============================================================ documento de ajuste de caja (AJC)
 def crear_ajuste_caja(usuario, caja, tipo, valor, medio, motivo, detalle):
     """Ajuste de la caja diaria o de la caja mayor: entrada (ingreso) o salida (egreso) con su motivo."""
