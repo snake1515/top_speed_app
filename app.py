@@ -2109,7 +2109,19 @@ def caja_mayor():
         "credito": sum(v.saldo for v in cred_v if not v.contraentrega), "n_credito": sum(1 for v in cred_v if not v.contraentrega),
         "contra": sum(v.saldo for v in cred_v if v.contraentrega), "n_contra": sum(1 for v in cred_v if v.contraentrega),
     }
+    # para el botón «Editar» de lo que se corrige en otro lado: venta del abono o de la venta que entró por bancos
+    ids_mc = [m.ref_id for m in movs if m.origen == "traslado" and m.categoria == "directo" and m.ref_id]
+    venta_de = {}
+    if ids_mc:
+        for mc in MovCaja.query.filter(MovCaja.id.in_(ids_mc)).all():
+            if mc.origen in ("venta", "abono", "mano_obra") and mc.ref_id:
+                venta_de[mc.id] = mc.ref_id
+    from models import PagoVenta as _PV
+    ids_ab = [m.ref_id for m in movs if m.origen == "abono" and m.ref_id]
+    abono_venta = {p.id: p.venta_id for p in _PV.query.filter(_PV.id.in_(ids_ab)).all()} if ids_ab else {}
+    edit_gasto = {m.id: services.partes_gasto_mayor(m) for m in movs if m.origen == "gasto" and not m.gmf_de_id}
     return render_template("caja_mayor.html", filas=filas, total=sum(x["saldo"] for x in filas), movs=movs, tj=tarjetas,
+                           venta_de=venta_de, abono_venta=abono_venta, edit_gasto=edit_gasto, cats_ingreso=ingresos_caja_facil(),
                            total_efectivo=sum(x["saldo"] for x in filas if x["medio"].es_efectivo),
                            total_bancos=sum(x["saldo"] for x in filas if not x["medio"].es_efectivo), por_pasar=por_pasar,
                            medios=medios, categorias=CATEGORIAS_CAJA_MAYOR, t=turno_abierto(), compras_pend=compras_pend,
@@ -2292,13 +2304,35 @@ def caja_mayor_mov():
     a_caja = tipo == "a_caja"
     try:
         mm = services.mov_caja_mayor(current_user, "salida" if a_caja else tipo, n(f.get("valor")), medio,
-                                     f.get("concepto"), f.get("categoria"), a_caja=a_caja, beneficiario=f.get("beneficiario"),
+                                     f.get("concepto"), f.get("categoria") if tipo == "salida" else (f.get("categoria_ent") or None), a_caja=a_caja, beneficiario=f.get("beneficiario"),
                                      sin_gmf=bool(f.get("sin_gmf")))
         db.session.commit()
         flash(("Devolviste a la caja diaria " if a_caja else ("Entrada a la caja mayor: " if mm.tipo == "entrada" else "Salida de la caja mayor: "))
               + f"{mm.medio.nombre} {pesos(mm.valor)} · {mm.concepto}", "ok")
         if mm.numero:
             return redirect(url_for("caja_mayor_recibo", mid=mm.id, auto=1))
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("caja_mayor"))
+
+
+@app.route("/caja-mayor/<int:mid>/editar", methods=["POST"])
+@requiere("cajero")
+def caja_mayor_editar(mid):
+    """Editar un movimiento de la caja mayor: valor, medio, concepto, tipo y quién recibe (todos los usuarios)."""
+    from models import MovCajaMayor
+    mm = get_or_404(MovCajaMayor, mid)
+    f = request.form
+    try:
+        medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if (f.get("medio_id") or "").isdigit() else None
+        antes = f"{mm.categoria + ' · ' if mm.categoria else ''}{mm.concepto} · {mm.medio.nombre} {pesos(mm.valor)}"
+        nuevo = services.editar_caja_mayor(current_user, mm, n(f.get("valor")), medio, f.get("concepto"), f.get("categoria"),
+                                           f.get("beneficiario"))
+        ahora_txt = f"{nuevo.categoria + ' · ' if nuevo.categoria else ''}{nuevo.concepto} · {nuevo.medio.nombre} {pesos(nuevo.valor)}"
+        avisar_cambio("Caja mayor", "Movimiento de caja mayor editado", f"Antes: {antes}\nAhora: {ahora_txt}", url_for("caja_mayor"))
+        db.session.commit()
+        flash(f"Movimiento corregido: {ahora_txt}", "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)

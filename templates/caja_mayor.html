@@ -59,7 +59,32 @@
               {{ m.concepto }}<br><small class="muted">{% if m.numero %}<b>{{ m.folio }}</b> · {% endif %}{{ m.usuario.nombre if m.usuario else '' }}{% if m.beneficiario %} · recibió {{ m.beneficiario }}{% endif %}{% if m.anulado %} · anulado{% endif %}</small></td>
             <td>{{ m.medio.nombre }}</td>
             <td class="num {{ 'pos' if m.tipo == 'entrada' else 'neg' }}">{{ '+' if m.tipo == 'entrada' else '−' }}{{ m.valor|pesos }}</td>
-            <td style="white-space:nowrap">{% if m.numero %}<a class="btn ghost sm" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank" title="Reimprimir comprobante">🖨 {{ m.folio }}</a>{% endif %}{% if m.origen == 'ajuste' %}{% set aj_id = m.concepto %}<a class="btn ghost sm" href="{{ url_for('caja_ajustes', caja='mayor') }}">Ver ajuste</a>{% elif not m.anulado and current_user.corrige and m.origen != 'dev_venta' %}<form method="post" action="{{ url_for('caja_mayor_anular', mid=m.id) }}" onsubmit="return confirm('¿Anular este movimiento de {{ m.valor|pesos }}?{% if m.mov_caja_id %} También se revierte en la caja diaria.{% endif %}')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Anular">↺ Anular</button></form>{% endif %}</td>
+            <td style="white-space:nowrap">{% if m.numero %}<a class="btn ghost sm" href="{{ url_for('caja_mayor_recibo', mid=m.id) }}" target="_blank" title="Reimprimir comprobante">🖨 {{ m.folio }}</a>{% endif %}{% if m.origen == 'ajuste' %}{% set aj_id = m.concepto %}<a class="btn ghost sm" href="{{ url_for('caja_ajustes', caja='mayor') }}">Ver ajuste</a>{% elif not m.anulado and current_user.corrige and m.origen != 'dev_venta' %}<form method="post" action="{{ url_for('caja_mayor_anular', mid=m.id) }}" onsubmit="return confirm('¿Anular este movimiento de {{ m.valor|pesos }}?{% if m.mov_caja_id %} También se revierte en la caja diaria.{% endif %}')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" title="Anular">↺ Anular</button></form>{% endif %}
+              {% if not m.anulado and not m.gmf_de_id %}
+                {% if m.origen in ('manual', 'gasto', 'devolucion') %}
+                <details class="cm-edit"><summary class="btn ghost sm">✏️ Editar</summary>
+                  <form method="post" action="{{ url_for('caja_mayor_editar', mid=m.id) }}" data-confirm="¿Guardar los cambios de este movimiento?" class="cm-edit-f">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Valor<input class="input" name="valor" value="{{ '{:,.0f}'.format(m.valor).replace(',', '.') }}" inputmode="numeric" required></label>
+                    <label>Medio<select class="input" name="medio_id">{% for md in medios %}<option value="{{ md.id }}" {{ 'selected' if md.id == m.medio_id }}>{{ md.nombre }}</option>{% endfor %}{% if m.medio not in medios %}<option value="{{ m.medio_id }}" selected>{{ m.medio.nombre }}</option>{% endif %}</select></label>
+                    {% if m.origen == 'gasto' %}{% set gp = edit_gasto.get(m.id, ('', '')) %}
+                    <label>Categoría del gasto<select class="input" name="categoria">{% for x in cats_gasto %}<option {{ 'selected' if x == gp[0] }}>{{ x }}</option>{% endfor %}</select></label>
+                    <label>Descripción<input class="input" name="concepto" value="{{ gp[1] }}" required></label>
+                    {% elif m.origen == 'manual' %}
+                    <label>Tipo<select class="input" name="categoria"><option value="">— sin tipo —</option>{% for x in (categorias if m.tipo == 'salida' else cats_ingreso) %}<option {{ 'selected' if x == m.categoria }}>{{ x }}</option>{% endfor %}{% if m.categoria and m.categoria not in (categorias if m.tipo == 'salida' else cats_ingreso) %}<option selected>{{ m.categoria }}</option>{% endif %}</select></label>
+                    <label>Concepto<input class="input" name="concepto" value="{{ m.concepto }}" required></label>
+                    {% else %}
+                    <label>Concepto<input class="input" name="concepto" value="{{ m.concepto }}"></label>
+                    {% endif %}
+                    {% if m.tipo == 'salida' and m.origen != 'devolucion' %}<label>Quién recibe<input class="input" name="beneficiario" value="{{ m.beneficiario or '' }}"></label>{% endif %}
+                    <button class="btn sm">Guardar</button>
+                    <small class="muted">Si cambias el valor o el medio, el anterior se anula y queda el corregido con la misma fecha{{ ' y el mismo comprobante' if m.numero }}.</small>
+                  </form></details>
+                {% elif m.origen == 'pago_compra' and m.ref_id %}<a class="btn ghost sm" href="{{ url_for('compra_detalle', cid=m.ref_id) }}" title="El pago se edita en la compra">✏️ Editar</a>
+                {% elif m.origen == 'abono' and abono_venta.get(m.ref_id) %}<a class="btn ghost sm" href="{{ url_for('venta_detalle', vid=abono_venta[m.ref_id]) }}" data-modal="Venta" title="El abono se edita en la venta">✏️ Editar</a>
+                {% elif m.origen == 'traslado' and m.categoria == 'directo' and venta_de.get(m.ref_id) %}<a class="btn ghost sm" href="{{ url_for('venta_detalle', vid=venta_de[m.ref_id]) }}" data-modal="Venta" title="Se edita en la venta (medio o abono)">✏️ Editar</a>
+                {% endif %}
+              {% endif %}</td>
           </tr>
         {% else %}<tr><td colspan="5" class="empty">Todavía no hay movimientos. Pasa plata desde la caja diaria con «Pasar a caja mayor».</td></tr>{% endfor %}</tbody>
       </table></div>
@@ -104,6 +129,7 @@
       <div class="field"><label>Medio</label><select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
       <div class="field"><label>Valor</label><input class="input" name="valor" inputmode="numeric" required></div>
       <div class="field" id="cm-cat"><label>Tipo de salida</label><select class="input" name="categoria">{% for c in categorias %}<option>{{ c }}</option>{% endfor %}</select></div>
+      <div class="field" id="cm-cat-ent" style="display:none"><label>Tipo de entrada (opcional)</label><select class="input" name="categoria_ent"><option value="">— sin tipo —</option>{% for c in cats_ingreso %}<option>{{ c }}</option>{% endfor %}</select></div>
       <div class="field" id="cm-benef"><label>Quién recibe (opcional)</label><input class="input" name="beneficiario" placeholder="Ej. Carlos Parada, Bancolombia…"></div>
       <div class="field"><label>Concepto</label><input class="input" name="concepto" placeholder="Ej. consignación Bancolombia, pago factura Tiger, retiro Carlos…"></div>
       <label class="check" id="cm-singmf"><input type="checkbox" name="sin_gmf" value="1"> Sin 4x1000 (no es una transferencia real del banco)</label>
@@ -169,6 +195,7 @@
   const pinta = () => {
     const t = f.querySelector('[name=tipo]:checked').value;
     document.getElementById('cm-cat').style.display = t === 'salida' ? '' : 'none';
+    document.getElementById('cm-cat-ent').style.display = t === 'entrada' ? '' : 'none';
     document.getElementById('cm-benef').style.display = t === 'salida' ? '' : 'none';
     document.getElementById('cm-hint').textContent = t === 'salida' ? 'Sale de la caja mayor (consignación, retiro de un socio, préstamo…). Para pagar a un proveedor o un gasto usa «Pagar desde la caja mayor».'
       : t === 'entrada' ? 'Entra a la caja mayor sin pasar por la caja diaria (ej. saldo inicial, aporte de un socio).'
@@ -209,4 +236,7 @@
   contar();
 })();
 </script>
+<style>.cm-edit{display:inline-block;vertical-align:top}.cm-edit[open]{display:block;margin-top:6px}
+.cm-edit-f{display:flex;flex-direction:column;gap:6px;min-width:240px;white-space:normal;background:#faf8f2;border:1px solid #eee6d3;border-radius:10px;padding:10px}
+.cm-edit-f label{display:flex;flex-direction:column;font-size:.8rem;font-weight:600;gap:2px}</style>
 {% endblock %}
