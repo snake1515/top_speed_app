@@ -24,7 +24,7 @@
 {% endif %}
 <div class="card">
   <div class="table-wrap"><table>
-    <thead><tr><th>Fecha</th><th>Venta</th><th>Cliente</th><th>Medio</th><th>Recibió</th><th class="num">Abono</th><th class="num">Saldo actual</th></tr></thead>
+    <thead><tr><th>Fecha</th><th>Venta</th><th>Cliente</th><th>Medio</th><th>Recibió</th><th class="num">Abono</th><th class="num">Saldo actual</th><th></th></tr></thead>
     <tbody>{% for f in filas %}<tr>
       <td>{{ f.p.fecha|fh }}</td>
       <td><a href="{{ url_for('venta_detalle', vid=f.v.id) }}" data-modal="Venta {{ f.v.folio }}">{{ f.v.folio }}</a></td>
@@ -33,7 +33,16 @@
       <td>{{ f.usuario }}</td>
       <td class="num"><b>{{ f.p.valor|pesos }}</b></td>
       <td class="num">{{ f.v.saldo|pesos if f.v.saldo else 'Pagada' }}</td>
-    </tr>{% else %}<tr><td colspan="7" class="empty">No hay abonos en ese periodo.</td></tr>{% endfor %}</tbody>
+      <td>{% if not f.p.anulado and not f.v.anulada %}<details class="reverso"><summary class="btn ghost sm">✏️ Editar</summary>
+        <form method="post" action="{{ url_for('venta_abono_editar', vid=f.v.id, pid=f.p.id) }}" data-confirm="¿Guardar los cambios de este abono de {{ f.v.cliente_nombre or 'cliente' }}?" style="display:flex;flex-direction:column;gap:4px;margin-top:6px;min-width:200px">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ request.full_path }}">
+          <input class="input" name="valor" value="{{ '{:,.0f}'.format(f.p.valor).replace(',', '.') }}" inputmode="numeric" data-pesos required title="Valor del abono">
+          <select class="input" name="medio_id">{% for m in medios %}<option value="{{ m.id }}" {{ 'selected' if m.id == f.p.medio_id }}>{{ m.nombre }}</option>{% endfor %}</select>
+          <input class="input" name="referencia" value="{{ f.p.referencia or '' }}" placeholder="Referencia (opcional)">
+          <input class="input" name="motivo" placeholder="Motivo (opcional)">
+          <button class="btn sm">Guardar</button>
+        </form></details>{% endif %}</td>
+    </tr>{% else %}<tr><td colspan="8" class="empty">No hay abonos en ese periodo.</td></tr>{% endfor %}</tbody>
   </table></div>
 </div>
 {% endblock %}
