@@ -480,6 +480,14 @@ def cambiar_medio_mov(m, usuario, medio, forzar=False):
         raise ErrorNegocio(f"Ese movimiento ya está en {medio.nombre}.")
     antes = m.medio.nombre
     m.medio = medio
+    # si ya había pasado directo a la caja mayor (BOLD, contraentrega…), allá también cambia el medio
+    from models import MovCajaMayor
+    for mm in MovCajaMayor.query.filter_by(origen="traslado", categoria="directo", ref_id=m.id, anulado=False).all():
+        mm.medio = medio
+        mm.concepto = (mm.concepto or "").replace(f"(recibido por {antes})", f"(recibido por {medio.nombre})")[:200]
+        mc = db.session.get(MovCaja, mm.mov_caja_id) if mm.mov_caja_id else None
+        if mc is not None and not mc.anulado:   # la salida «Directo a caja mayor» de la caja diaria va en el mismo medio
+            mc.medio = medio
     for pg in PagoVenta.query.filter_by(mov_caja_id=m.id).all():
         pg.medio = medio
     for pg in PagoCompra.query.filter_by(mov_caja_id=m.id).all():
