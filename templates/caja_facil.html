@@ -589,6 +589,37 @@
     </div>
   </section>
 
+  <!-- abonos de clientes de hoy -->
+  <details class="card cf-hoy" style="margin-top:14px" id="abonos">
+    <summary><b>Abonos de clientes de hoy{% if abonos_hoy %} ({{ abonos_hoy|length }}){% endif %}</b> <span class="muted">· editar valor, medio o referencia</span></summary>
+    {% if abonos_hoy %}
+    <ul class="cf-list">{% for p in abonos_hoy %}{% set av = p.venta %}
+      <li style="flex-wrap:wrap"><div><a href="{{ url_for('venta_detalle', vid=av.id) }}" data-modal="Venta {{ av.folio }}"><b>{{ av.folio }}</b></a> · {{ av.cliente_nombre or 'Cliente' }}<br>
+        <small class="muted">{{ p.fecha.strftime('%I:%M %p') }} · {{ p.medio.nombre if p.medio else '' }}{{ ' · ref. ' ~ p.referencia if p.referencia }}{{ ' · registró ' ~ p.usuario.nombre if p.usuario }}{% if (av.saldo or 0) > 0.5 %} · aún debe {{ pesos(av.saldo) }}{% else %} · venta pagada{% endif %}</small></div>
+        <div style="display:flex;gap:8px;align-items:center"><b style="color:var(--ok)">+ {{ pesos(p.valor) }}</b>
+          <button type="button" class="btn ghost sm cf-tg" data-t="ab-{{ p.id }}">✎ Editar</button></div>
+        <form class="cf-det v-sub" id="ab-{{ p.id }}" hidden method="post" action="{{ url_for('venta_abono_editar', vid=av.id, pid=p.id) }}"
+              data-confirm="¿Guardar los cambios de este abono?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="volver" value="{{ url_for('caja_facil') }}#abonos">
+          <div class="form-row" style="grid-template-columns:1fr 1fr;gap:8px">
+            <div class="field"><label>¿Cuánto abonó?</label><input class="input" name="valor" value="{{ '{:,.0f}'.format(p.valor).replace(',', '.') }}" inputmode="numeric" data-pesos required></div>
+            <div class="field"><label>Referencia (opcional)</label><input class="input" name="referencia" value="{{ p.referencia or '' }}" placeholder="Nº de la transferencia"></div>
+          </div>
+          <label class="muted" style="font-weight:600">¿Cómo pagó?</label>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="medio_id" value="{{ efectivo_id }}" {{ 'checked' if p.medio_id == efectivo_id }}><span>💵 Efectivo</span></label>
+            {% if bold_id %}<label class="chip"><input type="radio" name="medio_id" value="{{ bold_id }}" {{ 'checked' if p.medio_id == bold_id }}><span>🏦 BOLD</span></label>{% endif %}
+            {% if p.medio_id not in (efectivo_id, bold_id) and p.medio %}<label class="chip"><input type="radio" name="medio_id" value="{{ p.medio_id }}" checked><span>{{ p.medio.nombre }}</span></label>{% endif %}
+          </div>
+          <div class="field"><label>Motivo (opcional)</label><input class="input" name="motivo" placeholder="Ej. era 150.000, no 166.000"></div>
+          <button class="btn ok" style="width:100%">Guardar cambios</button>
+        </form>
+      </li>
+    {% endfor %}</ul>
+    <p class="hint">Si el abono no existió, ábrelo y usa «Reversar» en la venta.</p>
+    {% else %}<p class="muted">Hoy no se han recibido abonos de clientes.</p>{% endif %}
+  </details>
+
   <!-- ventas de hoy -->
   <details class="card cf-hoy" style="margin-top:14px">
     <summary><b>{% if ventas|length == 1 %}Ver la venta de hoy{% else %}Ver las {{ ventas|length }} ventas de hoy{% endif %}</b> <span class="muted">· corregir medio de pago o editar</span></summary>

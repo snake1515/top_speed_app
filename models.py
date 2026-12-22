@@ -1308,6 +1308,7 @@ class PagoVenta(db.Model):
     mov_caja_id = db.Column(db.Integer)
     anulado = db.Column(db.Boolean, nullable=False, default=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    usuario = db.relationship("Usuario")
 
 
 DENOMS_COP = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50]
