@@ -6189,8 +6189,19 @@ def caja_facil():
     ef_id = services.efectivo().id
     b_ = medio_bold()
     info_v = {}
+    # mano de obra del mecánico: entra a la caja junto con la venta (con sus propios movimientos), así que en la
+    # lista se muestra lo cobrado al cliente = repuestos + mano de obra, y en qué medio entró cada parte
+    mo_pagos = {}
+    mo_ids = [m for m in ventas if (m.mano_obra or 0) > 0 and not m.anulada]
+    if mo_ids:
+        for mo_ in ManoObra.query.filter(ManoObra.venta_id.in_([x.id for x in mo_ids]), ManoObra.anulado.is_(False)).all():
+            ids_ = [int(x) for x in (mo_.movs or "").split(",") if x.strip().isdigit()]
+            for mc in (MovCaja.query.filter(MovCaja.id.in_(ids_), MovCaja.anulado.is_(False)).all() if ids_ else []):
+                mo_pagos.setdefault(mo_.venta_id, []).append({"valor": mc.valor, "medio_id": mc.medio_id,
+                                                              "medio": mc.medio.nombre if mc.medio else "", "pagado": mo_.pagado})
     for v in ventas:
-        ms = {pg.medio_id for pg in v.pagos if not pg.anulado}
+        mop = mo_pagos.get(v.id, [])
+        ms = {pg.medio_id for pg in v.pagos if not pg.anulado} | {x["medio_id"] for x in mop}
         saldo = (v.total or 0) - (v.pagado or 0)
         if v.anulada:
             tipo = "anulada"
@@ -6207,7 +6218,8 @@ def caja_facil():
         texto = " ".join([v.folio, v.cliente_nombre or "VARIOS", v.nota or ""]
                          + [f"{it.nombre} {it.codigo or ''}" for it in v.items]
                          + [pg.medio.nombre for pg in v.pagos if not pg.anulado and pg.medio])
-        info_v[v.id] = {"tipo": tipo, "texto": texto, "sc": any(it.producto and it.producto.origen == "sin_control" for it in v.items)}
+        info_v[v.id] = {"tipo": tipo, "texto": texto, "sc": any(it.producto and it.producto.origen == "sin_control" for it in v.items),
+                        "mo": mop, "cobrado": (v.total or 0) + ((v.mano_obra or 0) if not v.anulada else 0)}
     ef = services.efectivo()
     salidas = [m for m in r["movs"] if m.tipo == "egreso" and m.medio_id == ef.id and m.origen != "caja_mayor"]
     from models import MovCajaMayor

@@ -630,7 +630,7 @@
       <div class="muted" id="vf-res"></div>
     </div>
     <ul class="cf-list" id="vf-lista">{% for v in ventas %}{% set iv = info_v.get(v.id, {}) %}
-      <li style="align-items:flex-start" data-vtipo="{{ iv.tipo }}" data-vtotal="{{ v.total|round|int }}" data-vtexto="{{ iv.texto }}"><div>{% if iv.sc %}<span class="badge err">SIN CONTROL</span> {% endif %}<a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'VARIOS' }}</small>
+      <li style="align-items:flex-start" data-vtipo="{{ iv.tipo }}" data-vtotal="{{ iv.cobrado|round|int }}" data-vtexto="{{ iv.texto }}"><div>{% if iv.sc %}<span class="badge err">SIN CONTROL</span> {% endif %}<a href="{{ url_for('venta_detalle', vid=v.id) }}" data-modal="Venta {{ v.folio }}"><b>{{ v.folio }}</b></a>{% if v.estado != 'anulada' %} <a class="btn ghost sm" href="{{ url_for('venta_editar', vid=v.id) }}" data-modal="Editar venta {{ v.folio }}">✎ Editar</a>{% endif %} <button type="button" class="btn ghost sm cf-tg" data-t="vi-{{ v.id }}">Ítems ({{ v.items|length }}) ▾</button> <small class="muted">{{ v.fecha.strftime('%I:%M %p') }} · {{ v.cliente_nombre or 'VARIOS' }}</small>
         {% if v.estado == 'anulada' %}<span class="badge err">Anulada</span>{% endif %}
         {% for p in v.pagos if not p.anulado and v.estado != 'anulada' %}
         <form method="post" action="{{ url_for('venta_pago_medio', vid=v.id, pid=p.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">
@@ -639,13 +639,26 @@
           <select class="input" name="medio_id" style="width:auto;padding:4px 8px" onchange="if(confirm('¿Cambiar el medio de pago de {{ pesos(p.valor) }}?')) this.form.submit(); else this.value='{{ p.medio_id }}'">
             {% for m in medios if (m.activo and not m.wompi) or m.id == p.medio_id %}<option value="{{ m.id }}" {{ 'selected' if m.id == p.medio_id }}>{{ m.nombre }}</option>{% endfor %}</select>
         </form>{% endfor %}
+        {% if v.estado != 'anulada' %}{% for x in iv.mo %}
+        {% if iv.mo|length == 1 and not x.pagado and x.medio_id in (efectivo_id, bold_id) %}
+        <form method="post" action="{{ url_for('venta_mano_obra', vid=v.id) }}" style="display:flex;gap:6px;align-items:center;margin-top:4px">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ url_for('caja_facil') }}">
+          <input type="hidden" name="valor" value="{{ x.valor|round|int }}">
+          <span>🔧 {{ pesos(x.valor) }} mecánico en</span>
+          <select class="input" name="medio" style="width:auto;padding:4px 8px" onchange="if(confirm('¿Cambiar el medio de pago de la mano de obra ({{ pesos(x.valor) }})?')) this.form.submit(); else this.value='{{ 'bold' if x.medio_id == bold_id else 'efectivo' }}'">
+            <option value="efectivo" {{ 'selected' if x.medio_id == efectivo_id }}>Efectivo</option>
+            {% if bold_id %}<option value="bold" {{ 'selected' if x.medio_id == bold_id }}>{% for m in medios if m.id == bold_id %}{{ m.nombre }}{% endfor %}</option>{% endif %}
+          </select>
+        </form>
+        {% else %}<div style="margin-top:4px">🔧 {{ pesos(x.valor) }} mecánico en {{ x.medio }}{% if x.pagado %} <small class="muted">(ya pagada al mecánico)</small>{% endif %}</div>{% endif %}
+        {% endfor %}{% endif %}
         {% if v.credito and v.total - v.pagado > 0.5 and v.estado != 'anulada' %}<div><span class="badge warn">Fiado {{ pesos(v.total - v.pagado) }}</span></div>{% endif %}
         <div class="cf-det" id="vi-{{ v.id }}" hidden>
           {% for it in v.items %}<div class="cf-dl"><span>{{ it.cantidad|cant }} × {{ it.nombre }} <small class="muted">{{ it.codigo or '' }} · {{ pesos(it.precio) }} c/u</small></span><b>{{ pesos(it.neto) }}</b></div>{% endfor %}
           {% if v.mano_obra %}<div class="cf-dl"><span>🔧 Mano de obra mecánico</span><b>{{ pesos(v.mano_obra) }}</b></div>{% endif %}
           {% if v.nota %}<div class="muted">Nota: {{ v.nota }}</div>{% endif %}
         </div>
-      </div><b>{{ pesos(v.total) }}</b></li>
+      </div>{% if v.mano_obra and v.estado != 'anulada' %}<div style="text-align:right;white-space:nowrap"><b>{{ pesos(iv.cobrado) }}</b><div class="muted" style="font-size:12px">Repuestos {{ pesos(v.total) }}<br>+ Mecánico {{ pesos(v.mano_obra) }}</div></div>{% else %}<b>{{ pesos(v.total) }}</b>{% endif %}</li>
     {% endfor %}</ul>
     <p class="hint">¿Marcaste mal cómo pagó el cliente? Cámbialo en la lista: el cuadre se corrige solo.</p>
     {% else %}<p class="muted">Todavía no hay ventas en esta caja.</p>{% endif %}
