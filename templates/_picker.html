@@ -38,7 +38,7 @@
     }
     if (ya) { const i = body.querySelector(`[data-pid="${p.id}"] .pk-cant`); i.value = num(i.value) + 1; total(); return; }
     body.querySelector('.pk-vacio')?.remove();
-    const tr = document.createElement('tr'); tr.dataset.pid = p.id;
+    const tr = document.createElement('tr'); tr.dataset.pid = p.id; if (costo != null) tr.dataset.exacto = costo;   // costo con decimales de la factura
     tr.innerHTML = `<td><input type="hidden" name="producto_id" value="${p.id}"><b>${esc(p.nombre)}</b><br>${p.interno && p.interno !== p.codigo ? `<b class="mono" style="background:#fff3c4;padding:1px 5px;border-radius:4px">${esc(p.interno)}</b> ` : ''}<small class="mono">${esc(p.codigo)}</small> <small class="muted">prom. ${COP(p.costo)}</small></td>
       <td class="num">${NUM(p.stock)}</td>
       <td><input class="input pk-cant" name="cantidad" value="${cantidad != null ? NUM(cantidad) : 1}" inputmode="decimal" style="text-align:right"></td>
@@ -50,7 +50,7 @@
   };
   function total() {
     let tot = 0, cred = 0;
-    body.querySelectorAll('tr[data-pid]').forEach(tr => { const s = num(tr.querySelector('.pk-cant').value) * num(tr.querySelector('.pk-costo').value); tot += s; tr.querySelector('.pk-sub').textContent = COP(s);
+    body.querySelectorAll('tr[data-pid]').forEach(tr => { let cu = num(tr.querySelector('.pk-costo').value); const ex = parseFloat(tr.dataset.exacto); if (Math.abs(ex - cu) <= 0.5) cu = ex; const s = num(tr.querySelector('.pk-cant').value) * cu; tot += s; tr.querySelector('.pk-sub').textContent = COP(s);
       const cb = tr.querySelector('.pk-cred'); if (cb) { cb.previousElementSibling.value = cb.checked ? '1' : '0'; tr.classList.toggle('pk-a-credito', cb.checked); if (cb.checked) cred += s; } });
     document.getElementById('pk-total').textContent = COP(tot);
     document.dispatchEvent(new CustomEvent('pk:total', { detail: { total: Math.round(tot), credito: Math.round(cred) } }));

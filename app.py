@@ -3427,6 +3427,26 @@ def por_surtir():
                            total_costo=sum(r["costo"] for r in resumen))
 
 
+@app.route("/productos/<int:pid>/unidades", methods=["POST"])
+@requiere("bodega")
+def producto_unidades(pid):
+    """Pasar de juego/caja a unidades sueltas sin cambiar el valor de la compra ni del inventario."""
+    p = get_or_404(Producto, pid)
+    try:
+        antes, valor = cant(p.stock), pesos(p.valor_inventario)
+        services.pasar_a_unidades(p, n(request.form.get("por_juego")), current_user)
+        avisar_cambio("Inventario", f"{p.nombre}: paso de juego a unidades",
+                      f"{antes} juego(s) → {cant(p.stock)} unidades a {pesos(p.costo_promedio)}. Valor {valor} (igual).",
+                      url_for("producto_detalle", pid=p.id))
+        db.session.commit()
+        flash(f"Listo: {antes} juego(s) quedaron como {cant(p.stock)} unidades a {pesos(p.costo_promedio)} cada una. "
+              f"El valor de la compra no cambió. Revisa que el precio de venta ({pesos(p.precio_detal)}) sea por unidad.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("producto_detalle", pid=pid))
+
+
 @app.route("/productos/<int:pid>/dividir", methods=["GET", "POST"])
 @requiere("bodega")
 def producto_dividir(pid):

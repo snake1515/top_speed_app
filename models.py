@@ -76,6 +76,7 @@ TIPOS_MOV = {
     "desarme_salida": "Desarme (sale)",
     "desarme_entrada": "Desarme (entra)",
     "anula_desarme": "Anulación de desarme",
+    "conversion": "Paso de juego a unidades",
 }
 CATEGORIAS_CAJA_MENOR = ["Transporte y domicilios", "Mensajería", "Aseo y cafetería", "Papelería", "Alimentación",
                          "Mantenimiento menor", "Herramienta menor", "Servicios externos", "Otros"]

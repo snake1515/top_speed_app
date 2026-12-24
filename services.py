@@ -5,13 +5,14 @@ Cada función valida y mueve inventario y dinero. Si algo no cuadra lanza ErrorN
 con los mensajes para el usuario. El commit lo hace quien llama (todo o nada).
 """
 import json
+import re
 import secrets
 from datetime import timedelta
 
 from models import (CATEGORIAS_CAJA_MENOR, CLASE_EGRESO, Gasto, RESULTADOS_VISITA, Visita, MOTIVOS_AJUSTE, Ajuste, AjusteItem, Cliente, Compra, CompraItem, Cotizacion,
                     Devolucion, MedioPago, Mensaje, MovCaja, ORIGENES_REVERSIBLES, Movimiento, PagoCompra, PagoVenta, Pedido,
                     PedidoItem, Producto, Turno, Venta, VentaItem, ahora, config, db, siguiente,
-                    Categoria, Proveedor, asignar_codigo_interno)
+                    Categoria, Proveedor, asignar_codigo_interno, TIPOS_MOV)
 from sqlalchemy import or_
 
 TOL = 1e-6
@@ -1745,6 +1746,52 @@ def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None,
     return c
 
 
+def pasar_a_unidades(p, por_juego, usuario):
+    """Un repuesto que se compró por juego/caja y se vende suelto: 1 juego de 10 a $16.880 pasa a 10 unidades
+    a $1.688. El valor de la compra, lo que se debe y el valor del inventario no cambian en un peso."""
+    n = int(por_juego or 0)
+    if n != (por_juego or 0) or not 2 <= n <= 1000:
+        raise ErrorNegocio("Escribe cuántas unidades trae cada juego (un número entero de 2 en adelante).")
+    p = bloquear([p.id])[p.id]
+    if p.virtual or p.servicio or (p.stock or 0) <= TOL:
+        raise ErrorNegocio("Este repuesto no tiene unidades físicas para convertir.")
+    tipos = {t for (t,) in db.session.query(Movimiento.tipo).filter(Movimiento.producto_id == p.id).distinct()}
+    otros = tipos - {"compra", "edita_compra", "inicial", "carga"}
+    if otros:
+        raise ErrorNegocio("Este repuesto ya tiene otros movimientos ("
+                           + ", ".join(sorted(TIPOS_MOV.get(t, t).lower() for t in otros))
+                           + "): convertirlo cambiaría ese historial.")
+    if VentaItem.query.join(Venta).filter(VentaItem.producto_id == p.id, Venta.estado != "anulada").first():
+        raise ErrorNegocio("Este repuesto ya tiene ventas: convertirlo cambiaría ese historial.")
+    if PedidoItem.query.join(Pedido).filter(PedidoItem.producto_id == p.id, Pedido.estado == "pendiente").first():
+        raise ErrorNegocio("Hay un pedido abierto con este repuesto: ciérralo antes de convertirlo.")
+    antes = p.stock
+    for it in CompraItem.query.filter_by(producto_id=p.id).all():
+        c = it.compra
+        if c is not None and c.anulada:
+            continue
+        it.cantidad = it.cantidad * n
+        it.costo_unitario = (it.costo_unitario or 0) / n
+        it.devuelto = (it.devuelto or 0) * n
+        if c is not None and c.verif_datos:
+            try:
+                d = json.loads(c.verif_datos)
+                if d.get(str(it.id)) is not None:
+                    d[str(it.id)] = float(d[str(it.id)]) * n
+                    c.verif_datos = json.dumps(d)
+            except (ValueError, TypeError, AttributeError):
+                pass
+    p.stock = antes * n
+    p.costo_promedio = (p.costo_promedio or 0) / n
+    p.ultimo_costo = (p.ultimo_costo or 0) / n
+    p.unidad = "unidad"
+    p.descripcion = re.sub(r"\s*\((?:juego|kit|caja|paquete|par)\s*x\s*\d+\)", "", p.descripcion or "", flags=re.I) or None
+    p.actualizar_busqueda()
+    _kardex(p, "conversion", p.stock - antes, 0, "Juego a unidades", None, None, usuario.id,
+            nota=f"{cant(antes)} juego(s) de {n} = {cant(p.stock)} unidades a {pesos(p.costo_promedio)}. El valor no cambia.")
+    return p
+
+
 def editar_compra(c, usuario, proveedor, items, factura="", nota="", fecha=None, vence=None):
     """Edita una compra ya registrada (solo administrador). Cambia encabezado y líneas: por cada repuesto
     aplica solo la diferencia contra lo que se había comprado, recalcula stock y costo promedio y deja
@@ -1755,12 +1802,19 @@ def editar_compra(c, usuario, proveedor, items, factura="", nota="", fecha=None,
     if getattr(c, "devoluciones", None):
         raise ErrorNegocio("Esta compra tiene devoluciones al proveedor: no se puede editar.")
     errores, nuevos = [], {}
+    # la pantalla muestra los costos sin decimales: si no lo cambiaron, se conserva el costo exacto de la factura
+    exactos = {}
+    for it in c.items:
+        exactos.setdefault(it.producto_id, []).append(it.costo_unitario or 0)
     for it in items or []:
         try:
             pid, q, cu = int(it["producto_id"]), float(it["cantidad"]), float(it["costo"])
         except (KeyError, TypeError, ValueError):
             errores.append("Hay una línea con datos inválidos.")
             continue
+        igual = [x for x in exactos.get(pid, []) if abs(x - cu) <= 0.5]
+        if igual:
+            cu = it["costo"] = min(igual, key=lambda x: abs(x - cu))
         if q <= 0:
             errores.append("Las cantidades deben ser mayores a 0.")
         if cu < 0:
@@ -1821,7 +1875,8 @@ def editar_compra(c, usuario, proveedor, items, factura="", nota="", fecha=None,
         c.items.append(CompraItem(producto=prods[int(it["producto_id"])], cantidad=float(it["cantidad"]),
                                   costo_unitario=float(it["costo"])))
     total_antes = c.total or 0
-    c.total = round(sum(v for _, v in nuevos.values()))
+    if abs(sum(v for _, v in nuevos.values()) - sum(v for _, v in viejos.values())) > 0.5:
+        c.total = round(sum(v for _, v in nuevos.values()))   # si el valor no cambió, el total de la factura queda idéntico
     # encabezado
     if (c.proveedor_id or None) != (proveedor.id if proveedor else None):
         cambios.append(f"Proveedor: {c.proveedor.nombre if c.proveedor else '—'} → {proveedor.nombre if proveedor else '—'}")
