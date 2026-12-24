@@ -32,7 +32,7 @@
     if (cantidad == null && body.querySelector(`[data-pid="${p.id}"]`)) { const i = body.querySelector(`[data-pid="${p.id}"] .pk-cant`); i.value = num(i.value) + 1; total(); return; }
     body.querySelector('.pk-vacio')?.remove();
     const tr = document.createElement('tr'); tr.dataset.pid = p.id;
-    tr.innerHTML = `<td><input type="hidden" name="producto_id" value="${p.id}"><b>${esc(p.nombre)}</b><br><small class="mono">${esc(p.codigo)}</small> <small class="muted">prom. ${COP(p.costo)}</small></td>
+    tr.innerHTML = `<td><input type="hidden" name="producto_id" value="${p.id}"><b>${esc(p.nombre)}</b><br>${p.interno && p.interno !== p.codigo ? `<b class="mono" style="background:#fff3c4;padding:1px 5px;border-radius:4px">${esc(p.interno)}</b> ` : ''}<small class="mono">${esc(p.codigo)}</small> <small class="muted">prom. ${COP(p.costo)}</small></td>
       <td class="num">${NUM(p.stock)}</td>
       <td><input class="input pk-cant" name="cantidad" value="${cantidad != null ? NUM(cantidad) : 1}" inputmode="decimal" style="text-align:right"></td>
       <td><input class="input pk-costo" name="costo" value="${costo != null ? Math.round(costo).toLocaleString('es-CO') : ((p.ultimo || p.costo || '') && Math.round(p.ultimo || p.costo).toLocaleString('es-CO'))}" inputmode="numeric" style="text-align:right"></td>
@@ -54,7 +54,7 @@
   function pintar() {
     if (!lista.length) { res.innerHTML = `<div class="empty" style="padding:10px">No encontré «${esc(q.value.trim())}».${mN ? ' <button type="button" class="btn sm" data-pk-crear>＋ Crearlo como repuesto nuevo</button>' : ''}</div>`; return; }
     res.innerHTML = lista.map((p, i) => `<div class="res" data-i="${i}"><img class="thumb" src="${p.img || '{{ url_for('static', filename='sin-foto.svg') }}'}" alt="">
-      <div style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="meta mono">${esc(p.codigo)} ${p.marca ? '· ' + esc(p.marca) : ''}</div></div>
+      <div style="min-width:0"><div class="nm">${esc(p.nombre)}</div><div class="meta mono">${p.interno && p.interno !== p.codigo ? esc(p.interno) + ' · ' : ''}${esc(p.codigo)} ${p.marca ? '· ' + esc(p.marca) : ''}</div></div>
       <div class="st">stock ${NUM(p.stock)}<br>prom. ${COP(p.costo)}</div></div>`).join('');
   }
   q.addEventListener('input', () => { clearTimeout(t); const v = q.value.trim(); if (!v) { res.innerHTML = ''; return; }
