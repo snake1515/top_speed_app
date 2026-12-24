@@ -4092,9 +4092,31 @@ def compra_detalle(cid):
                       if x.saldo > 0.5 and x.socio_id == c.socio_id]
     from models import Adjunto
     adj_cot = Adjunto.query.filter_by(entidad="compra", ref_id=c.id).order_by(Adjunto.id.desc()).first()
-    return render_template("compra_detalle.html", c=c, adj_cot=adj_cot, venta_arr=venta_arr, notas_otras=otras, otras_prov=otras_prov, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
+    return render_template("compra_detalle.html", c=c, factura_exacta=services.costos_de_factura(c), adj_cot=adj_cot, venta_arr=venta_arr, notas_otras=otras, otras_prov=otras_prov, medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
                            turno=turno_abierto(), motivos_dev=MOTIVOS_DEV_COMPRA,
                            socios=Socio.query.filter_by(activo=True).order_by(Socio.nombre).all())
+
+
+@app.route("/compras/<int:cid>/total-factura", methods=["POST"])
+@requiere("admin", "bodega")
+def compra_total_factura(cid):
+    """Vuelve al total exacto de la factura cuando una edición lo movió unos pesos por el redondeo."""
+    c = get_or_404(Compra, cid)
+    r = services.costos_de_factura(c)
+    if not r:
+        flash("El total de esta compra ya está igual al de la factura.", "info")
+        return redirect(url_for("compra_detalle", cid=cid))
+    try:
+        antes = c.total
+        services.editar_compra(c, current_user, c.proveedor, r[0], c.factura, c.nota, c.fecha, c.vence)
+        avisar_cambio("Compras", f"Compra C-{c.numero:05d}: total de la factura recuperado", f"{pesos(antes)} → {pesos(c.total)}",
+                      url_for("compra_detalle", cid=c.id))
+        db.session.commit()
+        flash(f"Compra C-{c.numero:05d}: el total volvió a {pesos(c.total)}.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("compra_detalle", cid=cid))
 
 
 @app.route("/compras/<int:cid>/pago", methods=["POST"])

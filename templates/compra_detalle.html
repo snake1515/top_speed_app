@@ -7,6 +7,8 @@
   {% if not c.anulada %}<a class="btn sec" href="{{ url_for('compra_verificar', cid=c.id) }}">🔍 Verificar mercancía{% if c.verif_fecha %} ({{ '⚠ ' ~ c.verif_diferencias|length if c.verif_diferencias else '✓' }}){% endif %}</a>{% endif %}
   <a class="btn sec" href="{{ url_for('compras') }}">← Compras</a></div></div>
 {% if c.anulada %}<div class="flash err">Compra anulada.</div>{% endif %}
+{% if factura_exacta and current_user.puede('bodega') %}<form method="post" action="{{ url_for('compra_total_factura', cid=c.id) }}" class="flash warn" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap" data-confirm="¿Volver al total original de la factura: {{ factura_exacta[1]|pesos }}? Las cantidades no cambian.">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><span>Al editar, el total cambió unos pesos por el redondeo: la factura era de <b>{{ factura_exacta[1]|pesos }}</b> y hoy dice {{ c.total|pesos }}.</span><button class="btn sm">Volver a {{ factura_exacta[1]|pesos }}</button></form>{% endif %}
 <div class="grid g-main">
   <div class="card"><div class="table-wrap"><table>
     <thead><tr><th>Repuesto</th><th class="num">Cantidad</th><th class="num">Costo u.</th><th class="num">Subtotal</th><th class="num">Costo prom. hoy</th></tr></thead>

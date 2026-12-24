@@ -1746,6 +1746,26 @@ def registrar_compra(usuario, proveedor, items, factura="", nota="", fecha=None,
     return c
 
 
+def costos_de_factura(c):
+    """Si al editar la compra se perdieron los decimales de la factura (diferencias de unos pesos), devuelve las
+    líneas con el costo exacto con que entró cada repuesto y el total original. None si no hay nada que recuperar."""
+    if c.anulada or getattr(c, "devoluciones", None) or not c.items:
+        return None
+    orig = {}
+    for m in Movimiento.query.filter_by(doc_tipo="compra", doc_id=c.id, tipo="compra").all():
+        orig[m.producto_id] = orig.get(m.producto_id, 0) + m.cantidad * m.costo_unitario
+    pids = [it.producto_id for it in c.items]
+    if len(set(pids)) != len(pids) or set(pids) != set(orig):
+        return None   # agregaron, quitaron o repitieron repuestos: el total cambió a propósito
+    items = []
+    for it in c.items:
+        if abs(it.cantidad * it.costo_unitario - orig[it.producto_id]) > max(1, it.cantidad) * 0.5 + 0.5:
+            return None   # le cambiaron el valor a propósito
+        items.append({"producto_id": it.producto_id, "cantidad": it.cantidad, "costo": orig[it.producto_id] / it.cantidad})
+    total = round(sum(orig.values()))
+    return (items, total) if total != round(c.total or 0) else None
+
+
 def pasar_a_unidades(p, por_juego, usuario):
     """Un repuesto que se compró por juego/caja y se vende suelto: 1 juego de 10 a $16.880 pasa a 10 unidades
     a $1.688. El valor de la compra, lo que se debe y el valor del inventario no cambian en un peso."""
@@ -1812,7 +1832,7 @@ def editar_compra(c, usuario, proveedor, items, factura="", nota="", fecha=None,
         except (KeyError, TypeError, ValueError):
             errores.append("Hay una línea con datos inválidos.")
             continue
-        igual = [x for x in exactos.get(pid, []) if abs(x - cu) <= 0.5]
+        igual = [x for x in exactos.get(pid, []) if abs(x - cu) <= 0.5 and abs(cu - round(cu)) < 1e-9]
         if igual:
             cu = it["costo"] = min(igual, key=lambda x: abs(x - cu))
         if q <= 0:

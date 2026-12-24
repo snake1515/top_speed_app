@@ -50,7 +50,7 @@
   };
   function total() {
     let tot = 0, cred = 0;
-    body.querySelectorAll('tr[data-pid]').forEach(tr => { let cu = num(tr.querySelector('.pk-costo').value); const ex = parseFloat(tr.dataset.exacto); if (Math.abs(ex - cu) <= 0.5) cu = ex; const s = num(tr.querySelector('.pk-cant').value) * cu; tot += s; tr.querySelector('.pk-sub').textContent = COP(s);
+    body.querySelectorAll('tr[data-pid]').forEach(tr => { let cu = num(tr.querySelector('.pk-costo').value); const ex = parseFloat(tr.dataset.exacto); if (Math.abs(ex - cu) <= 0.5 && Number.isInteger(cu)) cu = ex; const s = num(tr.querySelector('.pk-cant').value) * cu; tot += s; tr.querySelector('.pk-sub').textContent = COP(s);
       const cb = tr.querySelector('.pk-cred'); if (cb) { cb.previousElementSibling.value = cb.checked ? '1' : '0'; tr.classList.toggle('pk-a-credito', cb.checked); if (cb.checked) cred += s; } });
     document.getElementById('pk-total').textContent = COP(tot);
     document.dispatchEvent(new CustomEvent('pk:total', { detail: { total: Math.round(tot), credito: Math.round(cred) } }));
