@@ -67,6 +67,12 @@
           data-confirm="¿Eliminar «{{ p.nombre }}»? Si nunca tuvo movimientos se borra; si ya tiene compras o ventas queda inactivo.">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger sm">🗑 Eliminar repuesto</button></form>{% endif %}
   </div>
+  {% if g.hist_precio %}
+  <div class="card">
+    <h2 style="margin-bottom:10px">Historial de precios</h2>
+    {% with cambios = g.hist_precio, campos = g.campos_precio %}{% include "_precios_tabla.html" %}{% endwith %}
+  </div>
+  {% endif %}
   {% if g.hist_ref %}
   <div class="card">
     <h2 style="margin-bottom:10px">Historial de referencia</h2>

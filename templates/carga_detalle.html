@@ -17,6 +17,14 @@
   </table></div>
   <p class="hint">El stock inicial de los repuestos nuevos aparece en el kardex con el número del lote.</p>
 </div>
+<div class="card" style="margin-top:16px">
+  {% set suben = cambios|selectattr('diferencia', 'gt', 0)|list|length %}
+  <h2 style="margin-bottom:4px">Precios que cambiaron</h2>
+  {% if sin_historial %}<p class="muted">Esta carga es anterior al historial de precios: no quedó guardado cuánto valía cada repuesto antes.</p>
+  {% elif cambios %}<p class="muted" style="margin-top:0"><b>{{ cambios|length }}</b> precio(s): {{ suben }} subieron y {{ cambios|length - suben }} bajaron.</p>
+  {% with con_repuesto = true, sin_fecha = true %}{% include "_precios_tabla.html" %}{% endwith %}
+  {% else %}<p class="muted">Esta carga no cambió el precio de ningún repuesto que ya existía.</p>{% endif %}
+</div>
 {% if c.rechazados %}
 <div class="card" style="margin-top:16px">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>Filas rechazadas</h2><a class="btn sec sm no-print" href="{{ url_for('carga_rechazados', cid=c.id) }}">⇩ Descargar para corregir</a></div>

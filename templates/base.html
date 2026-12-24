@@ -123,6 +123,7 @@
       <a href="{{ url_for('proveedores') }}" class="{{ 'on' if ep.startswith('proveedor') }}"><svg class="ico"><use href="#i-truck"/></svg>Proveedores</a>
       <a href="{{ url_for('ajustes') }}" class="{{ 'on' if ep.startswith('ajuste') }}"><svg class="ico"><use href="#i-sliders-horizontal"/></svg>Ajustes</a>
       <a href="{{ url_for('kardex') }}" class="{{ 'on' if ep == 'kardex' }}"><svg class="ico"><use href="#i-list"/></svg>Kardex</a>
+      <a href="{{ url_for('precios_historial') }}" class="{{ 'on' if ep == 'precios_historial' }}"><svg class="ico"><use href="#i-tag"/></svg>Historial de precios</a>
       {% if current_user.puede('bodega') %}<a href="{{ url_for('indicadores_inventario') }}" class="{{ 'on' if ep == 'indicadores_inventario' }}"><svg class="ico"><use href="#i-gauge"/></svg>Indicadores</a>{% endif %}
       {% endif %}
       {% if current_user.puede('admin') %}

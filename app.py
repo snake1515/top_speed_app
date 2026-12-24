@@ -391,6 +391,55 @@ from sqlalchemy.orm import Session as _SaSession   # noqa: E402
 _sa_event.listen(_SaSession, "before_flush", _registrar_cambios_referencia)
 
 
+ORIGEN_PRECIO = {"carga_lote": "Carga masiva", "producto_form": "Edición del repuesto", "compra_nueva": "Compra", "compra_editar": "Edición de compra",
+                 "cotprov_crear_faltantes": "Cotización del proveedor", "api_producto_nuevo": "Repuesto nuevo",
+                 "caja_facil_compra": "Compra en Mi caja", "caja_facil_compra_editar": "Edición de compra en Mi caja"}
+
+
+def _registrar_cambios_precio(session, flush_context, instances):
+    """Cada vez que cambia un precio (a mano, por una compra o por Excel) queda la línea en el historial."""
+    from sqlalchemy.orm.attributes import get_history
+    from flask import has_request_context
+    from models import CambioPrecio, CAMPOS_PRECIO
+    filas = []
+    for p in list(session.new) + list(session.dirty):
+        if not isinstance(p, Producto):
+            continue
+        nuevo = p.id is None
+        for campo in CAMPOS_PRECIO:
+            h = get_history(p, campo)
+            if not h.has_changes() or not h.added:
+                continue
+            despues = float(h.added[0] or 0)
+            if nuevo:
+                antes = None
+            elif h.deleted:
+                antes = float(h.deleted[0] or 0)
+            else:   # el valor viejo no estaba cargado en memoria: se lee de la base
+                with session.no_autoflush:
+                    antes = float(session.query(getattr(Producto, campo)).filter(Producto.id == p.id).scalar() or 0)
+            if (nuevo and despues <= 0) or (antes is not None and abs(antes - despues) < 0.5):
+                continue
+            filas.append((p, campo, antes, despues))
+    if not filas:
+        return
+    en_web = has_request_context()
+    autor = current_user if en_web and current_user and current_user.is_authenticated else None
+    carga = g.get("carga_precio") if en_web else None
+    origen = ORIGEN_PRECIO.get(request.endpoint) if en_web else None
+    if origen is None and en_web:
+        origen = AVISOS_CAMBIOS.get(request.endpoint) or (request.endpoint or "").replace("_", " ").capitalize()
+    if carga:
+        origen = f"Carga masiva {carga[1]}"
+    for p, campo, antes, despues in filas:
+        session.add(CambioPrecio(producto=p, campo=campo, antes=antes, despues=despues, costo=p.costo_ref or None,
+                                 origen=(origen or "Sistema")[:60], carga_id=carga[0] if carga else None,
+                                 usuario_id=autor.id if autor else None))
+
+
+_sa_event.listen(_SaSession, "before_flush", _registrar_cambios_precio)
+
+
 @app.before_request
 def _contar_flashes():
     g.flashes_antes = len(session.get("_flashes", []))
@@ -3136,6 +3185,44 @@ def referencias_historial():
     return render_template("referencias_historial.html", filas=filas, q=q, campos=CAMPOS_REFERENCIA)
 
 
+@app.route("/productos/precios/historial")
+@requiere("cajero", "bodega")
+def precios_historial():
+    """Historial de precios: qué precio cambió, de cuánto a cuánto, quién y por dónde (carga masiva, edición, compra…)."""
+    from sqlalchemy.orm import joinedload
+    from models import CambioPrecio, CAMPOS_PRECIO
+    desde, hasta = periodo()
+    ini, fin = rango_dt(desde, hasta)
+    texto = (request.args.get("q") or "").strip()
+    query = (CambioPrecio.query.options(joinedload(CambioPrecio.producto), joinedload(CambioPrecio.usuario))
+             .join(Producto, Producto.id == CambioPrecio.producto_id).outerjoin(Usuario, Usuario.id == CambioPrecio.usuario_id)
+             .filter(CambioPrecio.fecha >= ini, CambioPrecio.fecha < fin))
+    if not current_user.ve_costos:
+        query = query.filter(CambioPrecio.campo != "costo_virtual")
+    for w in normalizar(texto).split()[:8]:
+        query = query.filter(or_(Producto.busqueda.contains(w, autoescape=True), Usuario.nombre.icontains(w, autoescape=True),
+                                 CambioPrecio.origen.icontains(w, autoescape=True)))
+    ver = request.args.get("ver")
+    if ver == "carga":
+        query = query.filter(CambioPrecio.carga_id.isnot(None))
+    elif ver == "sincarga":
+        query = query.filter(CambioPrecio.carga_id.is_(None))
+    cambio = request.args.get("cambio")
+    if cambio == "subio":
+        query = query.filter(CambioPrecio.antes.isnot(None), CambioPrecio.despues > CambioPrecio.antes)
+    elif cambio == "bajo":
+        query = query.filter(CambioPrecio.antes.isnot(None), CambioPrecio.despues < CambioPrecio.antes)
+    elif cambio == "nuevo":
+        query = query.filter(CambioPrecio.antes.is_(None))
+    total = query.count()
+    filas = query.order_by(CambioPrecio.fecha.desc(), CambioPrecio.id.desc()).limit(800).all()
+    primero = db.session.query(db.func.min(CambioPrecio.fecha)).scalar()
+    todas = {"q": texto, "ver": ver or "", "cambio": cambio or "", "desde": primero.date().isoformat(),
+             "hasta": ahora().date().isoformat()} if texto and primero and primero < ini else None
+    return render_template("precios_historial.html", cambios=filas, total=total, q=texto, desde=desde, hasta=hasta,
+                           ver=ver, cambio=cambio, campos=CAMPOS_PRECIO, todas=todas, primero=primero)
+
+
 @app.route("/productos/excel")
 @requiere("cajero", "bodega")
 def productos_excel():
@@ -3376,7 +3463,10 @@ def producto_form(pid=None):
 @requiere("cajero", "bodega")
 def producto_detalle(pid):
     p = get_or_404(Producto, pid)
-    from models import CambioReferencia, CAMPOS_REFERENCIA
+    from models import CambioReferencia, CAMPOS_REFERENCIA, CambioPrecio, CAMPOS_PRECIO
+    g.hist_precio = (CambioPrecio.query.filter_by(producto_id=p.id)
+                     .order_by(CambioPrecio.fecha.desc(), CambioPrecio.id.desc()).limit(50).all())
+    g.campos_precio = CAMPOS_PRECIO
     g.hist_ref = (CambioReferencia.query.filter_by(producto_id=p.id)
                   .order_by(CambioReferencia.fecha.desc(), CambioReferencia.id.desc()).limit(50).all())
     g.campos_ref = CAMPOS_REFERENCIA
@@ -3518,6 +3608,7 @@ def producto_eliminar(pid):
         return redirect(url_for("producto_detalle", pid=p.id))
     try:
         M.CambioReferencia.query.filter_by(producto_id=p.id).delete()
+        M.CambioPrecio.query.filter_by(producto_id=p.id).delete()
         db.session.delete(p)
         avisar_cambio("Repuestos", f"Repuesto borrado: {nombre}", "No tenía movimientos.", url_for("productos"))
         db.session.commit()
@@ -3686,6 +3777,7 @@ def carga_lote():
     carga = db.session.query(CargaMasiva).filter_by(id=int(datos.get("carga_id") or 0)).with_for_update().first()
     if not carga:
         return jsonify(ok=False, error="La carga no existe; vuelve a empezar."), 404
+    g.carga_precio = (carga.id, carga.consecutivo)   # para el historial de precios
     try:
         r = importador.procesar_lote(carga, datos.get("filas") or [], int(datos.get("indice") or 0),
                                      current_user.id)
@@ -3713,7 +3805,14 @@ def carga_finalizar():
 @app.route("/productos/cargas/<int:cid>")
 @requiere("bodega")
 def carga_detalle(cid):
-    return render_template("carga_detalle.html", c=get_or_404(CargaMasiva, cid))
+    from models import CambioPrecio, CAMPOS_PRECIO
+    c = get_or_404(CargaMasiva, cid)
+    from sqlalchemy.orm import joinedload
+    cambios = (CambioPrecio.query.options(joinedload(CambioPrecio.producto))
+               .filter(CambioPrecio.carga_id == c.id, CambioPrecio.antes.isnot(None)).order_by(CambioPrecio.id).all())
+    primero = db.session.query(db.func.min(CambioPrecio.fecha)).scalar()
+    return render_template("carga_detalle.html", c=c, cambios=cambios, campos=CAMPOS_PRECIO,
+                           sin_historial=not cambios and (primero is None or c.fecha < primero))
 
 
 @app.route("/productos/cargas/<int:cid>/rechazados.csv")

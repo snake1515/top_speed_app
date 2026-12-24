@@ -1,0 +1,13 @@
+{# tabla de cambios de precio · con_repuesto: muestra la columna del repuesto #}
+<div class="table-wrap"><table>
+  <thead><tr>{% if not sin_fecha %}<th>Fecha</th>{% endif %}{% if con_repuesto %}<th>Repuesto</th>{% endif %}<th>Precio</th><th class="num">Antes</th><th class="num">Después</th><th class="num">Cambio</th>{% if current_user.ve_costos %}<th class="num">Costo</th><th class="num">Sobre el costo</th>{% endif %}{% if not sin_fecha %}<th>Por dónde</th>{% endif %}</tr></thead>
+  <tbody>{% for x in cambios %}<tr>
+    {% if not sin_fecha %}<td>{{ x.fecha|fh }}<br><small class="muted">{{ x.usuario.nombre if x.usuario else 'Sistema' }}</small></td>{% endif %}
+    {% if con_repuesto %}<td><a href="{{ url_for('producto_detalle', pid=x.producto_id) }}" data-modal="{{ x.producto.nombre }}">{{ x.producto.nombre }}</a><br><small class="mono">{{ x.producto.codigo_interno or x.producto.codigo }}</small></td>{% endif %}
+    <td>{{ campos.get(x.campo, x.campo) }}</td>
+    <td class="num muted">{{ x.antes|pesos if x.antes is not none else 'nuevo' }}</td><td class="num"><b>{{ x.despues|pesos }}</b></td>
+    <td class="num">{% if x.antes is not none %}<span class="{{ 'neg' if x.diferencia < 0 else 'pos' }}">{{ '▲' if x.diferencia > 0 else '▼' }} {{ x.diferencia|abs|pesos }}{% if x.pct is not none %}<br><small>{{ x.pct|abs|round(1)|string|replace('.', ',') }} %</small>{% endif %}</span>{% endif %}</td>
+    {% if current_user.ve_costos %}<td class="num">{{ x.costo|pesos if x.costo else '—' }}</td><td class="num">{% if x.sobre_costo is not none %}<span class="{{ 'neg' if x.sobre_costo < 0 }}">{{ x.sobre_costo|round|int }} %</span>{% else %}—{% endif %}</td>{% endif %}
+    {% if not sin_fecha %}<td>{% if x.carga_id and current_user.puede('bodega') %}<a href="{{ url_for('carga_detalle', cid=x.carga_id) }}">{{ x.origen }}</a>{% else %}{{ x.origen or '' }}{% endif %}</td>{% endif %}
+  </tr>{% else %}<tr><td colspan="9" class="empty">Sin cambios de precio.</td></tr>{% endfor %}</tbody>
+</table></div>

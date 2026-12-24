@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Historial de precios{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Historial de precios</h1><p>Cada cambio de precio: cuánto valía, cuánto quedó, quién lo cambió y por dónde.{% if primero %} Se registra desde el {{ primero.strftime('%d/%m/%Y') }}.{% else %} Se empieza a registrar desde hoy.{% endif %}</p></div>
+  {% if current_user.puede('bodega') %}<div class="actions"><a class="btn sec" href="{{ url_for('productos_importar') }}">Carga masiva</a></div>{% endif %}</div>
+<form class="filters card" id="bs-form" data-busca-servidor>
+  <div class="field" style="flex:1 1 280px"><label>Buscar</label><input class="input" type="search" name="q" id="bs-q" value="{{ q }}" autocomplete="off" placeholder="🔎 Código, repuesto, usuario o carga (ej. motul 7100, CSV-0004)"></div>
+  <div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div>
+  <div class="field"><label>Hasta</label><input class="input" type="date" name="hasta" value="{{ hasta }}"></div>
+  <div class="field"><label>Por dónde</label><select class="input" name="ver">{% for k, l in [('', 'Todos'), ('carga', 'Solo cargas masivas'), ('sincarga', 'Sin cargas masivas')] %}<option value="{{ k }}" {{ 'selected' if (ver or '') == k }}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label>Cambio</label><select class="input" name="cambio">{% for k, l in [('', 'Todos'), ('subio', 'Subió'), ('bajo', 'Bajó'), ('nuevo', 'Repuesto nuevo')] %}<option value="{{ k }}" {{ 'selected' if (cambio or '') == k }}>{{ l }}</option>{% endfor %}</select></div>
+  <button class="btn dark">Filtrar</button>
+</form>
+<div id="bs-res">
+<p class="muted" style="margin:0 0 10px"><b>{{ total }}</b> cambio{{ '' if total == 1 else 's' }}{% if q %} con «{{ q }}»{% endif %} entre {{ desde.strftime('%d/%m/%Y') }} y {{ hasta.strftime('%d/%m/%Y') }}{% if todas %} · <a href="{{ url_for('precios_historial', **todas) }}"><b>Buscar en todas las fechas</b></a>{% endif %}{% if total > cambios|length %} · Se muestran los {{ cambios|length }} más recientes{% endif %}</p>
+<div class="card">{% with con_repuesto = true %}{% include "_precios_tabla.html" %}{% endwith %}</div>
+</div>
+{% endblock %}
+{% block scripts %}{% include "_busca_servidor.html" %}{% endblock %}

@@ -848,6 +848,39 @@ class CambioReferencia(db.Model):
     usuario = db.relationship("Usuario")
 
 
+class CambioPrecio(db.Model):
+    """Historial de cada cambio de precio de un repuesto: quién, cuándo, antes, después y de dónde vino
+    (carga masiva, edición, compra…). Se llena solo."""
+    __tablename__ = "ts_cambios_precio"
+    id = db.Column(db.Integer, primary_key=True)
+    fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
+    producto_id = db.Column(db.Integer, db.ForeignKey("ts_productos.id"), nullable=False, index=True)
+    producto = db.relationship("Producto")
+    campo = db.Column(db.String(20), nullable=False)    # precio_detal / precio_mayor / precio_taller / costo_virtual
+    antes = db.Column(db.Float)                          # vacío = repuesto nuevo
+    despues = db.Column(db.Float, nullable=False, default=0)
+    costo = db.Column(db.Float)                          # costo del repuesto en ese momento
+    origen = db.Column(db.String(60))
+    carga_id = db.Column(db.Integer, db.ForeignKey("ts_cargas.id"), index=True)
+    usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    usuario = db.relationship("Usuario")
+
+    @property
+    def diferencia(self):
+        return (self.despues or 0) - (self.antes or 0)
+
+    @property
+    def pct(self):
+        return self.diferencia / self.antes * 100 if self.antes else None
+
+    @property
+    def sobre_costo(self):
+        return (self.despues / self.costo - 1) * 100 if self.costo and self.despues and self.campo != "costo_virtual" else None
+
+
+CAMPOS_PRECIO = {"precio_detal": "Detal", "precio_mayor": "Por mayor", "precio_taller": "Taller", "costo_virtual": "Costo virtual"}
+
+
 CAMPOS_REFERENCIA = {"referencia": "Referencia", "compatibilidad": "Compatible con (motos)", "equivalencias": "Equivalencias"}
 
 
