@@ -367,7 +367,7 @@
 {% if ep not in ('pos', 'login', 'configuracion', 'panel', 'caja_facil') %}<script>
   // 🔎 buscador por palabra en cualquier lista: filtra filas y tarjetas de la página (sin tildes, todas las palabras)
   (() => {
-    const main = document.querySelector('main.main'); if (!main) return;
+    const main = document.querySelector('main.main'); if (!main || main.querySelector('[data-busca-servidor]')) return;  // esa página ya trae su buscador
     const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
     const SALTA = 'select,option,datalist,script,style,textarea,.no-buscar';
     const texto = el => { if (el._tx !== undefined) return el._tx; let t = ''; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT,

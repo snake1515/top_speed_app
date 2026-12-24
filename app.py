@@ -3726,8 +3726,25 @@ def kardex():
     q = Movimiento.query.filter(Movimiento.fecha >= ini, Movimiento.fecha < fin)
     if request.args.get("tipo") in TIPOS_MOV:
         q = q.filter(Movimiento.tipo == request.args["tipo"])
+    texto = (request.args.get("q") or "").strip()
+    if texto:
+        # todas las palabras, en cualquier orden: código (interno, de barras, equivalencias), nombre, marca, moto,
+        # documento (V-00149), tipo de movimiento o usuario
+        q = q.join(Producto, Producto.id == Movimiento.producto_id).outerjoin(Usuario, Usuario.id == Movimiento.usuario_id)
+        for w in normalizar(texto).split()[:8]:
+            conds = [Producto.busqueda.contains(w, autoescape=True),
+                     Movimiento.documento.icontains(w, autoescape=True),
+                     Usuario.nombre.icontains(w, autoescape=True)]
+            tipos_w = [k for k, v in TIPOS_MOV.items() if w in normalizar(v)]
+            if tipos_w and len(w) >= 3:
+                conds.append(Movimiento.tipo.in_(tipos_w))
+            q = q.filter(or_(*conds))
+    total = q.count()
     movs = q.order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).limit(800).all()
-    return render_template("kardex.html", movs=movs, desde=desde, hasta=hasta, tipos=TIPOS_MOV)
+    primera = db.session.query(db.func.min(Movimiento.fecha)).scalar() if texto else None
+    todas = {"q": texto, "tipo": request.args.get("tipo") or "", "desde": primera.date().isoformat(),
+             "hasta": ahora().date().isoformat()} if primera and (primera < ini or fin <= ahora()) else None
+    return render_template("kardex.html", movs=movs, desde=desde, hasta=hasta, tipos=TIPOS_MOV, q=texto, total=total, todas=todas)
 
 
 # =============================================================== compras
