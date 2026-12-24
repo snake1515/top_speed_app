@@ -28,8 +28,15 @@
 (() => {
   const q = document.getElementById('pk-q'), res = document.getElementById('pk-res'), body = document.getElementById('pk-lineas');
   let lista = [], t;
+  const EDITANDO = {{ 'true' if request.endpoint == 'compra_editar' else 'false' }};
   window.pkAgregar = function (p, cantidad, costo) {
-    if (cantidad == null && body.querySelector(`[data-pid="${p.id}"]`)) { const i = body.querySelector(`[data-pid="${p.id}"] .pk-cant`); i.value = num(i.value) + 1; total(); return; }
+    const ya = cantidad == null && body.querySelector(`[data-pid="${p.id}"]`);
+    if (ya && EDITANDO) {   // editando una compra: solo lleva a la línea, no suma unidades
+      setTimeout(() => { ya.scrollIntoView({ block: 'center' }); const i = ya.querySelector('.pk-cant'); i.focus({ preventScroll: true }); i.select();
+        ya.style.outline = '3px solid #ffc400'; setTimeout(() => { ya.style.outline = ''; }, 2500); }, 0);
+      return;
+    }
+    if (ya) { const i = body.querySelector(`[data-pid="${p.id}"] .pk-cant`); i.value = num(i.value) + 1; total(); return; }
     body.querySelector('.pk-vacio')?.remove();
     const tr = document.createElement('tr'); tr.dataset.pid = p.id;
     tr.innerHTML = `<td><input type="hidden" name="producto_id" value="${p.id}"><b>${esc(p.nombre)}</b><br>${p.interno && p.interno !== p.codigo ? `<b class="mono" style="background:#fff3c4;padding:1px 5px;border-radius:4px">${esc(p.interno)}</b> ` : ''}<small class="mono">${esc(p.codigo)}</small> <small class="muted">prom. ${COP(p.costo)}</small></td>
