@@ -29,7 +29,7 @@
 </div>
 <div class="grid g-main">
   <div class="card">
-    <div class="card-head"><h2>Kardex</h2><span class="muted">cada entrada y salida con su costo y saldo</span></div>
+    <div class="card-head"><h2>Kardex</h2><span class="muted">cada entrada y salida con su costo y saldo</span><a class="btn sm sec" href="{{ url_for('producto_kardex', pid=p.id) }}">Ver kardex completo</a></div>
     <div class="table-wrap"><table>
       <thead><tr><th>Fecha</th><th>Movimiento</th><th>Documento</th><th class="num">Entra</th><th class="num">Sale</th><th class="num">Saldo</th>{% if current_user.ve_costos %}<th class="num">Costo u.</th><th class="num">Costo prom.</th>{% endif %}</tr></thead>
       <tbody>{% for m in movs %}<tr>

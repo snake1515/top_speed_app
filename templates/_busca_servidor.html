@@ -1,0 +1,20 @@
+<script>
+  // busca mientras se escribe, en el servidor (no solo en lo que está cargado)
+  (() => {
+    const f = document.getElementById('bs-form'), inp = document.getElementById('bs-q');
+    let tm, ctl, previo = inp.value.trim();
+    if (document.activeElement === inp) inp.setSelectionRange(inp.value.length, inp.value.length);
+    async function buscar() {
+      const v = inp.value.trim(); if (v === previo) return; previo = v;
+      if (ctl) ctl.abort(); ctl = new AbortController();
+      const url = location.pathname + '?' + new URLSearchParams(new FormData(f));
+      const res = document.getElementById('bs-res'); res.style.opacity = .5;
+      try {
+        const r = await fetch(url, { signal: ctl.signal }); if (!r.ok || r.redirected) { location.href = url; return; }
+        const nuevo = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('bs-res');
+        res.innerHTML = nuevo.innerHTML; res.style.opacity = ''; history.replaceState(null, '', url);
+      } catch (e) { if (e.name !== 'AbortError') { res.style.opacity = ''; previo = null; } }
+    }
+    inp.addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(buscar, 300); });
+  })();
+</script>

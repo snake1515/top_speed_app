@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from flask import (make_response, Flask, Response, abort, flash, jsonify, redirect, render_template, request,
                    g, send_file, session, url_for)
 from flask_login import LoginManager, current_user, login_required, login_user, logout_user
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 
 import facturacion
@@ -3389,6 +3389,23 @@ def producto_detalle(pid):
                            pendientes=services.pendientes_por_surtir(p.id))
 
 
+@app.route("/productos/<int:pid>/kardex")
+@requiere("cajero", "bodega")
+def producto_kardex(pid):
+    """Kardex individual: todos los movimientos de un repuesto, sin límite de fechas, con factura, proveedor y cliente."""
+    p = get_or_404(Producto, pid)
+    movs = (Movimiento.query.filter_by(producto_id=p.id)
+            .order_by(Movimiento.fecha.desc(), Movimiento.id.desc()).all())
+    ids_c = {m.doc_id for m in movs if m.doc_tipo == "compra" and m.doc_id}
+    ids_v = {m.doc_id for m in movs if m.doc_tipo == "venta" and m.doc_id}
+    compras_ = {c.id: c for c in Compra.query.filter(Compra.id.in_(ids_c)).all()} if ids_c else {}
+    ventas_ = {v.id: v for v in Venta.query.filter(Venta.id.in_(ids_v)).all()} if ids_v else {}
+    entra = sum(m.cantidad for m in movs if m.cantidad > 0)
+    sale = -sum(m.cantidad for m in movs if m.cantidad < 0)
+    return render_template("producto_kardex.html", p=p, movs=movs, compras=compras_, ventas=ventas_, entra=entra, sale=sale,
+                           pendientes=services.pendientes_por_surtir(p.id))
+
+
 def _resumen_por_surtir(items=None):
     items = services.pendientes_por_surtir() if items is None else items
     resumen = {}
@@ -3776,9 +3793,39 @@ def compras():
         q = q.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
     else:
         q = q.filter(Compra.fecha >= ini, Compra.fecha < fin)
+    from models import CompraItem
+    texto = (request.args.get("q") or "").strip()
+    palabras = normalizar(texto).split()[:8]
+
+    def en_encabezado(w):
+        """La palabra está en la factura, el proveedor, el socio, la nota o es el número de la compra (C-00131, c131, 131)."""
+        c = [Compra.factura.icontains(w, autoescape=True), Compra.nota.icontains(w, autoescape=True),
+             Compra.proveedor.has(Proveedor.nombre.icontains(w, autoescape=True))]
+        num = re.fullmatch(r"(?:c-?)?0*(\d{1,8})", w)
+        if num:
+            c.append(Compra.numero == int(num.group(1)))
+        return or_(*c)
+
+    if palabras:
+        # o todo está en el encabezado, o hay un repuesto que tiene las palabras (se puede combinar: «duke pastilla»)
+        q = q.filter(or_(and_(*[en_encabezado(w) for w in palabras]),
+                         Compra.items.any(CompraItem.producto.has(
+                             and_(*[or_(Producto.busqueda.contains(w, autoescape=True), en_encabezado(w)) for w in palabras])))))
+    n_total = q.count()
     lista = q.order_by(Compra.fecha.desc()).limit(400).all()
+    # ítems que coinciden: la compra se abre sola y se resaltan
+    hallados = {it.id for c in lista for it in c.items
+                if it.producto and any(w in (it.producto.busqueda or "") for w in palabras if len(w) > 1)
+                and all(w in (it.producto.busqueda or "") or w in normalizar(
+                    f"{c.factura or ''} {c.nota or ''} {c.proveedor.nombre if c.proveedor else ''} c-{c.numero:05d} c{c.numero}") for w in palabras)} if palabras else set()
+    todas = None
+    if palabras and request.args.get("f") != "porpagar":
+        primera = db.session.query(db.func.min(Compra.fecha)).scalar()
+        if primera and (primera < ini or fin <= ahora()):
+            todas = {"q": texto, "desde": primera.date().isoformat(), "hasta": ahora().date().isoformat()}
     por_pagar = sum(c.saldo for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total).all())
     return render_template("compras.html", compras=lista, desde=desde, hasta=hasta, por_pagar=por_pagar,
+                           q=texto, todas=todas, hallados=hallados, n_total=n_total,
                            total=sum(c.total for c in lista if not c.anulada))
 
 
