@@ -1,0 +1,79 @@
+# Moto Speed
+
+App de gestión de un almacén de repuestos de moto: POS, caja, inventario, compras, cartera, nómina, preventa en ruta y tienda online. **Está en uso real todos los días**: un error afecta ventas y dinero. El detalle de cada módulo para el usuario está en `README.md`; léelo solo si hace falta.
+
+## Tecnología
+- Flask + SQLAlchemy + PostgreSQL (Supabase, session pooler). Plantillas Jinja y JavaScript sin framework ni compilación.
+- Render, plan Free. **Subir a `main` publica en producción.**
+- La base la comparten otras apps: todas las tablas de esta usan el prefijo `ts_`. Nunca tocar tablas sin ese prefijo.
+- Pocas conexiones a la base: no subir `pool_size` ni agregar workers sin preguntar.
+
+## Dónde está cada cosa
+`app.py` tiene casi 8.000 líneas y `services.py` 3.500: **no leerlos completos**. Buscar y abrir solo el tramo necesario:
+- Secciones: `grep -nE "^# [=-]{10,}" app.py`
+- Una pantalla: `grep -n '@app.route("/compras' app.py`
+- Reglas de negocio: `grep -n "^def " services.py`
+- Tablas: `grep -n "^class " models.py`
+
+| Archivo | Contenido |
+|---|---|
+| `app.py` | Rutas, permisos, filtros y arranque |
+| `services.py` | Reglas que mueven inventario y dinero |
+| `models.py` | Tablas, constantes, `config()`, `semilla()`, `migrar()` |
+| `reportes.py` / `exportar.py` | Cálculos de reportes / Excel |
+| `importador.py` | Carga masiva de repuestos (CSV, Excel) |
+| `cotizacion_pdf.py` | Cruce de facturas PDF de proveedores |
+| `inversion.py` / `socios.py` | Inversión, aportes y gastos fijos / reporte para socios |
+| `nomina.py`, `crm.py`, `wompi.py`, `facturacion.py` | Nómina, recordatorios y promos, pagos en línea, control DIAN |
+
+Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
+- POS: `pos.html`. Venta: `venta_detalle.html`, `venta_editar.html`.
+- Caja completa (administrador): `caja.html`, `caja_mayor.html`, rutas `/caja` y `/caja-mayor`.
+- «Mi caja», la sencilla del cajero: `caja_facil.html`, rutas `/mi-caja`, funciones `caja_facil*`.
+- Estilos: `static/style.css` (panel) y `static/tienda.css` (tienda). Sin conexión: `static/sw.js`.
+
+## Patrones del código
+- Nombres, comentarios y textos en español.
+- Las reglas van en `services.py`, no en la ruta. Si algo no cuadra, lanzan `ErrorNegocio`; **no hacen commit**.
+- La ruta hace `db.session.commit()`, y ante `ErrorNegocio` hace `rollback()` y `errores_flash(e)` (o JSON con `ok=False, errores=[...]`).
+- Permisos con `@requiere("cajero")`, `@requiere("bodega")`, etc. Admin y desarrollador siempre pasan. Ojo: si el nombre de la función contiene `editar`, `anular`, `quitar`, `devolver` u otra palabra de `RE_CORRECCION`, queda abierta para todos los usuarios.
+- Todo POST lleva `csrf_token` (formulario) o el encabezado `X-CSRF-Token` (fetch).
+- Fechas con `ahora()` (hora de Colombia), nunca `datetime.now()`. Leer números de formularios con `n()`. Mostrar con los filtros `pesos`, `cant`, `f` y `fh`.
+- Consecutivos con `siguiente("sig_...")`.
+- Las ventas del POS y de Mi caja mandan un `uid` para no registrarse dos veces: conservarlo.
+- Los cambios que otros deben conocer avisan con `avisar_cambio()` o `AVISOS_CAMBIOS`.
+
+## Reglas del negocio
+**Inventario**
+- El stock solo cambia dentro de `services.py`, normalmente con `entrada()` y `salida()`, que llevan el costo promedio ponderado. Todo cambio deja su línea en el kardex. No asignar `p.stock` desde una ruta.
+- El costo de compra incluye IVA y fletes. El local no cobra IVA en las ventas.
+- Bodega virtual (`virtual=True`): se vende sin tener unidades y queda «por surtir»; al comprarlo pasa al inventario real.
+- Los pedidos web apartan stock; se descuenta al cobrarlos.
+
+**Dinero**
+- Todo dinero de la caja diaria pasa por `mov_caja()`; el de la caja mayor, por sus funciones de `services.py`. Sin caja abierta no se vende.
+- Lo que entra por bancos (BOLD, transferencias) pasa directo a la caja mayor. Al cerrar, el efectivo que supera la base también.
+- La mano de obra es del mecánico: se cobra con la venta, pero no es ingreso del negocio, y se le paga en efectivo.
+- Arriendo del mecánico y recepción de paquetes son ingresos extra, no ventas.
+
+**Ventas**
+- Sin cliente, la venta queda a nombre de VARIOS, y a VARIOS solo se le vende de contado.
+- Crédito: 30 días por defecto. Contraentrega: aparece en Cartera, y el pago de la transportadora queda por verificar.
+- Solo el administrador vende por debajo del costo.
+- «Vender sin control» no toca inventario y lleva su propio cuadre.
+
+**Edición**
+- Todo debe poder editarlo cualquier usuario, aunque lo haya registrado otro.
+- Editar o anular siempre revierte inventario, caja y caja mayor. No borrar registros de dinero: se marcan como anulados.
+
+## Diseño
+- «Mi caja» la usa una persona sin experiencia: una sola pantalla, pocas opciones y palabras sencillas. Medios: efectivo, BOLD, crédito y contraentrega.
+- Todo debe verse bien en celular. Usar las variables de color de `style.css` (negro, amarillo, rojo).
+
+## Al hacer cambios
+- Base de datos: columna nueva = agregarla al modelo; `migrar()` la crea al arrancar. `migrar()` no renombra, no borra ni cambia tipos: eso se consulta antes.
+- No borrar datos, columnas ni tablas sin autorización del dueño.
+- Si cambias una regla de venta o de caja, revisa las dos pantallas: la completa y Mi caja. En Mi caja revisa también el modo sin conexión.
+- Claves solo en las variables de entorno de Render, nunca en el código.
+- Probar antes de subir, con SQLite y **nunca con la base real**: `DATABASE_URL=sqlite:////tmp/prueba.db ADMIN_PASSWORD=prueba123 SECRET_KEY=x`, importar `app` y recorrer las pantallas tocadas con `app.test_client()`.
+- Si cambia un módulo o una regla de esta guía, actualizarla. Mantenerla corta.
