@@ -1,5 +1,6 @@
 {% extends "tienda_base.html" %}
 {% block content %}
+<script>try { if (localStorage.getItem('ts_tienda_ancho') === '1') document.body.classList.add('s-ancho'); } catch (e) {}</script>
 {% set portada = not q and not cat and pagina == 1 %}
 {% set wa = ('57' ~ cfg.whatsapp) if cfg.whatsapp and cfg.whatsapp|length == 10 else cfg.whatsapp %}
 {% set lugar = lugar_maps() %}
@@ -46,6 +47,7 @@
   <section>
     <div class="s-toolbar">
       <div>{% if q %}<h2>Resultados para «{{ q }}»</h2>{% endif %}<small class="muted">{{ total }} repuesto(s)</small></div>
+      <button type="button" class="btn sec sm s-btn-ancho" id="s-ancho" aria-pressed="false">↔ <span>Ancho completo</span></button>
       <form><input type="hidden" name="q" value="{{ q }}">{% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
         <select class="input" name="orden" onchange="this.form.submit()" style="padding:6px 10px"><option value="">Relevancia</option><option value="menor" {{ 'selected' if orden == 'menor' }}>Menor precio</option><option value="mayor" {{ 'selected' if orden == 'mayor' }}>Mayor precio</option></select></form>
     </div>
@@ -74,4 +76,13 @@
     src="https://www.google.com/maps?q={{ lugar|urlencode }}&z=17&output=embed"></iframe>
 </section>
 {% endif %}
+<script>
+  // aprovechar todo el ancho de la pantalla: se recuerda en este navegador
+  (() => {
+    const b = document.getElementById('s-ancho'), c = document.body.classList;
+    const pinta = () => { const on = c.contains('s-ancho'); b.setAttribute('aria-pressed', on); b.querySelector('span').textContent = on ? 'Ancho normal' : 'Ancho completo'; };
+    b.addEventListener('click', () => { const on = c.toggle('s-ancho'); try { localStorage.setItem('ts_tienda_ancho', on ? '1' : '0'); } catch (e) {} pinta(); });
+    pinta();
+  })();
+</script>
 {% endblock %}

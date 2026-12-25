@@ -178,3 +178,11 @@ html { scroll-behavior: smooth; }
 .s-pagos.oscuro .s-pagos-chips span { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.15); color: #eee; }
 .s-pagos.oscuro .s-pagos-img { background: #fff; padding: 6px; }
 .s-pagos-sello { display: block; width: 260px; max-width: 70%; height: auto; margin: 0 auto 10px; opacity: .9; }
+
+/* catálogo a todo el ancho (botón «Ancho completo», solo en pantallas grandes) */
+.s-btn-ancho { display: none; }
+@media (min-width: 1300px) {
+  .s-btn-ancho { display: inline-flex; margin-left: auto; }
+  body.s-ancho .s-wrap { max-width: none; padding-left: 28px; padding-right: 28px; }
+  body.s-ancho .s-grid { grid-template-columns: repeat(auto-fill, minmax(clamp(200px, 12vw, 330px), 1fr)); }
+}
