@@ -41,7 +41,6 @@ body.shop { background: #f4f4f1; }
 .s-card .mt { font-size: .78rem; color: var(--muted); }
 .s-card .pr { font-family: var(--cond); font-size: 1.45rem; font-weight: 700; margin-top: auto; }
 .s-card .btn { width: 100%; }
-.s-card.agotado .img img { opacity: .45; filter: grayscale(1); }
 .s-pag { display: flex; gap: 6px; justify-content: center; margin-top: 22px; flex-wrap: wrap; }
 .s-pag a, .s-pag span { padding: 7px 13px; border-radius: 8px; background: #fff; border: 1px solid var(--line); color: var(--ink); font-weight: 600; }
 .s-pag span.on { background: var(--ink); color: #fff; }

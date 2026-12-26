@@ -33,7 +33,6 @@ button, select { cursor: pointer; }
 .sello { position: absolute; left: 8px; top: 8px; z-index: 1; border-radius: 6px; padding: 2px 8px; font-size: .72rem; font-weight: 600; background: var(--negro); color: #fff; }
 .sello.pocas { background: var(--amarillo); color: var(--negro); }
 .sello.dest { background: var(--rojo); }
-.agotado .foto img { opacity: .45; filter: grayscale(1); }
 .cuerpo { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; flex: 1; }
 .cod { font-size: .72rem; color: var(--gris); }
 .nom { font-weight: 600; line-height: 1.2; }
