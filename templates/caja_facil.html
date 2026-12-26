@@ -839,6 +839,8 @@
     }
     $('v-items').addEventListener('click', e => {
       const d = e.target.dataset;
+      const i = d.quitar !== undefined ? d.quitar : (d.menos !== undefined && !(carrito[d.menos].cantidad > 1) ? d.menos : undefined);
+      if (i !== undefined && !confirm(`¿Quitar «${carrito[i].p.nombre}» de la venta?`)) return;
       if (d.mas !== undefined) carrito[d.mas].cantidad++;
       else if (d.menos !== undefined) { if (carrito[d.menos].cantidad > 1) carrito[d.menos].cantidad--; else carrito.splice(d.menos, 1); }
       else if (d.quitar !== undefined) carrito.splice(d.quitar, 1);
@@ -847,7 +849,7 @@
     });
     $('v-items').addEventListener('change', e => {
       const d = e.target.dataset;
-      if (d.cant !== undefined) { const c = num(e.target.value); if (c > 0) carrito[d.cant].cantidad = c; else carrito.splice(d.cant, 1); pintarCarrito(); }
+      if (d.cant !== undefined) { const c = num(e.target.value); if (c > 0) carrito[d.cant].cantidad = c; else if (confirm(`¿Quitar «${carrito[d.cant].p.nombre}» de la venta?`)) carrito.splice(d.cant, 1); pintarCarrito(); }
       if (d.precio !== undefined) { carrito[d.precio].precio = num(e.target.value); pintarCarrito(); }
     });
     $('v-items').addEventListener('input', e => { if (e.target.dataset.precio !== undefined) { carrito[e.target.dataset.precio].precio = num(e.target.value); recalcular(); } });
@@ -855,6 +857,7 @@
       if (p.virtual) { alert('Ese repuesto no está en el local. Si lo compraste afuera, regístralo en «Compré un repuesto» y luego lo vendes.'); return; }
       if (!(Number(p.stock) > 0) && !confirm(`El sistema dice que no quedan «${p.nombre}». ¿Venderlo de todas formas?`)) return;
       const ya = carrito.find(it => it.p.id === p.id);
+      if (!confirm(ya ? `«${p.nombre}» ya está en la venta. ¿Agregar otra vez?` : `¿Desea agregar «${p.nombre}» a la venta?`)) return;
       if (ya) ya.cantidad++; else carrito.push({ p, cantidad: 1, precio: Number(p.detal) || 0 });
       if (!medio) { const b = document.querySelector('[data-medio=efectivo]'); if (b) setTimeout(() => { b.click(); $('vb-q').focus(); }, 0); }
       $('vb-q').value = ''; $('vb-res').style.display = 'none'; pintarCarrito(); $('vb-q').focus();
@@ -1332,7 +1335,9 @@
     $('f-compra').addEventListener('submit', e => {
       if (!$('cp-id').value && !$('cp-nombre').value.trim()) { e.preventDefault(); alert('Busca el repuesto o toca «No está: es un repuesto nuevo».'); return; }
       const c = num($('cp-costo').value), p = num($('cp-precio').value);
-      if (p && p < c && !confirm('El precio de venta es menor que el costo. ¿Seguro?')) e.preventDefault();
+      if (p && p < c && !confirm('El precio de venta es menor que el costo. ¿Seguro?')) { e.preventDefault(); return; }
+      const nom = $('cp-id').value ? $('cp-sel-txt').textContent.split(' · ')[0] : $('cp-nombre').value.trim();
+      if (!confirm(`¿Desea agregar «${nom}» a la compra?\nRevise que no la haya registrado ya.`)) e.preventDefault();
     });
   }
 

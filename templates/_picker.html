@@ -29,13 +29,15 @@
   const q = document.getElementById('pk-q'), res = document.getElementById('pk-res'), body = document.getElementById('pk-lineas');
   let lista = [], t;
   const EDITANDO = {{ 'true' if request.endpoint == 'compra_editar' else 'false' }};
-  window.pkAgregar = function (p, cantidad, costo) {
+  window.pkAgregar = function (p, cantidad, costo, precarga) {
     const ya = cantidad == null && body.querySelector(`[data-pid="${p.id}"]`);
     if (ya && EDITANDO) {   // editando una compra: solo lleva a la línea, no suma unidades
       setTimeout(() => { ya.scrollIntoView({ block: 'center' }); const i = ya.querySelector('.pk-cant'); i.focus({ preventScroll: true }); i.select();
         ya.style.outline = '3px solid #ffc400'; setTimeout(() => { ya.style.outline = ''; }, 2500); }, 0);
       return;
     }
+    const DONDE = '{{ 'la compra' if request.endpoint and request.endpoint.startswith('compra') else 'la lista' }}';
+    if (cantidad == null && !precarga && !confirm(ya ? `«${p.nombre}» ya está en ${DONDE}. ¿Agregar otra unidad?` : `¿Desea agregar «${p.nombre}» a ${DONDE}?`)) return;
     if (ya) { const i = body.querySelector(`[data-pid="${p.id}"] .pk-cant`); i.value = num(i.value) + 1; total(); return; }
     body.querySelector('.pk-vacio')?.remove();
     const tr = document.createElement('tr'); tr.dataset.pid = p.id; if (costo != null) tr.dataset.exacto = costo;   // costo con decimales de la factura
@@ -44,7 +46,7 @@
       <td><input class="input pk-cant" name="cantidad" value="${cantidad != null ? NUM(cantidad) : 1}" inputmode="decimal" style="text-align:right"></td>
       <td><input class="input pk-costo" name="costo" value="${costo != null ? Math.round(costo).toLocaleString('es-CO') : ((p.ultimo || p.costo || '') && Math.round(p.ultimo || p.costo).toLocaleString('es-CO'))}" inputmode="numeric" style="text-align:right"></td>
       <td class="num pk-sub"></td>{% if pk_credito %}<td style="text-align:center"><input type="hidden" name="credito_linea" value="0"><input type="checkbox" class="pk-cred" title="Esta línea queda a crédito con el proveedor" style="width:20px;height:20px"></td>{% endif %}<td><button type="button" class="btn ghost sm">✕</button></td>`;
-    tr.querySelector('button').onclick = () => { tr.remove(); total(); };
+    tr.querySelector('button').onclick = () => { if (!confirm(`¿Quitar «${p.nombre}»?`)) return; tr.remove(); total(); };
     body.appendChild(tr); total();
     if (cantidad == null) tr.querySelector('.pk-cant').select();
   };
@@ -107,7 +109,7 @@
   }
   // las precargas esperan a que la página termine de cargar (esc, COP y NUM se definen al final de base.html)
   const precargar = () => {
-    {% if pre %}pkAgregar({{ pre|tojson }});{% endif %}
+    {% if pre %}pkAgregar({{ pre|tojson }}, null, null, true);{% endif %}
     {% for l in pre_lineas or [] %}pkAgregar({{ l.p|tojson }}, {{ l.q|tojson }}, {{ l.c|tojson }});{% endfor %}
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', precargar); else precargar();

@@ -322,6 +322,7 @@ function agregar(p, cantidad = 1, precio = null, callado = false) {
     abrirArrastre(p); return;
   }
   const ex = carrito.find(it => it.p.id === p.id);
+  if (!callado && !confirm(ex ? `«${p.nombre}» ya está en la venta. ¿Agregar otra vez?` : `¿Desea agregar «${p.nombre}» a la venta?`)) return;
   if (ex) ex.cantidad += cantidad;
   else carrito.unshift({ p, cantidad, precio: precio ?? precioLista(p), manual: precio !== null });
   pintarCarrito();
@@ -336,7 +337,7 @@ $('carrito').addEventListener('click', e => {
   const b = e.target.closest('[data-d]');
   if (b) { const it = carrito[b.dataset.i]; it.cantidad = Math.max(1, it.cantidad + Number(b.dataset.d)); pintarCarrito(); }
   const q = e.target.closest('[data-quitar]');
-  if (q) { carrito.splice(Number(q.dataset.quitar), 1); pintarCarrito(); }
+  if (q && confirm(`¿Quitar «${carrito[q.dataset.quitar].p.nombre}» de la venta?`)) { carrito.splice(Number(q.dataset.quitar), 1); pintarCarrito(); }
 });
 $('carrito').addEventListener('change', e => {
   const el = e.target; if (!el.dataset.campo) return;
