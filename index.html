@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Moto Speed · Catálogo y precios</title>
+  <meta name="description" content="Catálogo de repuestos y accesorios para moto: busca tu repuesto y mira el precio al instante.">
+  <meta property="og:title" content="Moto Speed · Catálogo y precios">
+  <meta property="og:description" content="Busca tu repuesto y mira el precio al instante.">
+  <meta property="og:image" content="https://top-speed-app.onrender.com/static/og-image.jpg">
+  <meta name="theme-color" content="#0b0a07">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icono-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="logo.webp" as="image">
+  <link rel="stylesheet" href="catalogo.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap barra">
+    <img class="logo" src="logo.webp" alt="Moto Speed, repuestos y accesorios La 9">
+    <div class="estado" id="estado" role="status">Cargando catálogo…</div>
+    <button type="button" class="instalar" id="instalar" hidden>Instalar</button>
+  </div>
+  <div class="wrap">
+    <input id="buscar" type="search" placeholder="Ej: pastilla ns 200, bujía boxer" aria-label="Buscar repuesto" autocomplete="off">
+  </div>
+  <div class="wrap cats" id="cats"></div>
+  <div class="franja"></div>
+</header>
+<main class="wrap">
+  <div class="herramientas">
+    <span id="total"></span>
+    <select id="orden" aria-label="Ordenar">
+      <option value="">Destacados primero</option><option value="menor">Menor precio</option><option value="mayor">Mayor precio</option>
+    </select>
+  </div>
+  <div class="grilla" id="grilla"></div>
+  <div id="vacio" class="vacio" hidden>
+    <h2>No encontramos ese repuesto</h2>
+    <p>Escríbenos y lo buscamos por ti.</p>
+    <a class="btn wa" id="vacio-wa" target="_blank" rel="noopener">Preguntar por WhatsApp</a>
+  </div>
+  <div id="mas"></div>
+</main>
+<footer class="pie wrap" id="pie"></footer>
+<button type="button" class="barra-pedido" id="barra-pedido" hidden></button>
+<dialog id="hoja"></dialog>
+<script src="buscar.js"></script>
+<script src="catalogo.js"></script>
+</body>
+</html>
