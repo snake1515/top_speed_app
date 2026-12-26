@@ -1,0 +1,37 @@
+# Publica el catálogo rápido en la rama «catalogo» (la que muestra el Static Site de Render).
+# Para actualizarlo a mano: pestaña Actions → Publicar catálogo → Run workflow.
+name: Publicar catálogo
+on:
+  schedule:
+    - cron: "40 11,14,17,20,23 * * *"   # 6:40, 9:40, 12:40, 3:40 y 6:40 (hora de Colombia)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["catalogo/**", ".github/workflows/catalogo.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: catalogo
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Traer lo publicado antes
+        run: git clone --depth 1 --branch catalogo "https://github.com/${{ github.repository }}" _antes || mkdir _antes
+      - name: Armar el catálogo
+        run: python3 catalogo/publicar.py _antes _sitio
+      - name: Publicar si algo cambió
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          if diff -rq -x .git _antes _sitio >/dev/null; then echo "Sin cambios"; exit 0; fi
+          cd _sitio
+          git init -q -b catalogo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Catálogo actualizado"
+          # un solo commit: la rama no acumula historial de fotos
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}" catalogo

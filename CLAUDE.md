@@ -32,6 +32,8 @@ Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 - «Mi caja», la sencilla del cajero: `caja_facil.html`, rutas `/mi-caja`, funciones `caja_facil*`.
 - Estilos: `static/style.css` (panel) y `static/tienda.css` (tienda). Sin conexión: `static/sw.js`.
 
+**Catálogo rápido** (`catalogo/`): sitio estático en Render que publica la rama `catalogo`, armada por `.github/workflows/catalogo.yml` desde `/catalogo.json` (solo datos públicos: nunca costos ni existencias exactas). No editar la rama `catalogo` a mano. El pedido llega a la tienda como `#agregar=id.variante.cantidad`. Si cambia qué muestra `tienda()`, revisar `datos_catalogo()`.
+
 ## Patrones del código
 - Nombres, comentarios y textos en español.
 - Las reglas van en `services.py`, no en la ruta. Si algo no cuadra, lanzan `ErrorNegocio`; **no hacen commit**.

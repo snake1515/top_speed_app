@@ -103,6 +103,29 @@
     carrito = []; guardar();
     location.href = j.url;
   });
+  // Pedido armado en el catálogo rápido: llega como #agregar=id.v.cantidad,… Nombres y precios salen del servidor.
+  async function recibirDelCatalogo() {
+    const m = location.hash.match(/^#agregar=([\d.,]+)$/);
+    if (!m) return false;
+    const lineas = m[1].split(',').slice(0, 60).map(x => x.split('.').map(Number)).filter(x => x[0] > 0 && x[2] > 0);
+    try {
+      const r = await fetch(URLS.disp, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ ids: [...new Set(lineas.map(x => x[0]))] }) });
+      const d = await r.json();
+      for (const [id, v, n] of lineas) {
+        const p = d[id];
+        if (!p || !(p.precio > 0)) continue;
+        const va = v ? p.var[v] : null;
+        const nueva = { id, v: va ? v : 0, nombre: va ? `${p.nombre} · ${va[0]}` : p.nombre, codigo: va ? va[1] : p.cod,
+          precio: p.precio, img: p.img, cantidad: Math.min(n, 99), disp: p.disp };
+        const i = carrito.findIndex(it => llave(it) === llave(nueva));
+        if (i < 0) carrito.push(nueva); else carrito[i] = nueva;
+      }
+      guardar();
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch (e) { toast('No se pudo cargar tu pedido. Recarga la página.'); return false; }
+    abrir();
+    return true;
+  }
   pintar();
-  if (carrito.length) refrescar();
+  recibirDelCatalogo().then(ok => { if (!ok && carrito.length) refrescar(); });
 })();

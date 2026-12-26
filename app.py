@@ -7285,6 +7285,49 @@ def tienda_producto(pid, v=0):
                            medios=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all())
 
 
+# Datos PÚBLICOS para el catálogo estático (catalogo/): solo lo que ya muestra la tienda. Nunca costos,
+# proveedores, ubicación ni existencias exactas.
+_CATALOGO = {"t": 0, "datos": None}
+
+
+def datos_catalogo():
+    cfg = config()
+    base = {"activa": bool(cfg.tienda_activa), "nombre": cfg.nombre, "eslogan": cfg.eslogan or "",
+            "mensaje": cfg.tienda_mensaje or "", "envio": cfg.tienda_envio or "", "direccion": cfg.direccion or "",
+            "ciudad": cfg.ciudad or "", "whatsapp": cfg.whatsapp or "", "mapa": lugar_maps(),
+            "horario": horario_tienda()["filas"], "cats": [], "items": []}
+    if not cfg.tienda_activa:
+        return base
+    query = Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.precio_detal > 0)
+    hay = db.or_(Producto.stock > 0, Producto.virtual.is_(True))
+    if not cfg.tienda_muestra_agotados:
+        query = query.filter(hay)
+    reservado = reservado_por_producto()
+    cats = {c.id: c.nombre for c in Categoria.query.all()}
+    for p in query.order_by(Producto.destacado.desc(), hay.desc(), Producto.imagen_v.desc(), Producto.nombre, Producto.id):
+        disp = p.disponible(reservado)
+        # 0 = agotado · 1 y 2 = «Últimas» · 3 = disponible (igual que las etiquetas de la tienda)
+        q = 0 if disp <= 0 else (disp if disp <= 2 else 3)
+        for nv, modelo, cod in p.variantes() or [(0, "", p.codigo_interno or "")]:
+            base["items"].append({"id": p.id, "v": nv, "cod": cod or p.codigo, "nom": p.nombre, "modelo": modelo or "",
+                                  "marca": p.marca or "", "compat": p.compatibilidad or "", "cat": p.categoria_id or 0,
+                                  "precio": p.precio_detal, "q": q, "dest": 1 if p.destacado else 0,
+                                  "img": p.imagen_v or 0})
+    usadas = {i["cat"] for i in base["items"]}
+    base["cats"] = sorted(([i, n] for i, n in cats.items() if i in usadas), key=lambda x: x[1])
+    return base
+
+
+@app.route("/catalogo.json")
+def catalogo_json():
+    if _CATALOGO["datos"] is None or time.time() - _CATALOGO["t"] > 60:   # cuida las conexiones a la base
+        _CATALOGO.update(t=time.time(), datos=datos_catalogo())
+    r = jsonify(_CATALOGO["datos"])
+    r.headers["Access-Control-Allow-Origin"] = "*"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
 @app.route("/tienda/disponible", methods=["POST"])
 def tienda_disponible():
     """El carrito consulta precio y disponibilidad actuales antes de pedir."""
@@ -7295,6 +7338,7 @@ def tienda_disponible():
     for p in Producto.query.filter(Producto.id.in_(ids)).all() if ids else []:
         ok = p.activo and p.en_tienda and p.precio_detal > 0
         out[p.id] = {"nombre": p.nombre, "codigo": p.codigo, "precio": p.precio_detal if ok else 0,
+                     "cod": p.codigo_interno or p.codigo, "var": {n: [m, c] for n, m, c in p.variantes()},
                      "disp": p.disponible(reservado) if ok else 0,
                      "img": url_for("img_producto", pid=p.id, v=p.imagen_v, s="t") if p.imagen_v else ""}
     return jsonify(out)
