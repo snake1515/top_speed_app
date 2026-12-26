@@ -7196,7 +7196,8 @@ def tienda():
     q = (request.args.get("q") or "").strip()
     cat = request.args.get("cat", type=int)
     pagina = max(request.args.get("p", 1, type=int), 1)
-    query = Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.precio_detal > 0)
+    query = Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.precio_detal > 0,
+                                  ~Producto.codigo.ilike("ARR-%"))
     hay = db.or_(Producto.stock > 0, Producto.virtual.is_(True))
     if not cfg.tienda_muestra_agotados:
         query = query.filter(hay)
@@ -7249,7 +7250,8 @@ def tienda():
     # conteo por categoría contando cada variante (equivalencia) como un producto, igual que en la grilla
     cuenta = {}
     for cid, eq in (db.session.query(Producto.categoria_id, Producto.equivalencias)
-                    .filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.categoria_id.isnot(None))):
+                    .filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.categoria_id.isnot(None),
+                            ~Producto.codigo.ilike("ARR-%"))):
         cuenta[cid] = cuenta.get(cid, 0) + max(len(separar_equivalencias(eq)), 1)
     cats = [(c, cuenta[c.id]) for c in Categoria.query.filter(Categoria.id.in_(cuenta)).order_by(Categoria.nombre)]
     return render_template("tienda.html", prods=prods, reservado=reservado, q=q, cat=cat, cats=cats, total=total,
@@ -7262,7 +7264,7 @@ def tienda():
 def tienda_producto(pid, v=0):
     cfg = config()
     p = db.session.get(Producto, pid)
-    if not cfg.tienda_activa or p is None or not p.activo or not p.en_tienda:
+    if not cfg.tienda_activa or p is None or not p.activo or not p.en_tienda or p.es_arrastre_codigo:
         abort(404)
     # En la tienda cada equivalencia es un producto propio (0253-1, 0253-2…): la ficha general del
     # repuesto no se muestra y las equivalencias no se listan.
@@ -7275,6 +7277,7 @@ def tienda_producto(pid, v=0):
     relacionados = []
     if p.categoria_id:
         for r in (Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.id != p.id,
+                                        ~Producto.codigo.ilike("ARR-%"),
                                         Producto.categoria_id == p.categoria_id,
                                         db.or_(Producto.stock > 0, Producto.virtual.is_(True)))
                   .order_by(Producto.imagen_v.desc()).limit(8).all()):
@@ -7298,7 +7301,8 @@ def datos_catalogo():
             "horario": horario_tienda()["filas"], "cats": [], "items": []}
     if not cfg.tienda_activa:
         return base
-    query = Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.precio_detal > 0)
+    query = Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.precio_detal > 0,
+                                  ~Producto.codigo.ilike("ARR-%"))
     hay = db.or_(Producto.stock > 0, Producto.virtual.is_(True))
     if not cfg.tienda_muestra_agotados:
         query = query.filter(hay)
@@ -7336,7 +7340,7 @@ def tienda_disponible():
     reservado = reservado_por_producto()
     out = {}
     for p in Producto.query.filter(Producto.id.in_(ids)).all() if ids else []:
-        ok = p.activo and p.en_tienda and p.precio_detal > 0
+        ok = p.activo and p.en_tienda and p.precio_detal > 0 and not p.es_arrastre_codigo
         out[p.id] = {"nombre": p.nombre, "codigo": p.codigo, "precio": p.precio_detal if ok else 0,
                      "cod": p.codigo_interno or p.codigo, "var": {n: [m, c] for n, m, c in p.variantes()},
                      "disp": p.disponible(reservado) if ok else 0,

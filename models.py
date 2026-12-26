@@ -346,6 +346,11 @@ class Producto(db.Model):
     # días después de la venta para recordarle al cliente que vuelva (aceite: 25). Vacío o 0 = no recordar
     recordar_dias = db.Column(db.Integer)
 
+    @property
+    def es_arrastre_codigo(self):
+        """Los repuestos con código ARR- (comprados afuera por arrastre) no se muestran en la tienda online."""
+        return (self.codigo or "").upper().startswith("ARR-")
+
     def texto_base(self):
         """Texto de búsqueda sin las equivalencias (para filtrar las variantes de la tienda)."""
         return normalizar(" ".join(str(x) for x in (self.codigo_interno, self.codigo, self.codigo_barras, self.nombre, self.marca,

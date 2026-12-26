@@ -2463,7 +2463,7 @@ def crear_pedido(datos, items):
     total = 0.0
     for pid, q in pedidos.items():
         p = prods.get(pid)
-        if p is None or not p.activo or not p.en_tienda or not p.precio_detal:
+        if p is None or not p.activo or not p.en_tienda or not p.precio_detal or p.es_arrastre_codigo:
             raise ErrorNegocio("Uno de los productos ya no está disponible. Actualiza la página.")
         disp = p.disponible(reservado)
         if q > disp + TOL:
