@@ -64,11 +64,14 @@
     datos = d;
     const nombres = Object.fromEntries(d.cats);
     d.items.forEach(i => { i._b = norm([i.cod, i.nom, i.modelo, i.marca, i.compat, nombres[i.cat]].join(' ')); });
-    $('cats').innerHTML = [[0, 'Todo'], ...d.cats].map(([id, n]) => `<button type="button" data-cat="${+id}" aria-pressed="${id === cat}">${esc(n)}</button>`).join('');
+    $('cats').innerHTML = '<button type="button" id="ver-cats">▾ Ver todas</button>' + [[0, 'Todo'], ...d.cats].map(([id, n]) => `<button type="button" data-cat="${+id}" aria-pressed="${id === cat}">${esc(n)}</button>`).join('');
+    abrirCats($('cats').classList.contains('abiertas'));
     $('pie').innerHTML = `<p><b>${esc(d.nombre)}</b><br>${esc([d.direccion, d.ciudad].filter(Boolean).join(', '))}<br>
       ${d.horario.map(([a, b]) => `${esc(a)}: ${esc(b)}`).join('<br>')}</p>
       <p>${d.mapa ? `<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.mapa)}">Cómo llegar</a> · ` : ''}
-      <a target="_blank" rel="noopener" href="${wa('Hola, quiero información sobre un repuesto')}">WhatsApp</a></p><p>${esc(d.envio)}</p>`;
+      <a target="_blank" rel="noopener" href="${wa('Hola, quiero información sobre un repuesto')}">WhatsApp</a>
+      ${[['Facebook', d.facebook], ['Instagram', d.instagram]].filter(x => /^https?:/.test(x[1] || '')).map(([n, u]) => ` · <a target="_blank" rel="noopener" href="${esc(u)}">${n}</a>`).join('')}</p>
+      <p>${esc(d.envio)}</p><p><a href="${APP}/login">Ingreso del equipo</a></p>`;
     if (d.activa === false) { d.items = []; }
     const y = scrollY, cuantos = pintados;
     filtrar();
@@ -93,6 +96,11 @@
     escribir('cat_pedido', pedido);
     document.querySelectorAll(`[data-mas="${k}"]`).forEach(b => { b.textContent = pedido[k] ? `En tu pedido: ${pedido[k]}` : 'Agregar'; });
     pintarBarra();
+  }
+  function abrirCats(si) {   // en el celular: muestra todas las categorías juntas
+    $('cats').classList.toggle('abiertas', si);
+    const b = $('ver-cats');
+    if (b) b.textContent = si ? '▴ Cerrar' : '▾ Ver todas';
   }
   const hoja = $('hoja');
   const cab = t => `<div class="cab"><h2>${esc(t)}</h2><button type="button" class="cerrar" data-cerrar aria-label="Cerrar">✕</button></div>`;
@@ -133,7 +141,7 @@
     if (!despierto) { boton.textContent = 'La tienda no respondió. Intentar otra vez'; return; }
     const lineas = enPedido().map(x => `${x.i.id}.${x.i.v}.${x.n}`).join(',');
     pedido = {}; escribir('cat_pedido', pedido); hoja.close(); pintarBarra(); filtrar();
-    location.href = `${APP}/tienda#agregar=${lineas}`;
+    location.href = `${APP}/tienda?pedido=1#agregar=${lineas}`;
   }
 
   // ---------------------------------------------------------- servidor
@@ -164,7 +172,8 @@
     let b;
     if ((b = t('[data-mas]'))) cambiar(b.dataset.mas, 1);
     else if ((b = t('[data-ver]'))) ver(b.dataset.ver);
-    else if ((b = t('[data-cat]'))) { cat = +b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); filtrar(); scrollTo(0, 0); }
+    else if (t('#ver-cats')) abrirCats(!$('cats').classList.contains('abiertas'));
+    else if ((b = t('[data-cat]'))) { cat = +b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(x => x.setAttribute('aria-pressed', x === b)); abrirCats(false); b.scrollIntoView({ block: 'nearest', inline: 'center' }); filtrar(); scrollTo(0, 0); }
     else if ((b = t('[data-d]'))) { cambiar(b.dataset.k, +b.dataset.d); verPedido(); }
     else if (t('[data-cerrar]') || e.target === hoja) hoja.close();
     else if (t('#barra-pedido')) verPedido();

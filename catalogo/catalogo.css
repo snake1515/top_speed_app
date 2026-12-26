@@ -21,6 +21,9 @@ button, select { cursor: pointer; }
 .cats { display: flex; gap: 8px; overflow-x: auto; padding-top: 10px; padding-bottom: 10px; scrollbar-width: none; }
 .cats button { flex: 0 0 auto; border: 1px solid #3a3526; background: #1d1a10; color: #e9e4d3; border-radius: 99px; padding: 6px 13px; font-weight: 600; }
 .cats button[aria-pressed=true] { background: var(--amarillo); border-color: var(--amarillo); color: var(--negro); }
+#ver-cats { border-color: var(--amarillo); color: var(--amarillo); }
+.cats.abiertas { flex-wrap: wrap; max-height: 45dvh; overflow-y: auto; }
+@media (min-width: 700px) { .cats { flex-wrap: wrap; } #ver-cats { display: none; } }
 .franja { height: 5px; background: linear-gradient(90deg, var(--amarillo) 0 70%, var(--rojo) 70% 85%, var(--negro) 85%); }
 .herramientas { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 14px 0 10px; color: var(--gris); }
 .herramientas select { border: 1px solid var(--linea); border-radius: 8px; padding: 7px 10px; background: #fff; color: var(--tinta); }

@@ -7180,6 +7180,11 @@ def caja_facil_cerrada(tid):
                            compras=compras, sc=sc, estado=estado, texto=texto, wa=f"https://wa.me/?text={quote(texto)}")
 
 
+# La portada de la tienda es el catálogo rápido (abre sin esperar al servidor). Con cualquier parámetro
+# (?q=, ?cat=, ?pedido=1, ?clasica=1) se muestra la tienda de la app. CATALOGO_URL vacía = sin redirección.
+CATALOGO_URL = os.getenv("CATALOGO_URL", "https://motospeed-catalogo.onrender.com").rstrip("/")
+
+
 @app.route("/")
 def raiz():
     cfg = config()
@@ -7193,6 +7198,8 @@ def tienda():
     cfg = config()
     if not cfg.tienda_activa:
         return render_template("tienda_cerrada.html"), 200
+    if CATALOGO_URL and not request.args:
+        return redirect(CATALOGO_URL + "/")
     q = (request.args.get("q") or "").strip()
     cat = request.args.get("cat", type=int)
     pagina = max(request.args.get("p", 1, type=int), 1)
@@ -7298,7 +7305,8 @@ def datos_catalogo():
     base = {"activa": bool(cfg.tienda_activa), "nombre": cfg.nombre, "eslogan": cfg.eslogan or "",
             "mensaje": cfg.tienda_mensaje or "", "envio": cfg.tienda_envio or "", "direccion": cfg.direccion or "",
             "ciudad": cfg.ciudad or "", "whatsapp": cfg.whatsapp or "", "mapa": lugar_maps(),
-            "horario": horario_tienda()["filas"], "cats": [], "items": []}
+            "horario": horario_tienda()["filas"], "facebook": cfg.facebook_url or "", "instagram": cfg.instagram_url or "",
+            "cats": [], "items": []}
     if not cfg.tienda_activa:
         return base
     query = Producto.query.filter(Producto.activo.is_(True), Producto.en_tienda.is_(True), Producto.precio_detal > 0,

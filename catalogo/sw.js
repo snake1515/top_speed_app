@@ -1,5 +1,5 @@
 // Copia sin internet del catálogo. La página abre con lo guardado y se renueva por detrás.
-const BASE = 'cat-base-v1', FOTOS = 'cat-fotos';
+const BASE = 'cat-base-v2', FOTOS = 'cat-fotos';
 const ARCHIVOS = ['./', 'catalogo.css', 'catalogo.js', 'catalogo.json', 'logo.webp', 'sin-foto.svg', 'manifest.webmanifest',
   'barlow-400.woff2', 'barlow-600.woff2', 'barlow-condensed-700.woff2', 'icono-192.png'];
 self.addEventListener('install', e => {
