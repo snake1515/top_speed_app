@@ -45,12 +45,8 @@
     pintados += 40;
   }
   function filtrar() {
-    const texto = $('buscar').value.trim(), palabras = norm(texto).split(/\s+/).filter(Boolean);
-    const enCat = datos.items.filter(i => !cat || i.cat === cat);
-    // primero por lo que dice el repuesto; solo si nada coincide, también por el nombre de la categoría
-    lista = enCat.filter(i => palabras.every(w => i._b.includes(w)));
-    if (!lista.length) lista = enCat.filter(i => palabras.every(w => (i._b + ' ' + i._c).includes(w)));
-    if (palabras.length) lista = [...lista.filter(i => i.q), ...lista.filter(i => !i.q)];   // agotados al final
+    const texto = $('buscar').value.trim();
+    lista = Buscador.buscar(datos.items.filter(i => !cat || i.cat === cat), texto);
     if (/^\d{1,8}(-\d{1,3})?$/.test(texto)) {   // código exacto, con o sin ceros a la izquierda
       const quitar = c => String(c).replace(/^0+/, '');
       const ex = datos.items.filter(i => quitar(i.cod) === quitar(texto) || quitar(String(i.cod).split('-')[0]) === quitar(texto));
@@ -67,11 +63,7 @@
   function usar(d) {
     datos = d;
     const nombres = Object.fromEntries(d.cats);
-    d.items.forEach(i => {
-      i._b = norm([i.cod, i.nom, i.modelo, i.marca, i.compat].join(' '));
-      if (/^kit.*pinon/.test(norm(i.nom))) i._b += ' kit de arrastre';   // así lo piden los clientes
-      i._c = norm(nombres[i.cat]);
-    });
+    d.items.forEach(i => Buscador.preparar(i, nombres[i.cat]));
     $('cats').innerHTML = '<button type="button" id="ver-cats">▾ Ver todas</button>' + [[0, 'Todo'], ...d.cats].map(([id, n]) => `<button type="button" data-cat="${+id}" aria-pressed="${id === cat}">${esc(n)}</button>`).join('');
     abrirCats($('cats').classList.contains('abiertas'));
     $('pie').innerHTML = `<p><b>${esc(d.nombre)}</b><br>${esc([d.direccion, d.ciudad].filter(Boolean).join(', '))}<br>
