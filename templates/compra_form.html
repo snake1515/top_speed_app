@@ -41,7 +41,7 @@
           <div id="cp-dif" class="hint" style="margin-top:6px"></div>
           <div id="m-credito" style="display:none;margin-top:10px"><div class="field"><label>Plazo para pagar lo de crédito (días)</label><input class="input" name="plazo" value="30" inputmode="numeric"></div></div>
           </div>
-          <div class="hint" id="cp-hint-negocio">{% if turno %}«Sale de caja»: márcalo si pagas con plata del cajón o de las cuentas que cuadras en caja.{% else %}La caja está cerrada: los pagos quedan registrados sin afectar la caja.{% endif %} Para dejar parte a crédito, marca la casilla <b>Crédito</b> en esas líneas.</div>
+          <div class="hint" id="cp-hint-negocio">{% if turno %}La casilla «caja» viene marcada: la plata sale del cajón o, si es BOLD u otro banco, de la caja mayor. Desmárcala solo si se pagó con plata que no es del negocio.{% else %}La caja está cerrada: los pagos quedan registrados sin afectar la caja.{% endif %} Para dejar parte a crédito, marca la casilla <b>Crédito</b> en esas líneas.</div>
         </fieldset>
         {% endif %}
         <div class="field"><input class="input" name="nota" placeholder="Nota (opcional)" value="{{ c.nota or '' if c else '' }}"></div>
@@ -63,7 +63,7 @@
     const d = document.createElement('div'); d.className = 'cp-fila'; d.style.cssText = 'display:grid;grid-template-columns:1fr 120px auto auto;gap:6px;align-items:center;margin-bottom:6px';
     d.innerHTML = `<select class="input" name="pago_medio">${opts(medio || MEDIOS[0])}</select>
       <input class="input cp-val" name="pago_valor" inputmode="numeric" style="text-align:right" value="${valor ? Math.round(valor).toLocaleString('es-CO') : ''}">
-      <label class="check" style="font-size:.8rem;white-space:nowrap" title="Sale de la caja abierta"><input type="hidden" name="pago_caja" value="0"><input type="checkbox" class="cp-caja" ${CAJA ? '' : 'disabled'}> caja</label>
+      <label class="check" style="font-size:.8rem;white-space:nowrap" title="Sale de la caja abierta"><input type="hidden" name="pago_caja" value="${CAJA ? 1 : 0}"><input type="checkbox" class="cp-caja" ${CAJA ? 'checked' : 'disabled'}> caja</label>
       <button type="button" class="btn ghost sm" title="Quitar">✕</button>`;
     d.querySelector('button').onclick = () => { d.remove(); auto = cont.children.length <= 1; dif(); };
     d.querySelector('.cp-caja').onchange = e => { e.target.previousElementSibling.value = e.target.checked ? '1' : '0'; };
