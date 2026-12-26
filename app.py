@@ -18,6 +18,7 @@ from flask_login import LoginManager, current_user, login_required, login_user, 
 from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 
+import buscador
 import facturacion
 from models import siguiente as _siguiente
 from models import billetes_para
@@ -897,19 +898,20 @@ def buscar_productos(q, limite=30, solo_activos=True):
     if solo_activos:
         query = query.filter(Producto.activo.is_(True))
     q = (q or "").strip()
-    if q:
-        exacto = Producto.query.filter(or_(Producto.codigo_interno == q, Producto.codigo.ilike(q), Producto.codigo_barras == q),
-                                       Producto.activo.is_(True)).first()
+    if not q:
+        return query.order_by(Producto.nombre).limit(limite).all()
+    iguales = [Producto.codigo_interno == q, Producto.codigo.ilike(q), Producto.codigo_barras == q]
+    if q.isdigit() and len(q) < 4:
+        iguales.append(Producto.codigo_interno == q.zfill(4))
+    exacto = Producto.query.filter(or_(*iguales), Producto.activo.is_(True)).first()
+    res = buscador.buscar(query, q, limite) if len(q) > 1 else []
+    if not res:   # una sola letra, o un trozo de palabra o de código
         for palabra in normalizar(q).split()[:6]:
             query = query.filter(Producto.busqueda.like(f"%{palabra}%"))
         res = query.order_by(Producto.nombre).limit(limite).all()
-        if exacto and exacto not in res:
-            res.insert(0, exacto)
-        elif exacto:
-            res.remove(exacto)
-            res.insert(0, exacto)
-        return res
-    return query.order_by(Producto.nombre).limit(limite).all()
+    if exacto:
+        res = [exacto] + [p for p in res if p.id != exacto.id]
+    return res
 
 
 @app.route("/pos")

@@ -236,9 +236,9 @@ function pendientePorProducto() {   // lo que ya se vendió sin conexión y toda
 async function catalogoLocal() { if (!OFF.cat && window.MSCopia) OFF.cat = await MSCopia.leerCatalogo(); return OFF.cat; }
 async function buscarLocal(q) {
   const cat = await catalogoLocal(); if (!cat) return [];
-  const pend = pendientePorProducto(), qq = normaliza(q).trim(), pal = qq.split(/\s+/).filter(Boolean).slice(0, 6);
+  const pend = pendientePorProducto(), qq = normaliza(q).trim();
   const exacto = cat.productos.filter(p => p.codigo.toLowerCase() === qq || p.barras === q || p.interno === q);
-  const res = exacto.concat(cat.productos.filter(p => !exacto.includes(p) && pal.every(w => normaliza(p.bus).includes(w)))).slice(0, 30);
+  const res = exacto.concat(Buscador.productos(cat.productos.filter(p => !exacto.includes(p)), q)).slice(0, 30);
   return res.map(p => ({ ...p, stock: p.virtual ? p.stock : (p.stock || 0) - (pend[p.id] || 0) }));
 }
 function hayRed() { return !OFF.sinRed && navigator.onLine; }

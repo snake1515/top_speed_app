@@ -214,6 +214,7 @@
 {% if IMPRIMIR_AUTO %}<script>window.addEventListener('load', () => imprimirEnIframe({{ IMPRIMIR_AUTO|tojson }}));</script>
 {% elif CAJON_AUTO %}<script>window.addEventListener('load', () => abrirCajon());</script>{% endif %}
 <script src="{{ url_for('static', filename='formato.js', v=STATIC_V) }}"></script>
+<script src="{{ url_for('static', filename='buscar.js', v=STATIC_V) }}"></script>
 {% if current_user.is_authenticated %}
 <div id="cola-banda" class="cola-banda no-print" style="display:none"></div>
 <script>

@@ -51,9 +51,9 @@ def main(antes, nueva):
 
     shutil.rmtree(nueva, ignore_errors=True)
     os.makedirs(os.path.join(nueva, "img"))
-    for nombre in ("index.html", "catalogo.css", "buscar.js", "catalogo.js", "sw.js", "manifest.webmanifest"):
+    for nombre in ("index.html", "catalogo.css", "catalogo.js", "sw.js", "manifest.webmanifest"):
         shutil.copy(os.path.join(RAIZ, "catalogo", nombre), nueva)
-    for origen, destino in (("logo.webp", "logo.webp"), ("sin-foto.svg", "sin-foto.svg"), ("logo-192.png", "icono-192.png"),
+    for origen, destino in (("buscar.js", "buscar.js"), ("logo.webp", "logo.webp"), ("sin-foto.svg", "sin-foto.svg"), ("logo-192.png", "icono-192.png"),
                             ("logo-512.png", "icono-512.png"), ("maskable-512.png", "maskable-512.png"),
                             ("apple-touch-icon.png", "apple-touch-icon.png"), ("fonts/barlow-400.woff2", "barlow-400.woff2"),
                             ("fonts/barlow-600.woff2", "barlow-600.woff2"),

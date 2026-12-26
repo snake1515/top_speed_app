@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["catalogo/**", ".github/workflows/catalogo.yml"]
+    paths: ["catalogo/**", "static/buscar.js", ".github/workflows/catalogo.yml"]
 permissions:
   contents: write
 concurrency:

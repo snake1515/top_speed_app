@@ -802,9 +802,9 @@
     const cat = window.MSCopia ? await MSCopia.leerCatalogo() : null; if (!cat) return null;
     const pend = {};
     (window.MSCola ? MSCola.leer() : []).forEach(x => { if ((x.tipo || 'venta') === 'venta' && !x.error) (x.datos.items || []).forEach(it => { pend[it.producto_id] = (pend[it.producto_id] || 0) + Number(it.cantidad || 0); }); });
-    const qq = normaliza(q).trim(), pal = qq.split(/\s+/).filter(Boolean).slice(0, 6);
+    const qq = normaliza(q).trim();
     const exacto = cat.productos.filter(p => (p.codigo || '').toLowerCase() === qq || p.barras === q || p.interno === q);
-    const res = exacto.concat(cat.productos.filter(p => !exacto.includes(p) && pal.every(w => normaliza(p.bus).includes(w)))).slice(0, 30);
+    const res = exacto.concat(Buscador.productos(cat.productos.filter(p => !exacto.includes(p)), q)).slice(0, 30);
     return res.map(p => ({ ...p, stock: p.virtual ? p.stock : (p.stock || 0) - (pend[p.id] || 0) }));
   }
   pintarOff();
