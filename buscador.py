@@ -121,7 +121,7 @@ def _cumple(tokens, palabras, numero_a_medias=False):
 
 def buscar(query, texto, limite):
     pedidos = []
-    for trozo in re.split(r";|,(?=\s)|\s\+\s", texto):
+    for trozo in re.split(r";|,(?=\s)|\s\+\s|\s+[yY]\s+", texto):
         palabras = [w for w in _partes(trozo) if w not in SOBRAN][:8]
         if palabras:
             pedidos.append((palabras, _pedir_medida(trozo)))

@@ -94,7 +94,7 @@ const Buscador = (() => {
   }
 
   function buscar(items, texto) {
-    const pedidos = String(texto).split(/;|,(?=\s)|\s\+\s/).filter(t => palabrasDe(t).length);
+    const pedidos = String(texto).split(/;|,(?=\s)|\s\+\s|\s+[yY]\s+/).filter(t => palabrasDe(t).length);
     if (!pedidos.length) return items.slice();
     return [...new Set(pedidos.flatMap(t => {
       const q = pedirMedida(t), r = q ? porMedida(items, q) : [];

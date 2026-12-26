@@ -1,6 +1,6 @@
 // Arma una sola imagen con los repuestos de la búsqueda (foto, nombre y precio) para mandarla por WhatsApp.
 const Lamina = (() => {
-  const MAXIMO = 12, ANCHO = 1080, M = 24, G = 18;
+  const MAXIMO = 18, ANCHO = 1080, M = 24, G = 18;
   const COP = v => '$ ' + Math.round(v || 0).toLocaleString('es-CO');
   const cargar = src => new Promise(ok => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = src; });
 
