@@ -56,6 +56,7 @@
     if (o) lista = [...lista].sort((a, b) => o === 'menor' ? a.precio - b.precio : b.precio - a.precio);
     $('grilla').innerHTML = ''; pintados = 0; pintarMas();
     $('total').textContent = `${lista.length} repuesto(s)`;
+    $('lamina').hidden = !(texto || cat) || !lista.some(i => i.q);
     $('vacio').hidden = lista.length > 0;
     $('vacio-wa').href = wa(`Hola, busco: ${texto}`);
   }
@@ -133,6 +134,40 @@
       <a class="btn wa" target="_blank" rel="noopener" href="${wa(texto)}">Pedir por WhatsApp</a></div>`;
     if (!hoja.open) hoja.showModal();
   }
+  // ---------------------------------------------------------- imagen para enviar
+  let archivo = null, urlLamina = '';
+  async function verLamina() {
+    const hay = lista.filter(i => i.q), elegidos = hay.slice(0, Lamina.MAXIMO);
+    if (!elegidos.length) return;
+    let titulo = $('buscar').value.trim() || (datos.cats.find(c => c[0] === cat) || [0, 'Repuestos'])[1];
+    if (elegidos.every(i => /^llanta/i.test(i.nom)) && !/llanta/i.test(titulo)) titulo = `Llantas ${titulo}`;
+    hoja.innerHTML = `<div class="hoja">${cab('Imagen para enviar')}<p id="lam-estado">Armando la imagen…</p></div>`;
+    hoja.showModal();
+    const fecha = new Date().toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+    const blob = await Lamina.armar(elegidos.map(i => ({ nom: nombre(i), cod: i.cod, precio: i.precio, foto: foto(i) })), titulo,
+      [[datos.nombre, datos.whatsapp && `WhatsApp ${datos.whatsapp}`].filter(Boolean).join(' · '),
+       [[datos.direccion, datos.ciudad].filter(Boolean).join(', '), `Precios del ${fecha}`].filter(Boolean).join(' · ')]);
+    if (!hoja.open || !$('lam-estado')) return;
+    URL.revokeObjectURL(urlLamina); urlLamina = URL.createObjectURL(blob);
+    archivo = new File([blob], `motospeed-${norm(titulo).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'repuestos'}.jpg`, { type: 'image/jpeg' });
+    const comparte = !!navigator.canShare?.({ files: [archivo] });
+    hoja.innerHTML = `<div class="hoja">${cab('Imagen para enviar')}
+      ${hay.length > elegidos.length ? `<p class="det">Van los primeros ${elegidos.length} de ${hay.length}. Escribe algo más en la búsqueda para escoger.</p>` : ''}
+      <img class="lamina" src="${urlLamina}" alt="Repuestos encontrados">
+      ${comparte ? '<button type="button" class="btn" id="lam-compartir">Enviar por WhatsApp</button>' : ''}
+      ${window.ClipboardItem ? '<button type="button" class="btn sec" id="lam-copiar">Copiar imagen</button>' : ''}
+      <a class="btn sec" download="${archivo.name}" href="${urlLamina}">Descargar</a></div>`;
+  }
+  async function copiarLamina(boton) {
+    try {   // el portapapeles solo recibe PNG
+      const png = new Promise(async ok => {
+        const im = await createImageBitmap(archivo), c = document.createElement('canvas');
+        c.width = im.width; c.height = im.height; c.getContext('2d').drawImage(im, 0, 0); c.toBlob(ok, 'image/png');
+      });
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      boton.textContent = 'Copiada. Pégala en el chat.';
+    } catch (e) { boton.textContent = 'No se pudo copiar. Usa Descargar.'; }
+  }
   async function irALaTienda(boton) {
     if (!navigator.onLine) { boton.textContent = 'Sin internet. Pide por WhatsApp.'; return; }
     boton.disabled = true;
@@ -177,6 +212,9 @@
     else if ((b = t('[data-d]'))) { cambiar(b.dataset.k, +b.dataset.d); verPedido(); }
     else if (t('[data-cerrar]') || e.target === hoja) hoja.close();
     else if (t('#barra-pedido')) verPedido();
+    else if (t('#lamina')) verLamina();
+    else if (t('#lam-compartir')) navigator.share({ files: [archivo] }).catch(() => {});
+    else if ((b = t('#lam-copiar'))) copiarLamina(b);
     else if ((b = t('#pedir'))) irALaTienda(b);
   });
   $('buscar').addEventListener('input', () => {

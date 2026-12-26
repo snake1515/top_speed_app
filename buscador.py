@@ -24,10 +24,23 @@ def _formas(w):
     return f + [s for x in f for s in SINONIMOS.get(x, [])]
 
 
+def _medidas(nombre):
+    """«9017» también encuentra 90/90-17, y «27518» la 275-18 o 2.75-18 (solo llantas y neumáticos)."""
+    n = normalizar(nombre)
+    if not re.search(r"llanta|neumatico", n):
+        return ""
+    out = [a + b for a, b in re.findall(r"(\d{2,3})\s*/\s*\d{2,3}\s*-\s*(\d{2})", n)]
+    out += [a + b + c for a, b, c in re.findall(r"(?<![\d/])(\d)[.,]?(\d{2})\s*-\s*(\d{2})", n)]
+    return " " + " ".join(out)
+
+
 def _prefiltro(w):
     """Condición amplia en la base para traer solo candidatos (no toda la tabla en cada tecla)."""
     if w.isdigit():
-        return Producto.busqueda.like(f"%{w.lstrip('0') or '0'}%")
+        cond = Producto.busqueda.like(f"%{w.lstrip('0') or '0'}%")
+        if len(w) in (4, 5):   # puede ser una medida de llanta
+            cond = or_(cond, Producto.busqueda.like("%llanta%"), Producto.busqueda.like("%neumatico%"))
+        return cond
     formas = _formas(w) + (["sprocket", "pinon"] if "arrastre".startswith(w) and len(w) > 3 else [])
     return or_(*[Producto.busqueda.like(f"%{f}%") for f in formas])
 
@@ -54,7 +67,7 @@ def buscar(query, texto, limite):
     items = []
     for f in filas:
         extra = " kit de arrastre" if re.match(r"kit\s+(pinon|sprocket)", normalizar(f.nombre)) else ""
-        items.append((f.id, _partes((f.busqueda or "") + extra), bool(f.virtual or f.servicio or (f.stock or 0) > 0)))
+        items.append((f.id, _partes((f.busqueda or "") + extra + _medidas(f.nombre)), bool(f.virtual or f.servicio or (f.stock or 0) > 0)))
     ids = []
     for palabras in pedidos:
         r = [i for i in items if _cumple(i[1], palabras)] or [i for i in items if _cumple(i[1], palabras, True)]

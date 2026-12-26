@@ -9,10 +9,19 @@ const Buscador = (() => {
   const palabrasDe = s => partes(s).filter(w => !SOBRAN.includes(w));
   const sinCeros = n => n.replace(/^0+(?=\d)/, '');   // «305» = código «0305»
 
+  // medidas de llanta: «9017» también encuentra 90/90-17, y «27518» la 275-18 o 2.75-18
+  function medidas(nombre) {
+    const n = norm(nombre);
+    if (!/llanta|neumatico/.test(n)) return '';
+    const out = [];
+    for (const m of n.matchAll(/(\d{2,3})\s*\/\s*\d{2,3}\s*-\s*(\d{2})/g)) out.push(m[1] + m[2]);
+    for (const m of n.matchAll(/(?<![\d\/])(\d)[.,]?(\d{2})\s*-\s*(\d{2})/g)) out.push(m[1] + m[2] + m[3]);
+    return ' ' + out.join(' ');
+  }
   function preparar(i, categoria) {
     let texto = [i.cod, i.nom, i.modelo, i.marca, i.compat].join(' ');
     if (/^kit\s+(pinon|sprocket)/.test(norm(i.nom))) texto += ' kit de arrastre';   // así lo piden los clientes
-    i._t = partes(texto);
+    i._t = partes(texto + medidas(i.nom));
     i._s = ` ${i._t.join(' ')} `;
     i._c = partes(categoria);
   }
@@ -49,7 +58,7 @@ const Buscador = (() => {
       if (!p._t) {
         let t = p.bus || '';
         if (/^kit\s+(pinon|sprocket)/.test(norm(p.nombre))) t += ' kit de arrastre';
-        p._t = partes(t);
+        p._t = partes(t + medidas(p.nombre));
       }
       return { p, _t: p._t, _s: ` ${p._t.join(' ')} `, _c: [], q: p.virtual || p.servicio || p.stock > 0 ? 1 : 0 };
     });
