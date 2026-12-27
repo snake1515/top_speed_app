@@ -76,7 +76,7 @@
               data-confirm="¿Este pago de {{ pg.valor|pesos }} salió de la caja mayor? Se devuelve a la caja del día y se descuenta de la caja mayor.">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="volver" value="{{ url_for('compra_detalle', cid=c.id) }}">
-          <button class="btn sec sm">🏛️ Pasar a caja mayor</button>
+          <button class="btn sec sm">🏛️ Descontar de caja mayor</button>
         </form>{% endif %}
         {% endif %}
         <form method="post" action="{{ url_for('compra_pago_soporte_subir', pid=pg.id) }}" enctype="multipart/form-data" class="soporte-pago" style="margin:0 0 6px">

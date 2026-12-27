@@ -2958,20 +2958,13 @@ def pago_compra_a_caja_mayor(pg, usuario):
     if fuente not in ("ninguna", "caja"):
         raise ErrorNegocio("Ese pago ya salió de la caja mayor.")
     medio, valor = pg.medio, round(pg.valor or 0)
-    if fuente == "caja":
-        # la plata sí salió físicamente del cajón: se reversa el pago de la caja del día y esa misma plata queda
-        # como traslado del cajón a la caja mayor, así la caja del día sigue cuadrando con lo que hay en el cajón
-        m0 = db.session.get(MovCaja, pg.mov_caja_id) if pg.mov_caja_id else None
-        t_abierto = turno_abierto()
-        anular_mov_caja(pg.mov_caja_id, usuario.id, f"Pago compra C-{c.numero:05d} pasado a la caja mayor")
+    movida = fuente == "caja"
+    if movida:
+        # la plata no salió del cajón sino de la caja mayor: el pago se reversa en la caja del día (la plata vuelve
+        # a contar en el cajón) y se registra como salida de la caja mayor
+        anular_mov_caja(pg.mov_caja_id, usuario.id, f"Pago compra C-{c.numero:05d} descontado de la caja mayor")
         pg.desde_caja, pg.mov_caja_id = False, None
-        if m0 is not None and t_abierto is not None and m0.turno_id == t_abierto.id:
-            trasladar_a_caja_mayor(usuario, {medio.id: valor}, f"plata del cajón con la que se pagó la compra C-{c.numero:05d}")
         db.session.flush()
-        fuente = "ninguna"
-        movida = True
-    else:
-        movida = False
     saldo = saldos_caja_mayor().get(medio.id, {}).get("saldo", 0)
     extra = gmf_de(medio, valor)
     if valor + extra > saldo + 0.5:
@@ -2988,7 +2981,7 @@ def pago_compra_a_caja_mayor(pg, usuario):
     db.session.flush()
     pg.mov_mayor_id = mm.id
     cobrar_gmf(usuario, mm)
-    return (f"Pago de {pesos(valor)} a {prov} (C-{c.numero:05d}) " + ("pasado de la caja del día a la caja mayor (la caja del día sigue cuadrada)" if movida else "descontado de la caja mayor")
+    return (f"Pago de {pesos(valor)} a {prov} (C-{c.numero:05d}) " + ("descontado de la caja mayor (vuelve a la caja del día)" if movida else "descontado de la caja mayor")
             + f" en {medio.nombre}" + (f" + 4x1000 {pesos(extra)}." if extra else "."))
 
 

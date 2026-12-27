@@ -85,7 +85,7 @@
       <td>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</td>
       <td>{% if pg._fuente == 'caja' %}Caja del día{% elif pg._fuente == 'mayor' %}Caja mayor{% elif pg._fuente == 'ninguna' %}<span class="badge err">ninguna caja</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="num">{{ pg.valor|pesos }}</td>
-      <td>{% if pg._fuente in ('ninguna', 'caja') and current_user.puede('admin') %}<button form="f-amayor-{{ pg.id }}" class="btn sm {{ 'sec' if pg._fuente == 'caja' }}">{{ 'Descontar de la caja mayor' if pg._fuente == 'ninguna' else 'Pasar a caja mayor' }}</button>{% endif %}</td>
+      <td>{% if pg._fuente in ('ninguna', 'caja') and current_user.puede('admin') %}<button form="f-amayor-{{ pg.id }}" class="btn sm {{ 'sec' if pg._fuente == 'caja' }}">Descontar de caja mayor</button>{% endif %}</td>
     </tr>{% else %}<tr><td colspan="7" class="empty">Sin pagos en los últimos 45 días.</td></tr>{% endfor %}</tbody>
   </table></div>
 </div>

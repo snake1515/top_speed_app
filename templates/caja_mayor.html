@@ -233,7 +233,8 @@
   bB.onclick = () => { if (!confirm('¿Borrar las cantidades contadas de la caja mayor?')) return;
     den.forEach(i => i.value = ''); document.getElementById('cm-nota').value = ''; contar(); guardar(true); };
   window.addEventListener('beforeunload', e => { if (cambios) { e.preventDefault(); e.returnValue = ''; } });
-  contar();
+  // COP y num se definen más abajo en base.html: se suma cuando la página ya cargó
+  document.addEventListener('DOMContentLoaded', contar);
 })();
 </script>
 <style>.cm-edit{display:inline-block;vertical-align:top}.cm-edit[open]{display:block;margin-top:6px}
