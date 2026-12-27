@@ -13,6 +13,15 @@
     <a class="btn sec" href="{{ url_for('ajuste_nuevo', p=p.id) }}">± Ajustar stock</a>
     <a class="btn" href="{{ url_for('compra_nueva', p=p.id) }}">⇣ Comprar</a></div>{% endif %}
 </div>
+{% if current_user.puede('admin') and current_user.ve_costos %}<details class="card" style="margin-bottom:14px">
+  <summary style="cursor:pointer"><b>✏️ Corregir costo de compra</b> <small class="muted">— si quedó mal cargado</small></summary>
+  <form method="post" action="{{ url_for('producto_corregir_costo', pid=p.id) }}" data-confirm="¿Corregir el costo de compra de este repuesto?" style="margin-top:10px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label>Costo correcto por unidad</label><input class="input" name="costo" inputmode="numeric" placeholder="Ej. 18.000" required></div>
+    <p class="hint">Cambia el costo del repuesto y la ganancia de las ventas que salieron con {{ p.costo_ref|pesos }}. No mueve stock ni plata de la caja.</p>
+    <button class="btn">Corregir costo</button>
+  </form>
+</details>{% endif %}
 {% if p.virtual %}<div class="note" style="margin-bottom:14px"><b>Repuesto de la bodega virtual:</b> se vende como si hubiera unidades, pero no las hay físicamente. Las ventas usan el costo virtual ({{ p.costo_virtual|pesos if current_user.ve_costos else '—' }}) y quedan «por surtir». Cuando lo compres de verdad, pasa al inventario real con costo promedio y las ventas pendientes se surten solas con el costo real.</div>{% endif %}
 {% if pendientes %}<div class="card" style="margin-bottom:14px"><div class="card-head"><h2>Ventas por surtir</h2><span class="muted">vendidas desde la bodega virtual, falta comprarlas</span></div>
 <div class="table-wrap"><table><thead><tr><th>Venta</th><th>Fecha</th><th>Cliente</th><th class="num">Por surtir</th></tr></thead><tbody>

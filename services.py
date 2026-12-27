@@ -68,6 +68,33 @@ def _kardex(p, tipo, cantidad, costo, doc, doc_tipo, doc_id, usuario_id, nota=No
                               nota=(nota or "")[:255] or None))
 
 
+def corregir_costo(p, usuario, costo):
+    """Corrige el costo de un repuesto mal cargado y el de las ventas que salieron con ese costo errado.
+    No mueve existencias ni plata. Devuelve los folios de las ventas corregidas."""
+    costo = round(costo or 0)
+    if costo <= 0:
+        raise ErrorNegocio("Escribe el costo de compra correcto (mayor a 0).")
+    antes = p.costo_ref
+    if abs(antes - costo) < 0.5:
+        raise ErrorNegocio(f"«{p.nombre}» ya tiene ese costo.")
+    if p.virtual:
+        p.costo_virtual = costo
+    else:
+        p.costo_promedio = costo
+    p.ultimo_costo = costo
+    folios = []
+    for it in VentaItem.query.filter_by(producto_id=p.id).all():
+        if it.venta.anulada or (it.por_surtir or 0) > TOL or abs((it.costo_unitario or 0) - antes) > 0.5:
+            continue
+        it.costo_unitario = costo
+        it.venta.costo = round(sum(i.costo_unitario * i.cantidad for i in it.venta.items), 2)
+        if it.venta.folio not in folios:
+            folios.append(it.venta.folio)
+    _kardex(p, "corrige_costo", 0, costo, "Corrección de costo", "producto", p.id, usuario.id,
+            nota=f"Antes {pesos(antes)}" + (f" · ventas {', '.join(folios)}" if folios else ""))
+    return folios
+
+
 def entrada(p, cantidad, costo_unit, tipo, doc, doc_tipo, doc_id, usuario_id, nota=None, fecha=None,
             actualizar_ultimo=False):
     """Suma al inventario y recalcula el costo promedio."""

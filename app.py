@@ -3481,6 +3481,23 @@ def producto_detalle(pid):
                            pendientes=services.pendientes_por_surtir(p.id))
 
 
+@app.route("/productos/<int:pid>/costo", methods=["POST"])
+@requiere("admin")
+def producto_corregir_costo(pid):
+    p = get_or_404(Producto, pid)
+    try:
+        folios = services.corregir_costo(p, current_user, n(request.form.get("costo")))
+        msg = f"Costo de «{p.nombre}» corregido a {pesos(p.costo_ref)}." + (
+            f" Ventas corregidas: {', '.join(folios)}." if folios else " Ninguna venta tenía el costo anterior.")
+        avisar_cambio("Inventario", "Costo de un repuesto corregido", msg, url_for("producto_detalle", pid=p.id))
+        db.session.commit()
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("producto_detalle", pid=pid))
+
+
 @app.route("/productos/<int:pid>/kardex")
 @requiere("cajero", "bodega")
 def producto_kardex(pid):

@@ -49,6 +49,7 @@ Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 **Inventario**
 - El stock solo cambia dentro de `services.py`, normalmente con `entrada()` y `salida()`, que llevan el costo promedio ponderado. Todo cambio deja su línea en el kardex. No asignar `p.stock` desde una ruta.
 - El costo de compra incluye IVA y fletes. El local no cobra IVA en las ventas.
+- Un costo mal cargado lo corrige el administrador con `corregir_costo()` (ficha del repuesto): cambia el repuesto y las ventas que salieron con ese costo, sin mover stock ni plata.
 - Bodega virtual (`virtual=True`): se vende sin tener unidades y queda «por surtir»; al comprarlo pasa al inventario real.
 - Los pedidos web apartan stock; se descuenta al cobrarlos.
 
