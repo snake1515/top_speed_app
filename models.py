@@ -1291,6 +1291,16 @@ class Venta(db.Model):
         return max(round(self.neto - (self.pagado or 0)), 0)
 
     @property
+    def por_cobrar_envio(self):
+        """Lo que la transportadora debe cobrar (guía): el saldo más lo registrado con el medio «Crédito contraentrega»,
+        que deja la venta como pagada aunque la plata todavía no llega."""
+        if self.anulada:
+            return 0
+        sin_llegar = sum(p.valor or 0 for p in self.pagos
+                         if not p.anulado and p.medio and "contraentrega" in (p.medio.nombre or "").lower())
+        return max(round(self.saldo + sin_llegar), 0)
+
+    @property
     def ganancia(self):
         if self.anulada:
             return 0

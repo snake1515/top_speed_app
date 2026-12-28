@@ -65,7 +65,7 @@
   <div class="c">Salida: <b>{{ (v.envio_fecha or v.fecha).strftime('%d/%m/%Y') }}</b>{% if v.guia_externa %} · Guía transp.: <b>{{ v.guia_externa }}</b>{% endif %}</div>
 
   <div class="ce"><div class="l1">CONTRAENTREGA</div>
-    <div>MONTO A COBRAR</div><div class="monto">{{ v.saldo|pesos }}</div>
+    <div>MONTO A COBRAR</div><div class="monto">{{ v.por_cobrar_envio|pesos }}</div>
     {% if v.envio_mas_envio %}<div class="b" style="font-weight:800">+ MÁS ENVÍO</div>{% endif %}</div>
 
   <div class="sec">DESTINATARIO</div>
@@ -108,7 +108,7 @@
     <tr><td class="k">NOMBRE</td><td class="v">{{ nombre }}</td><td class="k" style="width:auto">CC / NIT</td><td class="v c">{{ cli_doc }}</td></tr>
     <tr><td class="k">CIUDAD</td><td class="v">{{ v.envio_ciudad|upper }}</td><td class="k" style="width:auto">TELÉFONO</td><td class="v c">{{ cli_tel }}</td></tr>
     <tr><td class="k">DIRECCIÓN</td><td colspan="3" class="v">{{ v.envio_direccion|upper }}</td></tr>
-    <tr><td class="k">NOTA</td><td class="v">{{ v.envio_nota or '' }}</td><td class="rojo">MONTO A COBRAR</td><td class="b c" style="font-size:22px">{{ v.saldo|pesos }}</td></tr>
+    <tr><td class="k">NOTA</td><td class="v">{{ v.envio_nota or '' }}</td><td class="rojo">MONTO A COBRAR</td><td class="b c" style="font-size:22px">{{ v.por_cobrar_envio|pesos }}</td></tr>
     <tr><td></td><td class="rojo" style="font-size:20px">CONTRAENTREGA</td><td></td><td class="b c" style="font-size:15px">{{ 'MÁS ENVÍO' if v.envio_mas_envio else 'ENVÍO INCLUIDO' }}</td></tr>
     <tr><td colspan="2" class="am">DATOS DE REMITENTE</td><td class="am">{{ cfg.guia_servicio }}</td><td class="am">{{ v.guia_transportadora or cfg.guia_transportadora }}</td></tr>
     <tr><td class="k">NOMBRE</td><td class="v">{{ cfg.guia_rem_nombre }}</td><td class="k" style="width:auto">CC / NIT</td><td class="v c">{{ cfg.guia_rem_doc }}</td></tr>
