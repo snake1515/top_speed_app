@@ -286,7 +286,7 @@
       <p class="note" style="margin:10px 0 6px;border-left-color:#c0392b;background:#fdecea">↩ <b>El cliente no recibió</b> ({{ v.ce_rechazo_fecha|fh }}): {{ v.ce_rechazo_motivo }}.
         La mercancía volvió al inventario. Flete a cargo de Moto Speed: {{ v.ce_flete|pesos if v.ce_flete else 'por definir (en Por aprobar)' }}.</p>
       {% else %}
-      <p style="margin:10px 0 6px">La transportadora le cobra <b>{{ v.saldo|pesos }}</b>{{ ' + envío' if v.envio_mas_envio }} a {{ v.cliente_nombre }} en <b>{{ v.envio_ciudad }}</b>. Cuando pague, regístralo como abono.</p>
+      <p style="margin:10px 0 6px">La transportadora le cobra <b>{{ v.por_cobrar_envio|pesos }}</b>{{ ' + envío' if v.envio_mas_envio }} a {{ v.cliente_nombre }} en <b>{{ v.envio_ciudad }}</b>. Cuando pague, regístralo como abono.</p>
       {% endif %}
       <div class="actions" style="margin-bottom:8px">
         <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id) }}" target="_blank">🧾 Guía en tirilla</a>
