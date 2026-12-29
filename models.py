@@ -1866,6 +1866,8 @@ ESTADOS_PROSPECTO = {"nuevo": "Nuevo", "contactado": "Contactado", "interesado":
 
 def tel_wa(numero):
     """Teléfono normalizado para WhatsApp (57 + 10 dígitos en Colombia). Vacío si no sirve."""
+    if str(numero or "").strip().startswith("@"):   # usuario de WhatsApp, no es un número
+        return ""
     d = "".join(ch for ch in (numero or "") if ch.isdigit())
     if len(d) == 10 and d.startswith("3"):
         d = "57" + d
@@ -1876,12 +1878,21 @@ def tel_wa(numero):
     return d
 
 
+def usuario_wa(texto):
+    """Usuario de WhatsApp («@nombre») en minúsculas, para quien no muestra su número. Vacío si no sirve."""
+    t = str(texto or "").strip().lower()
+    u = t[1:]
+    if t.startswith("@") and 3 <= len(u) <= 35 and all(ch.isalnum() or ch in "._" for ch in u):
+        return t
+    return ""
+
+
 class Prospecto(db.Model):
     """Contactos que llegaron por las campañas de redes (Facebook/Instagram) y aún no son clientes."""
     __tablename__ = "ts_prospectos"
     id = db.Column(db.Integer, primary_key=True)
     nombre = db.Column(db.String(140))
-    telefono = db.Column(db.String(40), nullable=False)
+    telefono = db.Column(db.String(40), nullable=False)   # celular o, si no se conoce, su usuario de WhatsApp (@…)
     tel_norm = db.Column(db.String(20), index=True)
     moto = db.Column(db.String(80))
     interes = db.Column(db.String(120))      # llantas, kit de arrastre…

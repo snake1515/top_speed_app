@@ -7,7 +7,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="form-row">
     <div class="field"><label>Nombre</label><input class="input" name="nombre" value="{{ p.nombre or '' }}"></div>
-    <div class="field"><label>Celular / WhatsApp *</label><input class="input" name="telefono" value="{{ p.telefono or '' }}" required inputmode="tel"></div>
+    <div class="field"><label>Celular o usuario de WhatsApp *</label><input class="input" name="telefono" value="{{ p.telefono or '' }}" required placeholder="3001234567 o @usuario"></div>
   </div>
   <div class="form-row">
     <div class="field"><label>Moto</label><input class="input" name="moto" value="{{ p.moto or '' }}" list="motos-lista"><datalist id="motos-lista">{% for m in motos %}<option value="{{ m }}">{% endfor %}</datalist></div>

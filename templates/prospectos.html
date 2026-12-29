@@ -23,7 +23,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-row">
       <div class="field"><label>Archivo Excel o CSV</label><input class="input" type="file" name="archivo" accept=".xlsx,.csv">
-        <div class="hint">Debe tener una columna de <b>celular</b>. También reconoce nombre, moto, interés, campaña y notas. Sirve el archivo que descargas de los formularios de Facebook. <a href="{{ url_for('prospectos_plantilla') }}">Descargar plantilla</a>.</div></div>
+        <div class="hint">Debe tener una columna de <b>celular</b> o, si no se ve el número, de <b>usuario</b> de WhatsApp (@…). También reconoce nombre, moto, interés, campaña y notas. Sirve el archivo que descargas de los formularios de Facebook. <a href="{{ url_for('prospectos_plantilla') }}">Descargar plantilla</a>.</div></div>
       <div class="field"><label>…o pega la lista</label><textarea class="input" name="texto" rows="4" placeholder="Juan Pérez, 3001234567, GN125, llantas&#10;María, 3159876543, CB125F"></textarea>
         <div class="hint">Una persona por línea: nombre, celular, moto, interés.</div></div>
     </div>
@@ -64,13 +64,17 @@
         <td><form method="post" action="{{ url_for('prospecto_form', pid=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="solo_estado" value="1">
           <select class="input" name="estado" onchange="this.form.submit()" style="padding:4px 6px;font-size:.85rem">{% for k, v in estados.items() %}<option value="{{ k }}" {{ 'selected' if p.estado == k }}>{{ v }}</option>{% endfor %}</select></form></td>
         <td class="ult">{% if p.ultimo_envio %}{{ p.ultimo_envio|f }}<br><small class="muted">{{ p.envios }} mensaje(s)</small>{% else %}<small class="muted">nunca</small>{% endif %}</td>
-        <td>{% if not p.no_contactar %}<button class="btn wa sm" type="button" data-p="{{ p.id }}" data-tel="{{ p.tel_norm or tel_wa(p.telefono) }}" data-msg="{{ mensajes[p.id] }}">WhatsApp</button>{% endif %}</td></tr>
+        <td>{% if p.no_contactar %}{% elif p.tel_norm or tel_wa(p.telefono) %}<button class="btn wa sm" type="button" data-p="{{ p.id }}" data-tel="{{ p.tel_norm or tel_wa(p.telefono) }}" data-msg="{{ mensajes[p.id] }}">WhatsApp</button>{% else %}<button class="btn sec sm" type="button" data-usuario="{{ p.telefono }}" title="No muestra su número: copia el usuario y búscalo en WhatsApp">Copiar usuario</button>{% endif %}</td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% else %}<p class="empty">{{ 'No hay prospectos con esos filtros.' if request.args else 'Todavía no hay prospectos. Cárgalos arriba desde Excel o pegando la lista.' }}</p>{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}<script>
+document.querySelectorAll('[data-usuario]').forEach(b => b.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(b.dataset.usuario); b.textContent = '✓ Copiado'; setTimeout(() => b.textContent = 'Copiar usuario', 1800); }
+  catch (e) { prompt('Copia el usuario:', b.dataset.usuario); }
+}));
 document.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', async () => {
   abrirWA(b.dataset.tel, b.dataset.msg);
   const j = await postJSON('{{ url_for('prospecto_contactado', pid=0) }}'.replace('/0/', '/' + b.dataset.p + '/'), {});

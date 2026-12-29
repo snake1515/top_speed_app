@@ -5,7 +5,7 @@ from datetime import timedelta
 from sqlalchemy import or_
 
 from models import (Cliente, Producto, Promo, PromoEnvio, Prospecto, Recordatorio, Venta, VentaItem, ahora, config, db,
-                    normalizar, tel_wa)
+                    normalizar, tel_wa, usuario_wa)
 
 
 # ------------------------------------------------------------------ recordatorios
@@ -117,6 +117,7 @@ COLUMNAS = {
     "nombre": ["nombre", "name", "cliente", "contacto", "nombre completo", "full name", "full_name"],
     "telefono": ["telefono", "teléfono", "celular", "whatsapp", "numero", "número", "phone", "phone number",
                  "phone_number", "movil", "móvil", "tel"],
+    "usuario": ["usuario", "usuario de whatsapp", "usuario whatsapp", "username"],
     "moto": ["moto", "modelo", "modelo de moto", "referencia moto", "vehiculo", "vehículo"],
     "interes": ["interes", "interés", "producto", "le interesa", "busca", "necesita"],
     "campana": ["campana", "campaña", "campaign", "campaign_name", "origen", "anuncio", "ad_name"],
@@ -154,7 +155,7 @@ def filas_de_excel(archivo):
     if not filas:
         return []
     mapa = {i: _campo(h) for i, h in enumerate(filas[0])}
-    if "telefono" not in mapa.values():
+    if not {"telefono", "usuario"} & set(mapa.values()):
         # sin encabezados: se toma la columna que parezca teléfono y la de texto como nombre
         mapa = {}
         for i, x in enumerate(filas[0]):
@@ -189,7 +190,7 @@ def filas_de_texto(texto):
         d = {}
         resto = []
         for x in partes:
-            if not d.get("telefono") and tel_wa(x):
+            if not d.get("telefono") and (tel_wa(x) or usuario_wa(x)):
                 d["telefono"] = x
             else:
                 resto.append(x)
@@ -201,21 +202,28 @@ def filas_de_texto(texto):
 
 
 def importar_prospectos(filas, campana="", interes="", moto=""):
+    """Cada persona se reconoce por su celular o, si no lo muestra, por su usuario de WhatsApp (@…)."""
     nuevos = actualizados = sin_tel = 0
-    existentes = {p.tel_norm: p for p in Prospecto.query.all() if p.tel_norm}
+    existentes = {(p.tel_norm or usuario_wa(p.telefono)): p for p in Prospecto.query.all()}
+    existentes.pop("", None)
     compradores = {tel_wa(t) for (t,) in db.session.query(Cliente.telefono).filter(Cliente.telefono.isnot(None))}
     compradores |= {tel_wa(t) for (t,) in db.session.query(Venta.cliente_tel)
                     .filter(Venta.cliente_tel.isnot(None), Venta.estado != "anulada").distinct()}
     for d in filas:
         norm = tel_wa(d.get("telefono"))
-        if not norm:
+        usuario = usuario_wa(d.get("usuario")) or usuario_wa(d.get("telefono"))
+        clave = norm or usuario
+        if not clave:
             sin_tel += 1
             continue
-        p = existentes.get(norm)
+        p = existentes.get(clave)
+        if p is None and norm and usuario in existentes:   # estaba por su usuario y ya se conoce el celular
+            p = existentes[norm] = existentes.pop(usuario)
+            p.telefono, p.tel_norm = d["telefono"][:40], norm
         if p is None:
-            p = Prospecto(telefono=d["telefono"][:40], tel_norm=norm, estado="nuevo")
+            p = Prospecto(telefono=d["telefono"][:40] if norm else usuario, tel_norm=norm or None, estado="nuevo")
             db.session.add(p)
-            existentes[norm] = p
+            existentes[clave] = p
             nuevos += 1
             if norm in compradores:
                 p.estado = "cliente"

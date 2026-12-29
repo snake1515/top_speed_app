@@ -7565,7 +7565,7 @@ def robots():
 
 
 # ================================================= clientes y promos: recordatorios, prospectos de redes, promociones
-from models import ESTADOS_PROSPECTO, Promo, PromoEnvio, Prospecto, Recordatorio, tel_wa  # noqa: E402
+from models import ESTADOS_PROSPECTO, Promo, PromoEnvio, Prospecto, Recordatorio, tel_wa, usuario_wa  # noqa: E402
 
 
 @app.route("/recordatorios")
@@ -7686,14 +7686,14 @@ def prospectos_importar():
         flash(f"No pude leer el archivo: {e}. Súbelo como .xlsx o .csv.", "err")
         return redirect(url_for("prospectos"))
     if not filas:
-        flash("No encontré contactos. Sube un Excel con una columna de celular o pega la lista.", "err")
+        flash("No encontré contactos. Sube un Excel con una columna de celular o de usuario, o pega la lista.", "err")
         return redirect(url_for("prospectos"))
     nuevos, act, sin_tel = crm.importar_prospectos(filas, campana=(f.get("campana") or "").strip(),
                                                    interes=(f.get("interes") or "").strip(),
                                                    moto=(f.get("moto") or "").strip())
     db.session.commit()
     flash(f"Prospectos: {nuevos} nuevo(s), {act} ya estaban (se actualizaron)"
-          + (f", {sin_tel} fila(s) sin celular válido se saltaron" if sin_tel else "") + ".", "ok")
+          + (f", {sin_tel} fila(s) sin celular ni usuario válido se saltaron" if sin_tel else "") + ".", "ok")
     if nuevos:
         avisar_cambio("Prospectos", f"{nuevos} prospecto(s) de redes cargados",
                       f"Campaña: {f.get('campana') or '—'} · Interés: {f.get('interes') or '—'}", url_for("prospectos"))
@@ -7716,13 +7716,15 @@ def prospecto_form(pid=None):
             return redirect(request.referrer or url_for("prospectos"))
         tel = (f.get("telefono") or "").strip()[:40]
         norm = tel_wa(tel)
-        otro = Prospecto.query.filter(Prospecto.tel_norm == norm, Prospecto.id != (p.id or 0)).first() if norm else None
-        if not norm:
-            flash("Escribe un celular válido (10 dígitos).", "err")
+        usuario = "" if norm else usuario_wa(tel)
+        igual = Prospecto.tel_norm == norm if norm else db.func.lower(Prospecto.telefono) == usuario
+        otro = Prospecto.query.filter(igual, Prospecto.id != (p.id or 0)).first() if norm or usuario else None
+        if not norm and not usuario:
+            flash("Escribe un celular válido (10 dígitos) o el usuario de WhatsApp con @.", "err")
         elif otro:
-            flash(f"Ese celular ya está en los prospectos ({otro.nombre or otro.telefono}).", "err")
+            flash(f"Ese {'celular' if norm else 'usuario'} ya está en los prospectos ({otro.nombre or otro.telefono}).", "err")
         else:
-            p.telefono, p.tel_norm = tel, norm
+            p.telefono, p.tel_norm = (tel, norm) if norm else (usuario, None)
             for campo, largo in (("nombre", 140), ("moto", 80), ("interes", 120), ("campana", 120), ("notas", 300)):
                 setattr(p, campo, (f.get(campo) or "").strip()[:largo] or None)
             p.estado = f.get("estado") if f.get("estado") in ESTADOS_PROSPECTO else "nuevo"
