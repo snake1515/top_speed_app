@@ -104,6 +104,8 @@ class Usuario(UserMixin, db.Model):
     activo = db.Column(db.Boolean, nullable=False, default=True)
     creado = db.Column(db.DateTime, default=ahora)
     ultimo_ingreso = db.Column(db.DateTime)
+    # solo aplica al cajero / vendedor: apagado, trabaja con la app completa en vez de «Mi caja»
+    caja_facil = db.Column(db.Boolean, default=True)
 
     def set_password(self, clave):
         self.password_hash = generate_password_hash(clave)

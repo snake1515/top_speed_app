@@ -5576,6 +5576,7 @@ def usuario_form(uid=None):
             db.session.rollback()
         else:
             u.rol, u.activo = rol, activo
+            u.caja_facil = bool(f.get("caja_facil"))
             if clave:
                 u.set_password(clave)
             db.session.add(u)
@@ -6274,7 +6275,7 @@ def usa_caja_facil(usuario=None):
         return False
     if u.rol == "desarrollador":
         return bool(session.get("vista_cajero"))
-    return u.rol == "cajero" and config().caja_facil is not False
+    return u.rol == "cajero" and u.caja_facil is not False and config().caja_facil is not False
 
 
 @app.route("/dev/vista/<modo>")

@@ -8,6 +8,8 @@
   <div class="field"><label>Usuario para entrar</label><input class="input mono" name="usuario" value="{{ u.usuario or '' }}" required autocomplete="off"></div>
   <div class="field"><label>Rol</label><select class="input" name="rol">{% for k, v in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if u.rol == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div class="field"><label>{{ 'Nueva clave (déjala vacía para no cambiarla)' if u.id else 'Clave' }}</label><input class="input" type="password" name="clave" minlength="6" {{ '' if u.id else 'required' }} autocomplete="new-password"></div>
+  <label class="check" style="margin-bottom:4px"><input type="checkbox" name="caja_facil" value="1" {{ 'checked' if u.caja_facil is not false }}> Usar caja fácil («Mi caja»)</label>
+  <p class="hint" style="margin:0 0 12px">Solo aplica al rol Cajero / vendedor. Si la desmarcas, este usuario trabaja con la app completa.{% if cfg.caja_facil is false %} <b>Ahora está apagada para todos en la configuración de caja.</b>{% endif %}</p>
   {% if u.id %}<label class="check" style="margin-bottom:12px"><input type="checkbox" name="activo" value="1" {{ 'checked' if u.activo }}> Activo (puede entrar)</label>{% endif %}
   <button class="btn">Guardar</button> <a class="btn sec" href="{{ url_for('usuarios') }}">Cancelar</a>
 </form>

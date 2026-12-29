@@ -29,7 +29,7 @@ App de gestión de un almacén de repuestos de moto: POS, caja, inventario, comp
 Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 - POS: `pos.html`. Venta: `venta_detalle.html`, `venta_editar.html`.
 - Caja completa (administrador): `caja.html`, `caja_mayor.html`, rutas `/caja` y `/caja-mayor`.
-- «Mi caja», la sencilla del cajero: `caja_facil.html`, rutas `/mi-caja`, funciones `caja_facil*`.
+- «Mi caja», la sencilla del cajero: `caja_facil.html`, rutas `/mi-caja`, funciones `caja_facil*`. Se apaga para todos (configuración de caja) o por usuario (`Usuario.caja_facil`).
 - Estilos: `static/style.css` (panel) y `static/tienda.css` (tienda). Sin conexión: `static/sw.js`.
 
 **Catálogo rápido** (`catalogo/`): sitio estático en Render que publica la rama `catalogo`, armada por `.github/workflows/catalogo.yml` desde `/catalogo.json` (solo datos públicos: nunca costos ni existencias exactas). No editar la rama `catalogo` a mano. El buscador está en `static/buscar.js` (catálogo y POS sin conexión) y `buscador.py` (POS, Mi caja, preventa): cambiarlos juntos. Las llantas se buscan por una, dos o tres medidas (ancho/perfil-rin), leídas del nombre. `catalogo/imagen.js` arma la imagen de los resultados para enviar por WhatsApp (botón «Enviar como imagen»). `/` y `/tienda` sin parámetros redirigen al catálogo. El pedido llega a la tienda (`?pedido=1`) como `#agregar=id.variante.cantidad`. Si cambia qué muestra `tienda()`, revisar `datos_catalogo()`.
