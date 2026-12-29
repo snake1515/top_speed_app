@@ -225,7 +225,7 @@ def importar_prospectos(filas, campana="", interes="", moto=""):
             db.session.add(p)
             existentes[clave] = p
             nuevos += 1
-            if norm in compradores:
+            if norm and norm in compradores:
                 p.estado = "cliente"
         else:
             actualizados += 1
