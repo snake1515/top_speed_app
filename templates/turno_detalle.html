@@ -11,12 +11,12 @@
   <div class="card-head"><h2>🔧 Caja reabierta para ajustes</h2>
     {% if es_admin %}<form method="post" action="{{ url_for('turno_recerrar', tid=t.id) }}" class="no-print"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ok">✔ Volver a cerrar la caja</button></form>{% endif %}</div>
   <p class="muted" style="margin:0 0 10px">Reabierta por {{ t.reabierto_por.nombre if t.reabierto_por else '' }} · {{ t.reabierto_en|fh }} · {{ t.motivo_reapertura }}<br>
-    <b>El efectivo está bloqueado:</b> la base, el efectivo contado ({{ t.efectivo_contado|pesos }}) y el cuadre de efectivo no cambian. Solo se ajustan transferencias, Nequi, tarjeta y demás medios.</p>
+    La base y el efectivo contado ({{ t.efectivo_contado|pesos }}) no cambian. Un ajuste en <b>efectivo</b> cambia lo que «debía haber»: si <b>sale</b> dinero baja el faltante; si <b>entra</b>, lo sube.</p>
   {% if es_admin %}
   <form method="post" action="{{ url_for('turno_ajuste', tid=t.id) }}" class="form-row no-print" style="grid-template-columns:1fr 1fr 1fr 2fr auto;align-items:end">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="field"><label>Ajuste</label><select class="input" name="tipo"><option value="ingreso">Entra dinero</option><option value="egreso">Sale dinero</option></select></div>
-    <div class="field"><label>Medio</label><select class="input" name="medio_id">{% for m in medios_no_ef %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Medio</label><select class="input" name="medio_id">{% for m in medios_ajuste|sort(attribute="es_efectivo") %}<option value="{{ m.id }}">{{ m.nombre }}</option>{% endfor %}</select></div>
     <div class="field"><label>Valor</label><input class="input" name="valor" inputmode="numeric" required></div>
     <div class="field"><label>Motivo</label><input class="input" name="motivo" placeholder="Ej. transferencia Nequi que no se registró" required></div>
     <div class="field"><button class="btn">Registrar ajuste</button></div>

@@ -2816,6 +2816,7 @@ def turno_detalle(tid):
                            es_ultima=(Turno.query.order_by(Turno.id.desc()).first().id == t.id),
                            devueltas=Venta.query.filter(Venta.turno_id == t.id, Venta.cambio > 0).order_by(Venta.fecha).all(),
                            hay_abierta=turno_abierto() is not None,
+                           medios_ajuste=MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all(),
                            medios_no_ef=[m for m in MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
                                          if not m.es_efectivo])
 
@@ -2840,7 +2841,7 @@ def turno_reabrir(tid):
         services.reabrir_turno_ajuste(t, current_user, request.form.get("motivo"))
         avisar_cambio("Caja", f"Caja #{t.numero} reabierta para ajustes", t.motivo_reapertura,
                       url_for("turno_detalle", tid=t.id))
-        return f"Caja #{t.numero} reabierta para ajustes. El efectivo queda bloqueado; al terminar, vuelve a cerrarla."
+        return f"Caja #{t.numero} reabierta para ajustes. Al terminar, vuelve a cerrarla."
     return _turno_accion(tid, accion, "")
 
 

@@ -477,19 +477,23 @@ def _exigir_ajuste(t):
 
 
 def ajuste_turno(t, usuario, tipo, valor, medio, motivo):
-    """Entrada o salida de ajuste en una caja reabierta. Nunca en efectivo."""
+    """Entrada o salida de ajuste en una caja reabierta. En efectivo cambia lo que «debía haber» y la
+    diferencia; lo contado al cierre no se toca."""
     _exigir_ajuste(t)
     if tipo not in ("ingreso", "egreso"):
         raise ErrorNegocio("Elige si el ajuste mete o saca dinero.")
     if medio is None:
         raise ErrorNegocio("Elige el medio.")
-    if medio.es_efectivo:
-        raise ErrorNegocio("La caja reabierta no permite modificar el efectivo. Haz el ajuste de efectivo en la caja abierta de hoy.")
     motivo = (motivo or "").strip()
     if len(motivo) < 5:
         raise ErrorNegocio("Escribe el motivo del ajuste.")
     m = mov_caja(tipo, valor, medio, f"Ajuste (caja reabierta): {motivo}"[:200], "ajuste", None, usuario.id, turno=t)
-    _log_turno(t, usuario, f"{'entrada' if tipo == 'ingreso' else 'salida'} de ajuste {pesos(round(valor))} en {medio.nombre} · {motivo}")
+    cambio = ""
+    if medio.es_efectivo:
+        t.efectivo_esperado = round((t.efectivo_esperado or 0) + (m.valor if tipo == "ingreso" else -m.valor))
+        t.diferencia = round((t.efectivo_contado or 0) - t.efectivo_esperado)
+        cambio = f" · la diferencia queda en {pesos(t.diferencia)}"
+    _log_turno(t, usuario, f"{'entrada' if tipo == 'ingreso' else 'salida'} de ajuste {pesos(round(valor))} en {medio.nombre} · {motivo}{cambio}")
     return m
 
 
