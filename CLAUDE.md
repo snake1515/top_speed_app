@@ -51,7 +51,7 @@ Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 - El costo de compra incluye IVA y fletes. El local no cobra IVA en las ventas.
 - Un costo mal cargado lo corrige el administrador con `corregir_costo()` (ficha del repuesto): cambia el repuesto y las ventas que salieron con ese costo, sin mover stock ni plata.
 - Bodega virtual (`virtual=True`): se vende sin tener unidades y queda «por surtir»; al comprarlo pasa al inventario real.
-- Toma física (`/toma-fisica`): contar no mueve stock; al aplicarla el administrador, `aplicar_toma()` ajusta solo la diferencia contra la existencia que había al contar.
+- Toma física (`/toma-fisica`): contar no mueve stock; el administrador hace desde ahí el egreso (faltantes) y el ingreso (sobrantes), en documentos separados, con `ajustar_toma()`: ajusta solo la diferencia contra la existencia que había al contar.
 - Los pedidos web apartan stock; se descuenta al cobrarlos.
 
 **Dinero**

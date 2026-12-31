@@ -2539,6 +2539,8 @@ def contar_toma(usuario, tid, item_id, texto):
     it = TomaItem.query.filter_by(id=item_id, toma_id=tid).first()
     if it is None:
         raise ErrorNegocio("Ese repuesto no está en esta toma.")
+    if it.ajustado:
+        raise ErrorNegocio(f"«{it.producto.nombre}» ya se ajustó en esta toma. Para recontarlo, anula ese ajuste o haz otra toma.")
     texto = str(texto if texto is not None else "").strip().replace(",", ".")
     if not texto:
         it.fisico = it.sistema = it.contado_fecha = it.contado_por_id = None
@@ -2564,25 +2566,36 @@ def agregar_a_toma(tid, producto):
     return it
 
 
-def aplicar_toma(usuario, tid):
-    """Lleva al inventario las diferencias de lo contado. Ajusta la diferencia (no pisa la existencia), así lo que
-    se vendió o compró después de contar sigue bien. Lo que no se contó no cambia."""
+def ajustar_toma(usuario, tid, clase):
+    """Ajuste de inventario por toma física: «egreso» saca los faltantes e «ingreso» entra los sobrantes, cada uno en
+    su documento. Ajusta la diferencia (no pisa la existencia), así lo que se vendió o compró después de contar sigue
+    bien. Lo que no se contó no cambia y lo ya ajustado no se repite."""
     t = _toma_abierta(tid)
-    if not any(i.fisico is not None for i in t.items):
-        raise ErrorNegocio("Todavía no has contado ningún repuesto.")
-    for motivo, campo, signo in (("conteo_sobra", "ajuste_sobra_id", 1), ("conteo_falta", "ajuste_falta_id", -1)):
-        lineas = [{"producto_id": i.producto_id, "cantidad": abs(i.diferencia)} for i in t.items
-                  if i.fisico is not None and i.diferencia * signo > TOL]
-        if lineas:
-            a = registrar_ajuste(usuario, motivo, lineas, f"Toma física {t.folio}")
-            db.session.flush()
-            setattr(t, campo, a.id)
-    t.estado, t.cerrada_fecha, t.cerrada_por_id = "aplicada", ahora(), usuario.id
+    if clase not in ("egreso", "ingreso"):
+        raise ErrorNegocio("Elige si es egreso por faltantes o ingreso por sobrantes.")
+    signo = 1 if clase == "ingreso" else -1
+    items = [i for i in t.items if i.fisico is not None and not i.ajustado and i.diferencia * signo > TOL]
+    if not items:
+        raise ErrorNegocio(f"No hay {'sobrantes' if clase == 'ingreso' else 'faltantes'} por ajustar.")
+    a = registrar_ajuste(usuario, f"toma_{clase}", [{"producto_id": i.producto_id, "cantidad": abs(i.diferencia)} for i in items],
+                         f"Toma física {t.folio}")
+    db.session.flush()
+    for i in items:
+        i.ajuste_id = a.id
+    return a
+
+
+def terminar_toma(usuario, tid):
+    """Cierra la toma. No mueve inventario: los ajustes se hacen antes."""
+    t = _toma_abierta(tid)
+    t.estado, t.cerrada_fecha, t.cerrada_por_id = "terminada", ahora(), usuario.id
     return t
 
 
 def descartar_toma(usuario, tid):
     t = _toma_abierta(tid)
+    if any(i.ajustado for i in t.items):
+        raise ErrorNegocio("Esta toma ya tiene ajustes de inventario: termínala, o anula primero esos ajustes.")
     t.estado, t.cerrada_fecha, t.cerrada_por_id = "descartada", ahora(), usuario.id
     return t
 

@@ -51,6 +51,8 @@ MOTIVOS_AJUSTE = {
     "inicial": ("Inventario inicial", "entrada"),
     "conteo_sobra": ("Conteo físico: sobrante", "entrada"),
     "conteo_falta": ("Conteo físico: faltante", "salida"),
+    "toma_egreso": ("Ajuste por toma física: egreso (faltantes)", "salida"),
+    "toma_ingreso": ("Ajuste por toma física: ingreso (sobrantes)", "entrada"),
     "danio": ("Repuesto dañado", "salida"),
     "garantia": ("Enviado a garantía al proveedor", "salida"),
     "garantia_vuelve": ("Regresa de garantía", "entrada"),
@@ -1181,7 +1183,7 @@ class AjusteItem(db.Model):
 
 class TomaFisica(db.Model):
     """Toma física de inventario: se cuenta lo que hay y se compara con el sistema. Contar no mueve inventario;
-    al aplicarla el administrador, las diferencias salen como ajustes (sobrante y faltante)."""
+    el administrador hace los ajustes por separado: egreso (faltantes) e ingreso (sobrantes)."""
     __tablename__ = "ts_tomas_fisicas"
     id = db.Column(db.Integer, primary_key=True)
     numero = db.Column(db.Integer, nullable=False)
@@ -1213,6 +1215,12 @@ class TomaItem(db.Model):
     sistema = db.Column(db.Float)        # existencia en el sistema en el momento de contar
     contado_fecha = db.Column(db.DateTime)
     contado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    ajuste_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))   # ajuste que ya llevó la diferencia al inventario
+    ajuste = db.relationship("Ajuste")
+
+    @property
+    def ajustado(self):
+        return self.ajuste is not None and not self.ajuste.anulado
 
     @property
     def diferencia(self):

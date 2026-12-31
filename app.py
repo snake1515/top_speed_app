@@ -4795,7 +4795,7 @@ def ajuste_nuevo():
         except ErrorNegocio as e:
             db.session.rollback()
             errores_flash(e)
-    return render_template("ajuste_form.html", motivos=MOTIVOS_AJUSTE, pre=precarga_producto())
+    return render_template("ajuste_form.html", motivos={k: m for k, m in MOTIVOS_AJUSTE.items() if not k.startswith("toma_")}, pre=precarga_producto())
 
 
 @app.route("/ajustes/<int:aid>")
@@ -4821,7 +4821,7 @@ def ajuste_anular(aid):
 # ============================================================ toma física de inventario
 def _items_toma(t):
     from models import TomaItem
-    items = (TomaItem.query.options(db.joinedload(TomaItem.producto).joinedload(Producto.categoria))
+    items = (TomaItem.query.options(db.joinedload(TomaItem.producto).joinedload(Producto.categoria), db.joinedload(TomaItem.ajuste))
              .filter_by(toma_id=t.id).all())
     return sorted(items, key=lambda i: ((i.producto.categoria.nombre if i.producto.categoria else "zz").lower(), i.producto.nombre.lower()))
 
@@ -4871,7 +4871,10 @@ def existencias_pdf():
 def toma_detalle(tid):
     from models import TomaFisica
     t = get_or_404(TomaFisica, tid)
-    return render_template("toma_detalle.html", t=t, items=_items_toma(t), normalizar=normalizar)
+    items = _items_toma(t)
+    ids = {i.ajuste_id for i in items if i.ajuste_id} | {x for x in (t.ajuste_sobra_id, t.ajuste_falta_id) if x}
+    docs = Ajuste.query.filter(Ajuste.id.in_(ids)).order_by(Ajuste.id).all() if ids else []
+    return render_template("toma_detalle.html", t=t, items=items, docs=docs, normalizar=normalizar)
 
 
 @app.route("/toma-fisica/<int:tid>/pdf")
@@ -4916,14 +4919,22 @@ def toma_agregar(tid):
 @app.route("/toma-fisica/<int:tid>/cerrar", methods=["POST"])
 @requiere("admin")
 def toma_cerrar(tid):
-    """Aplica las diferencias al inventario o descarta la toma (solo administrador)."""
+    """Hace los ajustes de la toma (egreso por faltantes o ingreso por sobrantes), la termina o la descarta."""
+    accion = request.form.get("accion")
     try:
+        if accion in ("egreso", "ingreso"):
+            a = services.ajustar_toma(current_user, tid, accion)
+            msg = f"{a.motivo_nombre} A-{a.numero:05d}: {len(a.items)} repuesto(s)."
+            avisar_cambio("Toma física", f"Ajuste A-{a.numero:05d}", msg, url_for("ajuste_detalle", aid=a.id))
+            db.session.commit()
+            flash(msg, "ok")
+            return redirect(url_for("toma_detalle", tid=tid))
         if request.form.get("accion") == "descartar":
             t = services.descartar_toma(current_user, tid)
             msg = f"Toma física {t.folio} descartada: el inventario no cambió."
         else:
-            t = services.aplicar_toma(current_user, tid)
-            msg = f"Toma física {t.folio} aplicada: el inventario quedó con lo contado."
+            t = services.terminar_toma(current_user, tid)
+            msg = f"Toma física {t.folio} terminada."
         avisar_cambio("Toma física", t.folio, msg, url_for("toma_detalle", tid=tid))
         db.session.commit()
         flash(msg, "ok")
