@@ -263,6 +263,21 @@ def indicadores(desde, hasta):
     }
 
 
+def forma_pago(v):
+    """Cómo se pagó una venta: «Efectivo», «Efectivo $10.000 + BOLD $5.000», «Crédito (debe $8.000)»."""
+    p = lambda x: "$" + f"{round(x):,}".replace(",", ".")
+    medios = defaultdict(float)
+    for pago in v.pagos:
+        if not pago.anulado:
+            medios[pago.medio.nombre] += pago.valor
+    partes = [f"{m} {p(x)}" for m, x in medios.items()]
+    if v.saldo:
+        partes.append(f"Crédito (debe {p(v.saldo)})")
+    elif len(medios) == 1:
+        partes = list(medios)
+    return " + ".join(partes) or "Sin pago registrado"
+
+
 def resumen_dia(dia):
     """Todo lo de un día, con detalle: ventas, plata que entró, compras, pagos a proveedores y gastos."""
     from models import Compra, ManoObra, PagoCompra, PagoVenta
@@ -289,7 +304,7 @@ def resumen_dia(dia):
                                 Gasto.anulado.is_(False)).order_by(Gasto.fecha).all()
     nominas = PagoNomina.query.filter(PagoNomina.fecha_pago == dia, PagoNomina.anulada.is_(False)).all()
     return {
-        "dia": dia, "r": r, "ventas": ventas, "ingresos": sorted(ingresos.items(), key=lambda x: -x[1]),
+        "dia": dia, "r": r, "ventas": ventas, "formas": {v.id: forma_pago(v) for v in ventas}, "ingresos": sorted(ingresos.items(), key=lambda x: -x[1]),
         "por_cobrar": por_cobrar, "extras": extras, "mano_obra": mano_obra,
         "total_ingresos": sum(ingresos.values()) + sum(m.valor for m in extras),
         "compras": compras, "total_compras": sum(c.total for c in compras), "saldo_compras": sum(c.saldo for c in compras),
@@ -306,6 +321,7 @@ def texto_dia(d, negocio):
     lineas = [f"*{negocio} – Resumen del {d['dia'].strftime('%d/%m/%Y')}*", "",
               f"*Ventas: {p(d['r']['ventas_netas'])}* ({d['r']['num_ventas']})"]
     for v in d["ventas"]:
+        lineas.append(f"_{v.folio} · {d['formas'][v.id]}_")
         for it in v.items:
             lineas.append(f"• {c(it.cantidad)} × {it.nombre}: {p(it.total)}")
     lineas += ["", f"*Ingresos: {p(d['total_ingresos'])}*"]
