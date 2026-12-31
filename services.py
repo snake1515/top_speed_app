@@ -497,6 +497,63 @@ def ajuste_turno(t, usuario, tipo, valor, medio, motivo):
     return m
 
 
+def corregir_contado(t, usuario, contado, motivo):
+    """El efectivo de una caja reabierta se contó mal: se corrige lo contado, la diferencia y lo que debió pasar
+    a la caja mayor (todo lo contado por encima de la base)."""
+    from models import MovCajaMayor
+    _exigir_ajuste(t)
+    contado = round(contado)
+    motivo = (motivo or "").strip()
+    if contado < 0:
+        raise ErrorNegocio("El efectivo contado no puede ser negativo.")
+    if len(motivo) < 5:
+        raise ErrorNegocio("Escribe por qué se corrige el contado.")
+    antes = round(t.efectivo_contado or 0)
+    if contado == antes:
+        raise ErrorNegocio(f"El contado ya es {pesos(antes)}.")
+    cfg = config()
+    if cfg.caja_mayor_auto is not False:
+        ef = efectivo()
+        traslados = MovCaja.query.filter_by(turno_id=t.id, anulado=False, tipo="egreso", medio_id=ef.id,
+                                            concepto="Traslado automático a caja mayor (cierre)").all()
+        cambio = max(contado - round(cfg.caja_base_meta or 0), 0) - round(sum(m.valor for m in traslados))
+        mc = traslados[0] if traslados else None
+        mm = db.session.get(MovCajaMayor, mc.ref_id) if mc and mc.ref_id else None
+        if mm is not None and mm.anulado:
+            mm = None
+        if cambio < 0:    # se había pasado de más a la caja mayor: se le quita
+            if mm is None or mc.valor < -cambio - 0.5:
+                raise ErrorNegocio("No se encontró el traslado a la caja mayor de esta caja para corregirlo.")
+            saldo = saldos_caja_mayor().get(ef.id, {}).get("saldo", 0)
+            if -cambio > saldo + 0.5:
+                raise ErrorNegocio(f"En la caja mayor solo hay {pesos(saldo)} en efectivo; no se pueden quitar {pesos(-cambio)}.")
+            mc.valor += cambio
+            mm.valor += cambio
+            if round(mc.valor) <= 0:
+                mc.anulado = True
+                mm.anulado = True
+        elif cambio > 0:
+            if mm is not None:
+                if cambio > resumen_turno(t)["efectivo_esperado"] + 0.5:
+                    raise ErrorNegocio("Lo contado supera lo que debía haber en la caja. Registra primero la entrada que falta.")
+                mc.valor += cambio
+                mm.valor += cambio
+            else:
+                mc = mov_caja("egreso", cambio, ef, "Traslado automático a caja mayor (cierre)", "caja_mayor", None,
+                              usuario.id, turno=t)
+                mm = MovCajaMayor(tipo="entrada", valor=cambio, medio=ef, origen="traslado", mov_caja_id=mc.id,
+                                  turno_id=t.id, fecha=t.cierre or ahora(),
+                                  concepto=f"Traslado automático al cerrar la caja #{t.numero}", usuario_id=usuario.id)
+                db.session.add(mm)
+                db.session.flush()
+                mc.ref_id = mm.id
+    t.efectivo_contado = contado
+    t.diferencia = round(contado - (t.efectivo_esperado or 0))
+    t.denominaciones = None   # el conteo por billetes ya no corresponde
+    _log_turno(t, usuario, f"corrigió el contado: {pesos(antes)} → {pesos(contado)} · diferencia {pesos(t.diferencia)} · {motivo}")
+    db.session.flush()
+
+
 def cambiar_medio_mov(m, usuario, medio, forzar=False):
     """Cambia el medio de un movimiento de una caja reabierta (ej. Nequi → Bancolombia). No se permite
     pasar de efectivo a otro medio ni al revés, porque cambiaría el efectivo ya contado."""

@@ -21,6 +21,13 @@
     <div class="field"><label>Motivo</label><input class="input" name="motivo" placeholder="Ej. transferencia Nequi que no se registró" required></div>
     <div class="field"><button class="btn">Registrar ajuste</button></div>
   </form>
+  <form method="post" action="{{ url_for('turno_corregir_contado', tid=t.id) }}" class="form-row no-print" style="grid-template-columns:1fr 3fr auto;align-items:end;margin-top:12px" onsubmit="return confirm('¿Corregir el efectivo contado de esta caja?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label>Corregir contado</label><input class="input" name="contado" inputmode="numeric" placeholder="Efectivo que había" required></div>
+    <div class="field"><label>Motivo</label><input class="input" name="motivo" placeholder="Ej. se contó solo la base" required></div>
+    <div class="field"><button class="btn sec">Corregir contado</button></div>
+  </form>
+  <p class="hint">Si la plata sí estaba, escribe aquí todo el efectivo que había. Lo que pase de la base se va a la caja mayor.</p>
   <p class="hint">Para corregir el medio de un pago (ej. lo registraron como Nequi y era Bancolombia) usa «Cambiar medio» en la tabla de movimientos.</p>
   {% endif %}
 </div>

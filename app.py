@@ -154,6 +154,7 @@ RE_CORRECCION = re.compile(r"(editar|anular|quitar|devolver|cambiar|_medio|reabr
 CORRECCIONES_CAJERO = {
     "caja_mayor_mov", "caja_mayor_anular", "caja_mayor_base", "caja_ajuste", "caja_ajustes", "caja_ajuste_anular",
     "caja_mayor_pago", "caja_egresos", "turno_reabrir", "turno_reabrir_error", "turno_ajuste", "turno_mov_medio",
+    "turno_corregir_contado",
     "turno_recerrar", "cliente_unir", "cliente_archivar", "compra_pago_medio", "compra_editar", "pago_compra_a_mayor", "compra_a_caja_mayor", "compra_anular",
     "ajuste_anular", "gasto_anular", "recordatorio_mensaje", "prospecto_borrar",
 }
@@ -2871,6 +2872,19 @@ def turno_ajuste(tid):
         medio = db.session.get(MedioPago, int(f.get("medio_id") or 0)) if (f.get("medio_id") or "").isdigit() else None
         services.ajuste_turno(t, current_user, f.get("tipo"), n(f.get("valor")), medio, f.get("motivo"))
         return f"Ajuste registrado en la caja #{t.numero}."
+    return _turno_accion(tid, accion, "")
+
+
+@app.route("/caja/turno/<int:tid>/contado", methods=["POST"])
+@requiere("admin")
+def turno_corregir_contado(tid):
+    f = request.form
+
+    def accion(t):
+        if not (f.get("contado") or "").strip():
+            raise ErrorNegocio("Escribe el efectivo que de verdad había.")
+        services.corregir_contado(t, current_user, n(f.get("contado")), f.get("motivo"))
+        return f"Contado corregido en la caja #{t.numero}. Ahora vuelve a cerrarla."
     return _turno_accion(tid, accion, "")
 
 
