@@ -5,7 +5,10 @@
 .tf-chips { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; }
 .tf-chips button { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 13px; font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; }
 .tf-chips button.on { background: var(--nav); color: #fff; border-color: var(--nav); }
-.tf-cat { font-family: var(--cond); font-weight: 700; font-size: 1.1rem; margin: 16px 0 6px; }
+.tf-cat { display: flex; align-items: center; gap: 10px; width: 100%; font-family: var(--cond); font-weight: 700; font-size: 1.15rem; margin: 14px 0 8px; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); text-align: left; cursor: pointer; }
+.tf-cat span:first-child { flex: 1; min-width: 0; } .tf-cat i { font-style: normal; color: var(--muted); }
+.tf-cat.lista { background: var(--ok-soft); border-color: var(--ok); }
+.tf-nums input[readonly] { background: #eeeeea; color: var(--muted); cursor: pointer; }
 .tf-it { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: var(--radius); padding: 11px 12px; margin-bottom: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; }
 .tf-it.ok { border-left-color: var(--ok); } .tf-it.dif { border-left-color: var(--red); background: #fffaf9; }
 .tf-it.pend { border-left-color: var(--accent); }
@@ -43,7 +46,7 @@
 <div id="tf-lista">
 {% set ns = namespace(cat=None) %}
 {% for i in items %}{% set p = i.producto %}{% set cat = p.categoria.nombre if p.categoria else 'Sin categoría' %}
-{% if cat != ns.cat %}{% set ns.cat = cat %}<div class="tf-cat">{{ cat }}</div>{% endif %}
+{% if cat != ns.cat %}{% set ns.cat = cat %}<button type="button" class="tf-cat"><span>{{ cat }}</span><b class="badge"></b><i>▾</i></button>{% endif %}
 <div class="tf-it" id="it-{{ i.id }}" data-id="{{ i.id }}" data-sis="{{ (i.sistema if i.fisico is not none else p.stock) or 0 }}" {% if i.ajustado %}data-aj="1" {% endif %}data-fis="{{ i.fisico if i.fisico is not none else '' }}" data-t="{{ normalizar((p.codigo_interno or '') ~ ' ' ~ p.codigo ~ ' ' ~ (p.codigo_barras or '') ~ ' ' ~ p.nombre ~ ' ' ~ (p.marca or '') ~ ' ' ~ (p.referencia or '') ~ ' ' ~ (p.ubicacion or '')) }}">
   <div><div class="tf-n">{{ p.nombre }}</div><small class="muted"><b>{{ p.codigo_interno or p.codigo }}</b>{% if p.codigo_interno and p.codigo != p.codigo_interno %} · {{ p.codigo }}{% endif %}{% if p.marca %} · {{ p.marca }}{% endif %}{% if p.ubicacion %} · 📍 {{ p.ubicacion }}{% endif %}</small> <span class="badge"></span></div>
   <div class="tf-nums"><div>Sistema<b class="tf-s"></b></div>
@@ -78,9 +81,16 @@
   const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const leer = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } };
   const guardar = c => { try { Object.keys(c).length ? localStorage.setItem(K, JSON.stringify(c)) : localStorage.removeItem(K); } catch (e) {} };
-  let cola = ABIERTA ? leer() : {}, filtro = 'todos', enviando = false;
+  // cada categoría con sus repuestos; la que ya está toda contada queda cerrada y pregunta antes de abrirse
+  const cats = [...document.querySelectorAll('.tf-cat')].map(h => { const l = []; let s = h.nextElementSibling; while (s && s.classList.contains('tf-it')) { l.push(s); s = s.nextElementSibling; } return { h, l, cerrada: false, completa: false, modificar: false }; });
+  const catDe = new Map(); cats.forEach(c => c.l.forEach(el => catDe.set(el, c)));
+  let cola = ABIERTA ? leer() : {}, filtro = 'todos', enviando = false, listo = false;
   const clase = el => el.dataset.aj ? 'ok' : el.dataset.fis === '' ? 'pend' : Math.abs(el.dataset.fis - el.dataset.sis) < 0.0005 ? 'ok' : 'dif';
+  const YA = '✏️ Modificar', IGUAL = '✓ Igual';
   function pintar(el) {
+    if (ABIERTA && !el.dataset.aj) {       // lo ya contado queda bloqueado hasta confirmar que se quiere modificar
+      const bl = el.dataset.fis !== '' && !el.dataset.edit && !catDe.get(el).modificar, ig = el.querySelector('.tf-ig');
+      el.querySelector('input').readOnly = bl; ig.textContent = bl ? YA : IGUAL; }
     const c = clase(el), d = el.dataset.fis - el.dataset.sis, b = el.querySelector('.badge');
     el.classList.remove('pend', 'ok', 'dif'); el.classList.add(c); el.querySelector('.tf-s').textContent = num(el.dataset.sis);
     b.className = 'badge ' + ({ ok: 'ok', dif: 'err' }[c] || ''); b.hidden = c === 'pend';
@@ -89,11 +99,16 @@
   const cuantos = g => its.filter(e => clase(e) === 'dif' && (e.dataset.fis - e.dataset.sis) * g > 0).length;
   function filtrar() {
     const pal = norm($('#tf-q').value).split(/\s+/).filter(Boolean), n = { todos: its.length, pend: 0, ok: 0, dif: 0 }; let vis = 0;
+    cats.forEach(c => { const f = c.l.filter(e => e.dataset.fis !== '').length, comp = f === c.l.length;
+      if (comp && !c.completa && !c.l.some(e => e.dataset.edit)) { c.completa = c.cerrada = true; c.modificar = false; c.l.forEach(pintar); if (listo) setTimeout(() => c.h.scrollIntoView({ block: 'center' }), 30); }
+      if (!comp && c.completa) c.completa = false;
+      c.h.classList.toggle('lista', comp); const b = c.h.querySelector('.badge'); b.className = 'badge ' + (comp ? 'ok' : ''); b.textContent = comp ? '✅ Ya contada' : f + ' de ' + c.l.length; });
+    const libre = pal.length || filtro !== 'todos';
     its.forEach(el => { const c = clase(el); n[c]++;
       // el que se está escribiendo no se esconde aunque cambie de estado
-      const m = pal.every(p => el.dataset.t.includes(p)) && (filtro === 'todos' || filtro === c || el.contains(document.activeElement));
+      const m = pal.every(p => el.dataset.t.includes(p)) && (filtro === 'todos' || filtro === c || el.dataset.edit) && (libre || !catDe.get(el).cerrada);
       el.hidden = !m; if (m) vis++; });
-    document.querySelectorAll('.tf-cat').forEach(c => { let s = c.nextElementSibling, v = false; while (s && s.classList.contains('tf-it')) { if (!s.hidden) v = true; s = s.nextElementSibling; } c.hidden = !v; });
+    cats.forEach(c => { c.h.hidden = libre && c.l.every(e => e.hidden); c.h.querySelector('i').textContent = c.cerrada && !libre ? '▸' : '▾'; if (!c.h.hidden) vis++; });
     document.querySelectorAll('[data-f]').forEach(b => b.querySelector('span').textContent = '(' + n[b.dataset.f] + ')');
     $('#tf-nada').hidden = vis > 0;
     [['#tf-ne', -1], ['#tf-ni', 1]].forEach(([k, g]) => { const e = $(k); if (!e) return; const c = cuantos(g); e.textContent = c; e.closest('button').disabled = !c; });
@@ -124,11 +139,19 @@
   its.forEach(el => { const inp = el.querySelector('input'), ig = el.querySelector('.tf-ig');
     if (el.dataset.id in cola) el.dataset.fis = cola[el.dataset.id];
     inp.value = el.dataset.fis === '' ? '' : String(Number(el.dataset.fis)).replace('.', ',');
-    inp.addEventListener('input', () => poner(el, inp.value)); inp.addEventListener('focus', () => inp.select());
-    inp.addEventListener('blur', () => setTimeout(filtrar, 50));
-    inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const v = its.filter(x => !x.hidden), s = v[v.indexOf(el) + 1]; if (s) { s.querySelector('input').focus(); s.scrollIntoView({ block: 'center' }); } else inp.blur(); });
-    if (ig) ig.addEventListener('click', () => { inp.value = String(Number(el.dataset.sis)).replace('.', ','); poner(el, inp.value); filtrar(); });
+    inp.addEventListener('input', () => poner(el, inp.value)); inp.addEventListener('focus', () => { if (inp.readOnly) return; el.dataset.edit = '1'; inp.select(); });
+    inp.addEventListener('blur', () => { delete el.dataset.edit; setTimeout(() => { pintar(el); filtrar(); }, 150); });
+    const modificar = () => { if (!confirm(`«${el.querySelector('.tf-n').textContent}» ya fue contado: ${num(el.dataset.fis)}. ¿Quieres modificarlo?`)) { inp.blur(); return; }
+      el.dataset.edit = '1'; pintar(el); inp.focus(); inp.select(); };
+    inp.addEventListener('click', () => { if (inp.readOnly) modificar(); });
+    inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const v = its.filter(x => !x.hidden), s = v.slice(v.indexOf(el) + 1).find(x => { const q = x.querySelector('input'); return !q.readOnly && !q.disabled; }); if (s) { s.querySelector('input').focus(); s.scrollIntoView({ block: 'center' }); } else inp.blur(); });
+    if (ig) ig.addEventListener('click', () => { if (inp.readOnly) { modificar(); return; } delete el.dataset.edit; inp.value = String(Number(el.dataset.sis)).replace('.', ','); poner(el, inp.value); filtrar(); });
     pintar(el); });
+  cats.forEach(c => c.h.addEventListener('click', () => {
+    if (c.cerrada && c.completa && ABIERTA && !c.modificar) {
+      if (!confirm(`«${c.h.firstElementChild.textContent}» ya fue contada completa. ¿Quieres abrirla para modificarla?`)) return;
+      c.modificar = true; c.l.forEach(pintar); }
+    c.cerrada = !c.cerrada; if (c.cerrada) { c.modificar = false; c.l.forEach(pintar); } filtrar(); }));
   let tq; $('#tf-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(filtrar, 120); });
   document.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.f; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); filtrar(); }));
   const tb = document.querySelector('.topbar, .facil-bar'); if (tb && ['sticky', 'fixed'].includes(getComputedStyle(tb).position)) document.documentElement.style.setProperty('--tf-top', tb.offsetHeight + 'px');
@@ -140,7 +163,7 @@
       terminar: '¿Terminar la toma? Ya no se podrá contar más en ella.' + (ne + ni ? ` OJO: quedan ${ne} faltante(s) y ${ni} sobrante(s) SIN ajustar.` : '') + (sp ? ` ${sp} sin contar quedan igual.` : ''),
       descartar: '¿Descartar esta toma? El inventario no cambia.' }[ac];
     if (!txt || !confirm(txt)) { e.preventDefault(); e.stopPropagation(); } });
-  filtrar(); estado(); if (!ABIERTA) return;
+  filtrar(); listo = true; estado(); if (!ABIERTA) return;
   enviar(); setInterval(() => { if (Object.keys(cola).length) enviar(); }, 15000); window.addEventListener('online', enviar);
   let te; $('#tf-ext').addEventListener('input', e => { clearTimeout(te); te = setTimeout(async () => {
     const q = e.target.value.trim(), res = $('#tf-res'); if (q.length < 2) { res.textContent = ''; return; }

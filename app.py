@@ -4850,7 +4850,15 @@ def tomas():
     avance = {tid: (tot, con) for tid, tot, con in
               db.session.query(TomaItem.toma_id, db.func.count(TomaItem.id), db.func.count(TomaItem.fisico))
               .filter(TomaItem.toma_id.in_([t.id for t in lista] or [0])).group_by(TomaItem.toma_id).all()}
-    return render_template("tomas.html", tomas=lista, avance=avance, categorias=Categoria.query.order_by(Categoria.nombre).all())
+    # categorías que ya se contaron completas en los últimos 60 días: {id: (toma, fecha)} de la más reciente
+    contadas = {}
+    recientes = {t.id: t for t in lista if t.estado != "descartada" and t.fecha >= ahora() - timedelta(days=60)}
+    for tid, cid, tot, con in (db.session.query(TomaItem.toma_id, Producto.categoria_id, db.func.count(TomaItem.id), db.func.count(TomaItem.fisico))
+                               .join(Producto, Producto.id == TomaItem.producto_id).filter(TomaItem.toma_id.in_(list(recientes) or [0]))
+                               .group_by(TomaItem.toma_id, Producto.categoria_id).order_by(TomaItem.toma_id).all()):
+        if cid and tot == con:
+            contadas[cid] = recientes[tid]
+    return render_template("tomas.html", contadas=contadas, tomas=lista, avance=avance, categorias=Categoria.query.order_by(Categoria.nombre).all())
 
 
 @app.route("/toma-fisica/existencias.pdf")
