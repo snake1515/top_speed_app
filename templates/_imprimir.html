@@ -1,0 +1,22 @@
+<style>
+  .solo-impresion { display: none; }
+  @media print {
+    @page { margin: 12mm; }
+    .solo-impresion { display: block; margin: 0 0 8px; font-weight: 700; }
+    html, body { font-size: 11px; color: #000; }
+    .filters, .page-head .actions { display: none !important; }
+    .kpis { display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .kpi { border: 1px solid #999; box-shadow: none; padding: 6px; }
+    .kpi .val { font-size: 15px; }
+    .card { margin-bottom: 10px; }
+    .table-wrap { overflow: visible !important; }
+    table { width: 100%; min-width: 0 !important; }
+    th, td { padding: 3px 4px !important; }
+    thead { display: table-header-group; }
+    tr, .sum-row, .kpi { break-inside: avoid; }
+    h2 { break-after: avoid; }
+    a { color: inherit; text-decoration: none; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+<p class="solo-impresion">{{ cfg.nombre }} · Impreso el {{ ahora()|fh }} por {{ current_user.nombre }}</p>

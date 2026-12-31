@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Todos los movimientos{% endblock %}
 {% block content %}
+{% include "_imprimir.html" %}
 <div class="page-head"><div><h1>Todos los movimientos</h1><p>Del {{ desde|f }} al {{ hasta|f }}</p></div>
-  <div class="actions"><a class="btn sec" href="{{ url_for('reporte_diario', dia=hasta.isoformat()) }}">← Resumen diario</a>
+  <div class="actions"><button type="button" class="btn dark" onclick="window.print()">🖨️ Imprimir</button>
+    <a class="btn sec" href="{{ url_for('reporte_diario', dia=hasta.isoformat()) }}">← Resumen diario</a>
     <a class="btn" href="{{ url_for('movimientos_excel', desde=desde, hasta=hasta) }}">⇩ Excel</a></div></div>
 <form class="filters card">
   <div class="field"><label>Desde</label><input class="input" type="date" name="desde" value="{{ desde }}"></div>

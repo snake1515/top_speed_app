@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Resumen diario{% endblock %}
 {% block content %}
+{% include "_imprimir.html" %}
 <div class="page-head"><div><h1>Resumen diario</h1><p>{{ d.dia|f }}</p></div>
-  <div class="actions"><a class="btn sec" href="{{ url_for('reportes') }}">← Reportes</a>
+  <div class="actions"><button type="button" class="btn dark" onclick="window.print()">🖨️ Imprimir</button>
+    <a class="btn sec" href="{{ url_for('reportes') }}">← Reportes</a>
     <a class="btn dark" href="{{ url_for('reporte_movimientos', desde=d.dia.isoformat(), hasta=d.dia.isoformat()) }}">🧾 Todos los movimientos</a>
     <button type="button" class="btn" id="copiar">📋 Copiar para WhatsApp</button></div></div>
 <form class="filters card">
