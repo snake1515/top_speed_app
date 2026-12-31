@@ -2535,7 +2535,16 @@ def _toma_abierta(tid):
 def _toma_propia(usuario, tid):
     t = _toma_abierta(tid)
     if not t.puede_contar(usuario):
-        raise ErrorNegocio(f"Esta toma la inició {t.usuario.nombre if t.usuario else 'otro usuario'}: solo esa persona puede cambiar el conteo.")
+        raise ErrorNegocio(f"Esta toma la inició {t.usuario.nombre if t.usuario else 'otro usuario'}: pídele que te habilite para contar.")
+    return t
+
+
+def invitar_a_toma(usuario, tid, usuarios):
+    """Quien inició la toma (y solo esa persona) elige qué otros usuarios pueden contar en ella."""
+    t = _toma_abierta(tid)
+    if t.usuario_id != usuario.id:
+        raise ErrorNegocio(f"Solo {t.usuario.nombre if t.usuario else 'quien inició la toma'} puede habilitar a otros usuarios.")
+    t.invitados = ",".join(str(u.id) for u in usuarios if u.id != t.usuario_id) or None
     return t
 
 

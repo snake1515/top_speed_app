@@ -22,12 +22,17 @@
 </style>{% endblock %}
 {% block content %}
 {% set abierta = t.estado == 'abierta' %}
-<div class="page-head"><div><h1>Toma física {{ t.folio }}</h1><p>{{ t.fecha|fh }} · {{ t.alcance }}{% if t.usuario %} · la cuenta {{ t.usuario.nombre }}{% endif %}</p></div>
+<div class="page-head"><div><h1>Toma física {{ t.folio }}</h1><p>{{ t.fecha|fh }} · {{ t.alcance }}{% if t.usuario %} · la inició {{ t.usuario.nombre }}{% endif %}{% if invitados %} · también cuentan: {{ invitados|map(attribute='nombre')|join(', ') }}{% endif %}</p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sec" href="{{ url_for('tomas') }}">← Tomas</a>
   <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id) }}" target="_blank">📄 PDF completo</a>
   <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, solo='diferencias') }}" target="_blank">📄 PDF diferencias</a></div></div>
 {% if not abierta %}<div class="flash ok">Toma {{ t.estado }} el {{ t.cerrada_fecha|fh }}{% if t.cerrada_por %} por {{ t.cerrada_por.nombre }}{% endif %}.</div>{% endif %}
-{% if abierta and not puede %}<div class="flash warn">🔒 Esta toma la inició {{ t.usuario.nombre if t.usuario else 'otro usuario' }}. Tú la puedes ver, pero solo esa persona puede cambiar el conteo.</div>{% endif %}
+{% if abierta and not puede %}<div class="flash warn">🔒 Esta toma la inició {{ t.usuario.nombre if t.usuario else 'otro usuario' }}. La puedes ver, pero para contar esa persona te debe habilitar.</div>{% endif %}
+{% if abierta and t.usuario_id == current_user.id and equipo %}<details class="card" style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:700">👥 Quién más puede contar ({{ invitados|length }})</summary>
+  <form method="post" action="{{ url_for('toma_invitar', tid=t.id) }}" style="margin-top:10px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="hint" style="margin-top:0">Marca a quién habilitas. Solo tú puedes cambiar esta lista.</p>
+    {% for u in equipo %}<label class="check" style="display:flex;padding:7px 0"><input type="checkbox" name="u" value="{{ u.id }}" {{ 'checked' if u in invitados }}> {{ u.nombre }} <small class="muted">&nbsp;· {{ u.rol_nombre }}</small></label>{% endfor %}
+    <button class="btn" style="margin-top:8px">Guardar</button></form></details>{% endif %}
 {% if docs %}<div class="card" style="margin-bottom:12px"><b>Ajustes de esta toma</b>{% for a in docs %}
   <a href="{{ url_for('ajuste_detalle', aid=a.id) }}" style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);margin-top:6px"><span><b>A-{{ '%05d'|format(a.numero) }}</b> · {{ a.motivo_nombre }}{{ ' · ANULADO' if a.anulado }}</span><b style="white-space:nowrap">{{ a.items|length }} rep. · {{ a.valor|pesos }}</b></a>{% endfor %}</div>{% endif %}
 <div class="tf-barra">

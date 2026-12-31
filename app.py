@@ -4874,7 +4874,8 @@ def toma_detalle(tid):
     items = _items_toma(t)
     ids = {i.ajuste_id for i in items if i.ajuste_id} | {x for x in (t.ajuste_sobra_id, t.ajuste_falta_id) if x}
     docs = Ajuste.query.filter(Ajuste.id.in_(ids)).order_by(Ajuste.id).all() if ids else []
-    return render_template("toma_detalle.html", t=t, items=items, docs=docs, puede=t.puede_contar(current_user), normalizar=normalizar)
+    equipo = _usuarios_toma(t)
+    return render_template("toma_detalle.html", equipo=equipo, invitados=[u for u in equipo if u.id in t.invitados_ids], t=t, items=items, docs=docs, puede=t.puede_contar(current_user), normalizar=normalizar)
 
 
 @app.route("/toma-fisica/<int:tid>/pdf")
@@ -4888,6 +4889,30 @@ def toma_pdf(tid):
     return _pdf_toma(f"{'DIFERENCIAS DE LA ' if solo else ''}TOMA FÍSICA {t.folio}",
                      f"{t.fecha:%d/%m/%Y %I:%M %p} · {t.alcance} · {t.estado} · {len(items)} repuestos", filas,
                      f"{t.folio}{'_diferencias' if solo else ''}.pdf", solo and current_user.ve_costos)
+
+
+def _usuarios_toma(t):
+    """Usuarios activos que pueden entrar a la toma física, sin quien la inició."""
+    return [u for u in Usuario.query.filter_by(activo=True).order_by(Usuario.nombre).all()
+            if u.puede("bodega") and u.id != t.usuario_id]
+
+
+@app.route("/toma-fisica/<int:tid>/invitar", methods=["POST"])
+@requiere("bodega")
+def toma_invitar(tid):
+    from models import TomaFisica
+    t = get_or_404(TomaFisica, tid)
+    ids = {int(x) for x in request.form.getlist("u") if x.isdigit()}
+    try:
+        elegidos = [u for u in _usuarios_toma(t) if u.id in ids]
+        services.invitar_a_toma(current_user, tid, elegidos)
+        db.session.commit()
+        flash("Ahora también pueden contar: " + ", ".join(u.nombre for u in elegidos) + "." if elegidos
+              else "Ahora solo tú puedes contar en esta toma.", "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("toma_detalle", tid=tid))
 
 
 @app.route("/toma-fisica/<int:tid>/contar", methods=["POST"])

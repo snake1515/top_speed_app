@@ -1195,6 +1195,7 @@ class TomaFisica(db.Model):
     cerrada_fecha = db.Column(db.DateTime)
     cerrada_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
     cerrada_por = db.relationship("Usuario", foreign_keys=[cerrada_por_id])
+    invitados = db.Column(db.String(300))     # ids de usuarios que quien la inició habilitó para contar: «3,7»
     ajuste_sobra_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))
     ajuste_falta_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))
     items = db.relationship("TomaItem", backref="toma", cascade="all, delete-orphan")
@@ -1204,8 +1205,12 @@ class TomaFisica(db.Model):
         return f"TF-{self.numero:04d}"
 
     def puede_contar(self, usuario):
-        """Solo quien inició la toma cambia lo contado."""
-        return self.estado == "abierta" and self.usuario_id == usuario.id
+        """Cambian lo contado quien inició la toma y los usuarios que esa persona habilitó."""
+        return self.estado == "abierta" and (self.usuario_id == usuario.id or usuario.id in self.invitados_ids)
+
+    @property
+    def invitados_ids(self):
+        return [int(x) for x in (self.invitados or "").split(",") if x]
 
 
 class TomaItem(db.Model):
