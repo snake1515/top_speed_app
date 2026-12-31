@@ -54,6 +54,7 @@
           c.addEventListener('change', () => { try { localStorage.setItem(c.dataset.mv, c.checked ? '1' : '0'); } catch (e) {}
             if (location.pathname.indexOf('{{ url_for('caja_facil') }}') === 0) location.reload(); }); });</script>
         <hr>
+        <a href="{{ url_for('tomas') }}" class="fb-sec">📋 Toma física</a>
         <a href="{{ url_for('ajustes') }}" class="fb-sec">⚙️ Ajustes de inventario</a>
         <a href="{{ url_for('mensajes') }}" class="fb-sec">✉️ Mensajes</a>
         <a href="{{ url_for('cuenta') }}" class="fb-sec">🔑 Mi clave</a>
@@ -121,6 +122,7 @@
       <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}"><svg class="ico"><use href="#i-shopping-bag"/></svg>Compras{% if COTIZ_PEND %}<span class="cnt" title="Cotizaciones por aprobar">{{ COTIZ_PEND }}</span>{% endif %}</a>
       {% if current_user.rol == 'bodega' %}<a href="{{ url_for('cuentas_por_pagar') }}" class="{{ 'on' if ep == 'cuentas_por_pagar' }}"><svg class="ico"><use href="#i-hand-coins"/></svg>Cuentas por pagar</a>{% endif %}
       <a href="{{ url_for('proveedores') }}" class="{{ 'on' if ep.startswith('proveedor') }}"><svg class="ico"><use href="#i-truck"/></svg>Proveedores</a>
+      <a href="{{ url_for('tomas') }}" class="{{ 'on' if ep.startswith('toma') }}"><svg class="ico"><use href="#i-clipboard-check"/></svg>Toma física</a>
       <a href="{{ url_for('ajustes') }}" class="{{ 'on' if ep.startswith('ajuste') }}"><svg class="ico"><use href="#i-sliders-horizontal"/></svg>Ajustes</a>
       <a href="{{ url_for('kardex') }}" class="{{ 'on' if ep == 'kardex' }}"><svg class="ico"><use href="#i-list"/></svg>Kardex</a>
       <a href="{{ url_for('precios_historial') }}" class="{{ 'on' if ep == 'precios_historial' }}"><svg class="ico"><use href="#i-tag"/></svg>Historial de precios</a>

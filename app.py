@@ -4818,6 +4818,121 @@ def ajuste_anular(aid):
     return redirect(url_for("ajuste_detalle", aid=aid))
 
 
+# ============================================================ toma física de inventario
+def _items_toma(t):
+    from models import TomaItem
+    items = (TomaItem.query.options(db.joinedload(TomaItem.producto).joinedload(Producto.categoria))
+             .filter_by(toma_id=t.id).all())
+    return sorted(items, key=lambda i: ((i.producto.categoria.nombre if i.producto.categoria else "zz").lower(), i.producto.nombre.lower()))
+
+
+def _pdf_toma(titulo, sub, filas, nombre, valores=False):
+    buf = exportar.toma_fisica_pdf(titulo, sub, filas, config(), os.path.join(app.static_folder, "logo.webp"), valores)
+    return send_file(buf, mimetype="application/pdf", download_name=nombre)
+
+
+@app.route("/toma-fisica", methods=["GET", "POST"])
+@requiere("bodega")
+def tomas():
+    from models import TomaFisica, TomaItem
+    if request.method == "POST":
+        try:
+            cid = request.form.get("categoria") or ""
+            t = services.crear_toma(current_user, db.session.get(Categoria, int(cid)) if cid.isdigit() else None,
+                                    bool(request.form.get("agotados")))
+            db.session.commit()
+            return redirect(url_for("toma_detalle", tid=t.id))
+        except ErrorNegocio as e:
+            db.session.rollback()
+            errores_flash(e)
+            return redirect(url_for("tomas"))
+    lista = TomaFisica.query.order_by(TomaFisica.id.desc()).limit(50).all()
+    avance = {tid: (tot, con) for tid, tot, con in
+              db.session.query(TomaItem.toma_id, db.func.count(TomaItem.id), db.func.count(TomaItem.fisico))
+              .filter(TomaItem.toma_id.in_([t.id for t in lista] or [0])).group_by(TomaItem.toma_id).all()}
+    return render_template("tomas.html", tomas=lista, avance=avance, categorias=Categoria.query.order_by(Categoria.nombre).all())
+
+
+@app.route("/toma-fisica/existencias.pdf")
+@requiere("bodega")
+def existencias_pdf():
+    """Listado de lo que hay en el local según el sistema, con casilla en blanco para anotar el físico."""
+    ps = (Producto.query.options(db.joinedload(Producto.categoria))
+          .filter(Producto.activo.is_(True), Producto.virtual.is_(False), Producto.stock > 0,
+                  or_(Producto.servicio.is_(None), Producto.servicio.is_(False)),
+                  or_(Producto.origen.is_(None), Producto.origen != "sin_control")).all())
+    ps.sort(key=lambda p: ((p.categoria.nombre if p.categoria else "zz").lower(), p.nombre.lower()))
+    return _pdf_toma("LISTADO DE EXISTENCIAS", f"{ahora():%d/%m/%Y %I:%M %p} · {len(ps)} repuestos · {current_user.nombre}",
+                     [(p, p.stock, None, None) for p in ps], f"existencias_{ahora():%Y%m%d}.pdf")
+
+
+@app.route("/toma-fisica/<int:tid>")
+@requiere("bodega")
+def toma_detalle(tid):
+    from models import TomaFisica
+    t = get_or_404(TomaFisica, tid)
+    return render_template("toma_detalle.html", t=t, items=_items_toma(t), normalizar=normalizar)
+
+
+@app.route("/toma-fisica/<int:tid>/pdf")
+@requiere("bodega")
+def toma_pdf(tid):
+    from models import TomaFisica
+    t = get_or_404(TomaFisica, tid)
+    solo = request.args.get("solo") == "diferencias"
+    items = [i for i in _items_toma(t) if not solo or i.diferencia]
+    filas = [(i.producto, i.sistema if i.fisico is not None else i.producto.stock, i.fisico, i.diferencia) for i in items]
+    return _pdf_toma(f"{'DIFERENCIAS DE LA ' if solo else ''}TOMA FÍSICA {t.folio}",
+                     f"{t.fecha:%d/%m/%Y %I:%M %p} · {t.alcance} · {t.estado} · {len(items)} repuestos", filas,
+                     f"{t.folio}{'_diferencias' if solo else ''}.pdf", solo and current_user.ve_costos)
+
+
+@app.route("/toma-fisica/<int:tid>/contar", methods=["POST"])
+@requiere("bodega")
+def toma_contar(tid):
+    d = request.get_json(silent=True) or {}
+    try:
+        it = services.contar_toma(current_user, tid, int(d.get("item") or 0), d.get("fisico"))
+        sis = it.sistema if it.fisico is not None else (it.producto.stock or 0)
+        db.session.commit()
+        return jsonify(ok=True, sistema=sis, fisico=it.fisico, dif=it.diferencia)
+    except ErrorNegocio as e:
+        db.session.rollback()
+        return jsonify(ok=False, errores=e.errores), 400
+
+
+@app.route("/toma-fisica/<int:tid>/agregar", methods=["POST"])
+@requiere("bodega")
+def toma_agregar(tid):
+    try:
+        it = services.agregar_a_toma(tid, get_or_404(Producto, int((request.get_json(silent=True) or {}).get("producto") or 0)))
+        db.session.commit()
+        return jsonify(ok=True, item=it.id)
+    except ErrorNegocio as e:
+        db.session.rollback()
+        return jsonify(ok=False, errores=e.errores), 400
+
+
+@app.route("/toma-fisica/<int:tid>/cerrar", methods=["POST"])
+@requiere("admin")
+def toma_cerrar(tid):
+    """Aplica las diferencias al inventario o descarta la toma (solo administrador)."""
+    try:
+        if request.form.get("accion") == "descartar":
+            t = services.descartar_toma(current_user, tid)
+            msg = f"Toma física {t.folio} descartada: el inventario no cambió."
+        else:
+            t = services.aplicar_toma(current_user, tid)
+            msg = f"Toma física {t.folio} aplicada: el inventario quedó con lo contado."
+        avisar_cambio("Toma física", t.folio, msg, url_for("toma_detalle", tid=tid))
+        db.session.commit()
+        flash(msg, "ok")
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(url_for("toma_detalle", tid=tid))
+
+
 # ============================================================ empleados
 @app.route("/empleados")
 @requiere("admin")

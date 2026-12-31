@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Toma física{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Toma física de inventario</h1><p>Cuenta lo que hay en el local y compáralo con el sistema. Contar no cambia el inventario.</p></div>
+  <a class="btn sec" href="{{ url_for('existencias_pdf') }}" target="_blank">📄 PDF de existencias</a></div>
+<form class="card" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2 style="margin-bottom:8px">Empezar una toma</h2>
+  <div class="field"><label>¿Qué vas a contar?</label><select class="input" name="categoria"><option value="">Todo el inventario</option>{% for c in categorias %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+  <label class="check"><input type="checkbox" name="agotados" value="1"> Incluir los que el sistema tiene en 0</label>
+  <button class="btn lg" style="margin-top:12px">Empezar a contar</button>
+</form>
+<div class="card"><h2 style="margin-bottom:8px">Tomas hechas</h2>
+  {% for t in tomas %}{% set av = avance.get(t.id, (0, 0)) %}
+  <a href="{{ url_for('toma_detalle', tid=t.id) }}" style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none">
+    <span><b>{{ t.folio }}</b> · {{ t.fecha|fh }}<br><small class="muted">{{ t.alcance }}{% if t.usuario %} · {{ t.usuario.nombre }}{% endif %}</small></span>
+    <span style="text-align:right"><span class="badge {{ {'abierta': 'yellow', 'aplicada': 'ok'}.get(t.estado, '') }}">{{ t.estado }}</span><br><small class="muted">{{ av[1] }} de {{ av[0] }} contados</small></span></a>
+  {% else %}<p class="empty">Todavía no hay tomas.</p>{% endfor %}
+</div>
+{% endblock %}

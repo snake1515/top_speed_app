@@ -2502,6 +2502,91 @@ def registrar_ajuste(usuario, motivo, items, nota=""):
     return a
 
 
+def crear_toma(usuario, categoria=None, agotados=False):
+    """Abre una toma física con los repuestos reales (sin bodega virtual ni servicios). No mueve inventario."""
+    from models import TomaFisica, TomaItem
+    q = Producto.query.filter(Producto.activo.is_(True), Producto.virtual.is_(False),
+                              or_(Producto.servicio.is_(None), Producto.servicio.is_(False)),
+                              or_(Producto.origen.is_(None), Producto.origen != "sin_control"))
+    if categoria is not None:
+        q = q.filter(Producto.categoria_id == categoria.id)
+    if not agotados:
+        q = q.filter(Producto.stock > 0)
+    ids = [i for (i,) in q.with_entities(Producto.id).all()]
+    if not ids:
+        raise ErrorNegocio("No hay repuestos con existencias para contar en esa selección.")
+    t = TomaFisica(numero=siguiente("sig_toma"), usuario_id=usuario.id,
+                   alcance=((categoria.nombre if categoria else "Todo el inventario")
+                            + (" · incluye agotados" if agotados else " · con existencias"))[:160])
+    db.session.add(t)
+    db.session.flush()
+    db.session.add_all([TomaItem(toma_id=t.id, producto_id=i) for i in ids])
+    return t
+
+
+def _toma_abierta(tid):
+    from models import TomaFisica
+    t = TomaFisica.query.filter_by(id=tid).with_for_update().first()
+    if t is None or t.estado != "abierta":
+        raise ErrorNegocio("Esta toma física ya está cerrada.")
+    return t
+
+
+def contar_toma(usuario, tid, item_id, texto):
+    """Guarda lo contado de un repuesto con la existencia del sistema en ese momento (vacío = sin contar)."""
+    from models import TomaItem
+    _toma_abierta(tid)
+    it = TomaItem.query.filter_by(id=item_id, toma_id=tid).first()
+    if it is None:
+        raise ErrorNegocio("Ese repuesto no está en esta toma.")
+    texto = str(texto if texto is not None else "").strip().replace(",", ".")
+    if not texto:
+        it.fisico = it.sistema = it.contado_fecha = it.contado_por_id = None
+        return it
+    if not re.fullmatch(r"\d{1,6}(\.\d{1,3})?", texto):
+        raise ErrorNegocio("Escribe solo la cantidad contada (ej. 5).")
+    it.fisico, it.sistema = float(texto), it.producto.stock or 0
+    it.contado_fecha, it.contado_por_id = ahora(), usuario.id
+    return it
+
+
+def agregar_a_toma(tid, producto):
+    """Suma a la toma un repuesto que apareció en el estante y no estaba en la lista."""
+    from models import TomaItem
+    _toma_abierta(tid)
+    if producto.servicio:
+        raise ErrorNegocio("Es un servicio: no maneja inventario.")
+    it = TomaItem.query.filter_by(toma_id=tid, producto_id=producto.id).first()
+    if it is None:
+        it = TomaItem(toma_id=tid, producto_id=producto.id)
+        db.session.add(it)
+        db.session.flush()
+    return it
+
+
+def aplicar_toma(usuario, tid):
+    """Lleva al inventario las diferencias de lo contado. Ajusta la diferencia (no pisa la existencia), así lo que
+    se vendió o compró después de contar sigue bien. Lo que no se contó no cambia."""
+    t = _toma_abierta(tid)
+    if not any(i.fisico is not None for i in t.items):
+        raise ErrorNegocio("Todavía no has contado ningún repuesto.")
+    for motivo, campo, signo in (("conteo_sobra", "ajuste_sobra_id", 1), ("conteo_falta", "ajuste_falta_id", -1)):
+        lineas = [{"producto_id": i.producto_id, "cantidad": abs(i.diferencia)} for i in t.items
+                  if i.fisico is not None and i.diferencia * signo > TOL]
+        if lineas:
+            a = registrar_ajuste(usuario, motivo, lineas, f"Toma física {t.folio}")
+            db.session.flush()
+            setattr(t, campo, a.id)
+    t.estado, t.cerrada_fecha, t.cerrada_por_id = "aplicada", ahora(), usuario.id
+    return t
+
+
+def descartar_toma(usuario, tid):
+    t = _toma_abierta(tid)
+    t.estado, t.cerrada_fecha, t.cerrada_por_id = "descartada", ahora(), usuario.id
+    return t
+
+
 def anular_ajuste(a, usuario):
     if a.anulado:
         raise ErrorNegocio("Este ajuste ya estaba anulado.")

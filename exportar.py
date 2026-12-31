@@ -1481,3 +1481,75 @@ def pagos_prov_pdf(grupos, desde, hasta, cfg, logo_path, titulo, usuario=""):
     doc.build(story, onFirstPage=pie, onLaterPages=pie)
     buf.seek(0)
     return buf
+
+
+def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
+    """PDF carta para la toma física. filas: (producto, sistema, físico, diferencia); sin contar = casilla en blanco."""
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from PIL import Image as PILImage
+    NEGRO, AMA, ROJO = colors.HexColor("#0B0A07"), colors.HexColor("#FFC400"), colors.HexColor("#E8243C")
+    VERDE, LINEA = colors.HexColor("#178A4C"), colors.HexColor("#CFCABD")
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=8, leading=9.6)
+    num = lambda v: f"{v or 0:g}".replace(".", ",")
+    buf = BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=1.2 * cm, rightMargin=1.2 * cm, topMargin=1.1 * cm,
+                            bottomMargin=1.4 * cm, title=titulo.capitalize(), author=cfg.nombre or "Moto Speed")
+    try:
+        im = PILImage.open(logo_path).convert("RGBA")
+        fondo = PILImage.new("RGBA", im.size, (255, 255, 255, 255))
+        fondo.alpha_composite(im)
+        fondo.thumbnail((420, 420))     # el logo original pesa más de 1 MB
+        lb = BytesIO()
+        fondo.convert("RGB").save(lb, "PNG")
+        lb.seek(0)
+        logo = RLImage(lb, width=3.8 * cm, height=3.8 * cm * im.height / im.width)
+    except Exception:
+        logo = Paragraph(escape(cfg.nombre or "Moto Speed"), base)
+    enc = Table([[logo, Paragraph(f"<b><font size='14'>{escape(titulo)}</font></b><br/>{escape(sub)}",
+                                  ParagraphStyle("e", parent=base, fontSize=8.5, leading=15, alignment=2))]], colWidths=[4.4 * cm, None])
+    enc.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -1), 3, AMA)]))
+    cab = ["Código", "Repuesto", "Ubicación", "Sistema", "Físico", "Diferencia"] + (["Valor costo"] if valores else [])
+    anchos = [3.1 * cm, None, 2 * cm, 1.6 * cm, 1.9 * cm, 1.9 * cm] + ([2.3 * cm] if valores else [])
+    anchos[1] = doc.width - sum(a for a in anchos if a)
+    datos, est, grupo, total = [cab], [], None, 0
+    for p, sis, fis, dif in filas:
+        cat = p.categoria.nombre if p.categoria else "Sin categoría"
+        if cat != grupo:
+            grupo, i = cat, len(datos)
+            datos.append([cat] + [""] * (len(cab) - 1))
+            est += [("SPAN", (0, i), (-1, i)), ("BACKGROUND", (0, i), (-1, i), colors.HexColor("#FFF3C4")), ("FONT", (0, i), (-1, i), "Helvetica-Bold", 8.5)]
+        i = len(datos)
+        cods = "<b>" + escape(p.codigo_interno or p.codigo) + "</b>"
+        if p.codigo_interno and p.codigo != p.codigo_interno:
+            cods += f"<br/><font size='6.5' color='#6E6A60'>{escape(p.codigo)}</font>"
+        fila = [Paragraph(cods, base), Paragraph(escape(p.nombre), base), Paragraph(escape(p.ubicacion or ""), base), num(sis),
+                "" if fis is None else num(fis), "" if dif is None else ("+" if dif > 0 else "") + num(dif)]
+        if valores:
+            v = round((dif or 0) * (p.costo_ref or p.ultimo_costo or 0))
+            total += v
+            fila.append(("-" if v < 0 else "") + "$" + f"{abs(v):,}".replace(",", "."))
+        datos.append(fila)
+        if dif:
+            est += [("TEXTCOLOR", (5, i), (-1, i), VERDE if dif > 0 else ROJO), ("FONT", (5, i), (5, i), "Helvetica-Bold", 9)]
+    if valores and filas:
+        datos.append(["Total diferencias al costo"] + [""] * (len(cab) - 2) + [("-" if total < 0 else "") + "$" + f"{abs(total):,}".replace(",", ".")])
+        est += [("SPAN", (0, -1), (-2, -1)), ("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 9), ("LINEABOVE", (0, -1), (-1, -1), 1.2, NEGRO)]
+    tb = Table(datos, colWidths=anchos, repeatRows=1)
+    tb.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5), ("BACKGROUND", (0, 0), (-1, 0), NEGRO), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                            ("FONT", (3, 1), (-1, -1), "Helvetica", 9), ("ALIGN", (3, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                            ("GRID", (0, 1), (-1, -1), .35, LINEA), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)] + est))
+
+    def pie(c, d):
+        c.saveState()
+        c.setFont("Helvetica", 7.5)
+        c.drawString(d.leftMargin, .8 * cm, "Contó: ______________________    Revisó: ______________________")
+        c.drawRightString(letter[0] - d.rightMargin, .8 * cm, f"Página {d.page}")
+        c.restoreState()
+    doc.build([enc, Spacer(1, 8), tb if filas else Paragraph("No hay repuestos para mostrar.", base)], onFirstPage=pie, onLaterPages=pie)
+    buf.seek(0)
+    return buf

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Toma física {{ t.folio }}{% endblock %}
+{% block head %}<style>
+.tf-barra { position: sticky; top: 0; z-index: 15; background: var(--bg); padding: 8px 0; }
+.tf-chips { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; }
+.tf-chips button { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 13px; font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; }
+.tf-chips button.on { background: var(--nav); color: #fff; border-color: var(--nav); }
+.tf-cat { font-family: var(--cond); font-weight: 700; font-size: 1.1rem; margin: 16px 0 6px; }
+.tf-it { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: var(--radius); padding: 11px 12px; margin-bottom: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; }
+.tf-it.ok { border-left-color: var(--ok); } .tf-it.dif { border-left-color: var(--red); background: #fffaf9; }
+.tf-it.pend { border-left-color: var(--accent); }
+.tf-n { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.tf-nums { display: flex; gap: 10px; align-items: flex-end; }
+.tf-nums label, .tf-nums div { text-align: center; font-size: .74rem; color: var(--muted); font-weight: 600; }
+.tf-nums b { display: block; font-size: 1.3rem; color: var(--ink); line-height: 46px; min-width: 44px; }
+.tf-nums input { display: block; width: 74px; height: 46px; text-align: center; font-size: 1.25rem; font-weight: 700; padding: 4px; }
+.tf-ig { height: 46px; }
+.tf-it .badge { font-size: .84rem; }
+.tf-it[hidden], .tf-cat[hidden] { display: none; }
+.buscador { display: none; }
+@media (max-width: 640px) { .tf-barra { top: var(--tf-top, 0); } .tf-it { grid-template-columns: 1fr; } .tf-nums { justify-content: space-between; } .tf-nums input { width: 96px; } }
+</style>{% endblock %}
+{% block content %}
+{% set abierta = t.estado == 'abierta' %}
+<div class="page-head"><div><h1>Toma física {{ t.folio }}</h1><p>{{ t.fecha|fh }} · {{ t.alcance }}</p></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sec" href="{{ url_for('tomas') }}">← Tomas</a>
+  <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id) }}" target="_blank">📄 PDF completo</a>
+  <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, solo='diferencias') }}" target="_blank">📄 PDF diferencias</a></div></div>
+{% if not abierta %}<div class="flash ok">Toma {{ t.estado }} el {{ t.cerrada_fecha|fh }}{% if t.cerrada_por %} por {{ t.cerrada_por.nombre }}{% endif %}.
+  {% if t.ajuste_sobra_id %}<a href="{{ url_for('ajuste_detalle', aid=t.ajuste_sobra_id) }}">Ver sobrantes</a>{% endif %}
+  {% if t.ajuste_falta_id %} · <a href="{{ url_for('ajuste_detalle', aid=t.ajuste_falta_id) }}">Ver faltantes</a>{% endif %}</div>{% endif %}
+<div class="tf-barra">
+  <input class="input" id="tf-q" type="search" placeholder="🔎 Código, nombre o código de barras" autocomplete="off">
+  <div class="tf-chips"><button type="button" class="on" data-f="todos">Todos <span></span></button><button type="button" data-f="pend">Por contar <span></span></button><button type="button" data-f="ok">Cuadran <span></span></button><button type="button" data-f="dif">Con diferencia <span></span></button></div>
+  <small class="muted" id="tf-est" style="display:block;margin-top:6px"></small>
+</div>
+<div id="tf-lista">
+{% set ns = namespace(cat=None) %}
+{% for i in items %}{% set p = i.producto %}{% set cat = p.categoria.nombre if p.categoria else 'Sin categoría' %}
+{% if cat != ns.cat %}{% set ns.cat = cat %}<div class="tf-cat">{{ cat }}</div>{% endif %}
+<div class="tf-it" id="it-{{ i.id }}" data-id="{{ i.id }}" data-sis="{{ (i.sistema if i.fisico is not none else p.stock) or 0 }}" data-fis="{{ i.fisico if i.fisico is not none else '' }}" data-t="{{ normalizar((p.codigo_interno or '') ~ ' ' ~ p.codigo ~ ' ' ~ (p.codigo_barras or '') ~ ' ' ~ p.nombre ~ ' ' ~ (p.marca or '') ~ ' ' ~ (p.referencia or '') ~ ' ' ~ (p.ubicacion or '')) }}">
+  <div><div class="tf-n">{{ p.nombre }}</div><small class="muted"><b>{{ p.codigo_interno or p.codigo }}</b>{% if p.codigo_interno and p.codigo != p.codigo_interno %} · {{ p.codigo }}{% endif %}{% if p.marca %} · {{ p.marca }}{% endif %}{% if p.ubicacion %} · 📍 {{ p.ubicacion }}{% endif %}</small> <span class="badge"></span></div>
+  <div class="tf-nums"><div>Sistema<b class="tf-s"></b></div>
+    <label>Físico<input class="input" inputmode="decimal" autocomplete="off" {{ 'disabled' if not abierta }}></label>
+    {% if abierta %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema">✓ Igual</button>{% endif %}</div>
+</div>{% endfor %}
+</div>
+<p class="empty" id="tf-nada" hidden>No está en esta lista.</p>
+{% if abierta %}
+<div class="card" id="tf-mas" style="margin-top:16px"><h2 style="margin-bottom:4px">¿Apareció uno que no está en la lista?</h2>
+  <p class="hint" style="margin-top:0">Búscalo y agrégalo, por ejemplo uno que el sistema tiene en 0.</p>
+  <input class="input" id="tf-ext" type="search" placeholder="Código o nombre" autocomplete="off"><div id="tf-res"></div></div>
+{% if current_user.puede('admin') %}
+<div class="card"><h2 style="margin-bottom:4px">Terminar la toma</h2>
+  <p class="hint" style="margin-top:0">El inventario queda con lo que contaste. Lo que no contaste no cambia. Revisa antes el PDF de diferencias.</p>
+  <form method="post" action="{{ url_for('toma_cerrar', tid=t.id) }}" id="tf-fin" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn" name="accion" value="aplicar">Ajustar el inventario</button><button class="btn danger" name="accion" value="descartar">Descartar la toma</button></form></div>
+{% endif %}{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const $ = s => document.querySelector(s), its = [...document.querySelectorAll('.tf-it')], est = $('#tf-est');
+  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ (t.estado == 'abierta')|tojson }};
+  const num = v => Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 });
+  const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const leer = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } };
+  const guardar = c => { try { Object.keys(c).length ? localStorage.setItem(K, JSON.stringify(c)) : localStorage.removeItem(K); } catch (e) {} };
+  let cola = ABIERTA ? leer() : {}, filtro = 'todos', enviando = false;
+  const clase = el => el.dataset.fis === '' ? 'pend' : Math.abs(el.dataset.fis - el.dataset.sis) < 0.0005 ? 'ok' : 'dif';
+  function pintar(el) {
+    const c = clase(el), d = el.dataset.fis - el.dataset.sis, b = el.querySelector('.badge');
+    el.classList.remove('pend', 'ok', 'dif'); el.classList.add(c); el.querySelector('.tf-s').textContent = num(el.dataset.sis);
+    b.className = 'badge ' + ({ ok: 'ok', dif: 'err' }[c] || ''); b.hidden = c === 'pend';
+    b.textContent = c === 'ok' ? '✓ Cuadra' : c === 'dif' ? (d > 0 ? 'Sobran ' : 'Faltan ') + num(Math.abs(d)) : '';
+  }
+  function filtrar() {
+    const pal = norm($('#tf-q').value).split(/\s+/).filter(Boolean), n = { todos: its.length, pend: 0, ok: 0, dif: 0 }; let vis = 0;
+    its.forEach(el => { const c = clase(el); n[c]++;
+      // el que se está escribiendo no se esconde aunque cambie de estado
+      const m = pal.every(p => el.dataset.t.includes(p)) && (filtro === 'todos' || filtro === c || el.contains(document.activeElement));
+      el.hidden = !m; if (m) vis++; });
+    document.querySelectorAll('.tf-cat').forEach(c => { let s = c.nextElementSibling, v = false; while (s && s.classList.contains('tf-it')) { if (!s.hidden) v = true; s = s.nextElementSibling; } c.hidden = !v; });
+    document.querySelectorAll('[data-f]').forEach(b => b.querySelector('span').textContent = '(' + n[b.dataset.f] + ')');
+    $('#tf-nada').hidden = vis > 0;
+  }
+  const estado = () => { const n = Object.keys(cola).length, c = its.filter(e => e.dataset.fis !== '').length;
+    est.textContent = `${c} de ${its.length} contados` + (n ? ` · ⏳ ${n} sin guardar, se envía${n === 1 ? '' : 'n'} al volver la conexión` : ABIERTA && c ? ' · ✔ todo guardado' : ''); est.style.color = n ? 'var(--err)' : ''; };
+  async function enviar() {
+    if (enviando || !ABIERTA) return; enviando = true;
+    for (const id of Object.keys(cola)) {
+      const v = cola[id], el = document.getElementById('it-' + id);
+      try {
+        const r = await fetch('{{ url_for('toma_contar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ item: Number(id), fisico: v }) });
+        const j = await r.json();
+        if (cola[id] !== v) continue;           // lo cambiaron mientras se guardaba: va en la siguiente vuelta
+        delete cola[id]; guardar(cola);
+        if (!j.ok) { alert((j.errores || ['No se pudo guardar.']).join(' ')); if (el) { el.dataset.fis = ''; pintar(el); } continue; }
+        if (el) { el.dataset.sis = j.sistema; el.dataset.fis = j.fisico ?? ''; pintar(el); }
+      } catch (e) { break; }                    // sin conexión: queda en el celular y se reintenta
+    }
+    enviando = false; estado(); filtrar();
+  }
+  let tm; const programar = ms => { clearTimeout(tm); tm = setTimeout(enviar, ms); };
+  function poner(el, txt) {
+    txt = txt.trim().replace(',', '.');
+    if (txt && !/^\d{1,6}(\.\d{0,3})?$/.test(txt)) { est.textContent = 'Escribe solo números (ej. 5).'; est.style.color = 'var(--err)'; return; }
+    txt = txt.replace(/\.$/, ''); el.dataset.fis = txt; cola[el.dataset.id] = txt; guardar(cola); pintar(el); estado(); programar(600);
+  }
+  its.forEach(el => { const inp = el.querySelector('input'), ig = el.querySelector('.tf-ig');
+    if (el.dataset.id in cola) el.dataset.fis = cola[el.dataset.id];
+    inp.value = el.dataset.fis === '' ? '' : String(Number(el.dataset.fis)).replace('.', ',');
+    inp.addEventListener('input', () => poner(el, inp.value)); inp.addEventListener('focus', () => inp.select());
+    inp.addEventListener('blur', () => setTimeout(filtrar, 50));
+    inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const v = its.filter(x => !x.hidden), s = v[v.indexOf(el) + 1]; if (s) { s.querySelector('input').focus(); s.scrollIntoView({ block: 'center' }); } else inp.blur(); });
+    if (ig) ig.addEventListener('click', () => { inp.value = String(Number(el.dataset.sis)).replace('.', ','); poner(el, inp.value); filtrar(); });
+    pintar(el); });
+  let tq; $('#tf-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(filtrar, 120); });
+  document.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.f; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); filtrar(); }));
+  const tb = document.querySelector('.topbar, .facil-bar'); if (tb && ['sticky', 'fixed'].includes(getComputedStyle(tb).position)) document.documentElement.style.setProperty('--tf-top', tb.offsetHeight + 'px');
+  filtrar(); estado(); if (!ABIERTA) return;
+  enviar(); setInterval(() => { if (Object.keys(cola).length) enviar(); }, 15000); window.addEventListener('online', enviar);
+  let te; $('#tf-ext').addEventListener('input', e => { clearTimeout(te); te = setTimeout(async () => {
+    const q = e.target.value.trim(), res = $('#tf-res'); if (q.length < 2) { res.textContent = ''; return; }
+    try { const l = await (await fetch('/api/productos?q=' + encodeURIComponent(q))).json(); if (q !== e.target.value.trim()) return; res.textContent = '';
+      l.filter(p => !p.servicio).slice(0, 12).forEach(p => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sec'; b.style.cssText = 'display:block;width:100%;text-align:left;margin-top:6px;white-space:normal';
+        b.textContent = `＋ ${p.interno || p.codigo} · ${p.nombre} (sistema: ${num(p.virtual ? 0 : p.stock)})`;
+        b.onclick = async () => { b.disabled = true; try { const j = await (await fetch('{{ url_for('toma_agregar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ producto: p.id }) })).json();
+          if (!j.ok) throw new Error((j.errores || []).join(' ')); const u = location.pathname; history.replaceState(null, '', u + '#it-' + j.item); location.reload(); } catch (er) { alert(er.message || 'No se pudo agregar. Revisa la conexión.'); b.disabled = false; } };
+        res.append(b); }); if (!l.length) res.textContent = 'No se encontró.'; } catch (er) { res.textContent = 'Sin conexión.'; } }, 250); });
+  if (location.hash.startsWith('#it-')) { const el = document.querySelector(location.hash); if (el) setTimeout(() => { el.scrollIntoView({ block: 'center' }); el.querySelector('input').focus(); }, 200); }
+  const fin = $('#tf-fin'); if (fin) fin.addEventListener('submit', e => {
+    if (Object.keys(cola).length) { e.preventDefault(); e.stopPropagation(); alert('Todavía hay conteos sin guardar. Espera a que vuelva la conexión.'); enviar(); return; }
+    const d = its.filter(x => clase(x) === 'dif').length, s = its.filter(x => clase(x) === 'pend').length;
+    if (!confirm(e.submitter && e.submitter.value === 'descartar' ? '¿Descartar esta toma? El inventario no cambia.' : `¿Ajustar el inventario? Cambian ${d} repuesto(s) con diferencia. ${s} sin contar quedan igual.`)) { e.preventDefault(); e.stopPropagation(); } });
+})();
+</script>{% endblock %}

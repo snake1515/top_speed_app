@@ -230,6 +230,7 @@ class Config(db.Model):
     sig_carga = db.Column(db.Integer, nullable=False, default=1)
     sig_vale = db.Column(db.Integer, nullable=False, default=1)
     sig_ajuste_caja = db.Column(db.Integer, nullable=False, default=1)
+    sig_toma = db.Column(db.Integer, default=1)
     sig_egreso_mayor = db.Column(db.Integer, nullable=False, default=1)
     sig_cod_interno = db.Column(db.Integer, nullable=False, default=0)  # el primero es 0000
     sig_anulacion = db.Column(db.Integer, nullable=False, default=1)
@@ -1176,6 +1177,46 @@ class AjusteItem(db.Model):
     producto = db.relationship("Producto")
     cantidad = db.Column(db.Float, nullable=False)
     costo_unitario = db.Column(db.Float, nullable=False)
+
+
+class TomaFisica(db.Model):
+    """Toma física de inventario: se cuenta lo que hay y se compara con el sistema. Contar no mueve inventario;
+    al aplicarla el administrador, las diferencias salen como ajustes (sobrante y faltante)."""
+    __tablename__ = "ts_tomas_fisicas"
+    id = db.Column(db.Integer, primary_key=True)
+    numero = db.Column(db.Integer, nullable=False)
+    fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
+    alcance = db.Column(db.String(160))
+    estado = db.Column(db.String(12), nullable=False, default="abierta")   # abierta / aplicada / descartada
+    usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    usuario = db.relationship("Usuario", foreign_keys=[usuario_id])
+    cerrada_fecha = db.Column(db.DateTime)
+    cerrada_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    cerrada_por = db.relationship("Usuario", foreign_keys=[cerrada_por_id])
+    ajuste_sobra_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))
+    ajuste_falta_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))
+    items = db.relationship("TomaItem", backref="toma", cascade="all, delete-orphan")
+
+    @property
+    def folio(self):
+        return f"TF-{self.numero:04d}"
+
+
+class TomaItem(db.Model):
+    __tablename__ = "ts_toma_items"
+    __table_args__ = (db.UniqueConstraint("toma_id", "producto_id"),)
+    id = db.Column(db.Integer, primary_key=True)
+    toma_id = db.Column(db.Integer, db.ForeignKey("ts_tomas_fisicas.id"), nullable=False, index=True)
+    producto_id = db.Column(db.Integer, db.ForeignKey("ts_productos.id"), nullable=False)
+    producto = db.relationship("Producto")
+    fisico = db.Column(db.Float)         # vacío = sin contar
+    sistema = db.Column(db.Float)        # existencia en el sistema en el momento de contar
+    contado_fecha = db.Column(db.DateTime)
+    contado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+
+    @property
+    def diferencia(self):
+        return None if self.fisico is None else round(self.fisico - (self.sistema or 0), 3)
 
 
 class Venta(db.Model):
