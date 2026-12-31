@@ -22,11 +22,12 @@
 </style>{% endblock %}
 {% block content %}
 {% set abierta = t.estado == 'abierta' %}
-<div class="page-head"><div><h1>Toma física {{ t.folio }}</h1><p>{{ t.fecha|fh }} · {{ t.alcance }}</p></div>
+<div class="page-head"><div><h1>Toma física {{ t.folio }}</h1><p>{{ t.fecha|fh }} · {{ t.alcance }}{% if t.usuario %} · la cuenta {{ t.usuario.nombre }}{% endif %}</p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sec" href="{{ url_for('tomas') }}">← Tomas</a>
   <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id) }}" target="_blank">📄 PDF completo</a>
   <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, solo='diferencias') }}" target="_blank">📄 PDF diferencias</a></div></div>
 {% if not abierta %}<div class="flash ok">Toma {{ t.estado }} el {{ t.cerrada_fecha|fh }}{% if t.cerrada_por %} por {{ t.cerrada_por.nombre }}{% endif %}.</div>{% endif %}
+{% if abierta and not puede %}<div class="flash warn">🔒 Esta toma la inició {{ t.usuario.nombre if t.usuario else 'otro usuario' }}. Tú la puedes ver, pero solo esa persona puede cambiar el conteo.</div>{% endif %}
 {% if docs %}<div class="card" style="margin-bottom:12px"><b>Ajustes de esta toma</b>{% for a in docs %}
   <a href="{{ url_for('ajuste_detalle', aid=a.id) }}" style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);margin-top:6px"><span><b>A-{{ '%05d'|format(a.numero) }}</b> · {{ a.motivo_nombre }}{{ ' · ANULADO' if a.anulado }}</span><b style="white-space:nowrap">{{ a.items|length }} rep. · {{ a.valor|pesos }}</b></a>{% endfor %}</div>{% endif %}
 <div class="tf-barra">
@@ -41,15 +42,17 @@
 <div class="tf-it" id="it-{{ i.id }}" data-id="{{ i.id }}" data-sis="{{ (i.sistema if i.fisico is not none else p.stock) or 0 }}" {% if i.ajustado %}data-aj="1" {% endif %}data-fis="{{ i.fisico if i.fisico is not none else '' }}" data-t="{{ normalizar((p.codigo_interno or '') ~ ' ' ~ p.codigo ~ ' ' ~ (p.codigo_barras or '') ~ ' ' ~ p.nombre ~ ' ' ~ (p.marca or '') ~ ' ' ~ (p.referencia or '') ~ ' ' ~ (p.ubicacion or '')) }}">
   <div><div class="tf-n">{{ p.nombre }}</div><small class="muted"><b>{{ p.codigo_interno or p.codigo }}</b>{% if p.codigo_interno and p.codigo != p.codigo_interno %} · {{ p.codigo }}{% endif %}{% if p.marca %} · {{ p.marca }}{% endif %}{% if p.ubicacion %} · 📍 {{ p.ubicacion }}{% endif %}</small> <span class="badge"></span></div>
   <div class="tf-nums"><div>Sistema<b class="tf-s"></b></div>
-    <label>Físico<input class="input" inputmode="decimal" autocomplete="off" {{ 'disabled' if not abierta or i.ajustado }}></label>
-    {% if abierta and not i.ajustado %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema">✓ Igual</button>{% endif %}</div>
+    <label>Físico<input class="input" inputmode="decimal" autocomplete="off" {{ 'disabled' if not puede or i.ajustado }}></label>
+    {% if puede and not i.ajustado %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema">✓ Igual</button>{% endif %}</div>
 </div>{% endfor %}
 </div>
 <p class="empty" id="tf-nada" hidden>No está en esta lista.</p>
-{% if abierta %}
+{% if puede %}
 <div class="card" id="tf-mas" style="margin-top:16px"><h2 style="margin-bottom:4px">¿Apareció uno que no está en la lista?</h2>
   <p class="hint" style="margin-top:0">Búscalo y agrégalo, por ejemplo uno que el sistema tiene en 0.</p>
   <input class="input" id="tf-ext" type="search" placeholder="Código o nombre" autocomplete="off"><div id="tf-res"></div></div>
+{% endif %}
+{% if abierta %}
 {% if current_user.puede('admin') %}
 <div class="card"><h2 style="margin-bottom:4px">Ajuste de inventario por toma física</h2>
   <p class="hint" style="margin-top:0">Cada uno queda en su propio documento. Lo que no contaste no cambia. Revisa antes el PDF de diferencias.</p>
@@ -65,7 +68,7 @@
 {% block scripts %}<script>
 (function () {
   const $ = s => document.querySelector(s), its = [...document.querySelectorAll('.tf-it')], est = $('#tf-est');
-  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ (t.estado == 'abierta')|tojson }};
+  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ puede|tojson }};
   const num = v => Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 });
   const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const leer = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } };
@@ -124,6 +127,14 @@
   let tq; $('#tf-q').addEventListener('input', () => { clearTimeout(tq); tq = setTimeout(filtrar, 120); });
   document.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.f; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); filtrar(); }));
   const tb = document.querySelector('.topbar, .facil-bar'); if (tb && ['sticky', 'fixed'].includes(getComputedStyle(tb).position)) document.documentElement.style.setProperty('--tf-top', tb.offsetHeight + 'px');
+  const fin = $('#tf-fin'); if (fin) fin.addEventListener('submit', e => {
+    if (Object.keys(cola).length) { e.preventDefault(); e.stopPropagation(); alert('Todavía hay conteos sin guardar. Espera a que vuelva la conexión.'); enviar(); return; }
+    const ac = e.submitter ? e.submitter.value : '', ne = cuantos(-1), ni = cuantos(1), sp = its.filter(x => clase(x) === 'pend').length;
+    const txt = { egreso: `¿Hacer el egreso por faltantes? Salen del inventario las diferencias de ${ne} repuesto(s).`,
+      ingreso: `¿Hacer el ingreso por sobrantes? Entran al inventario las diferencias de ${ni} repuesto(s).`,
+      terminar: '¿Terminar la toma? Ya no se podrá contar más en ella.' + (ne + ni ? ` OJO: quedan ${ne} faltante(s) y ${ni} sobrante(s) SIN ajustar.` : '') + (sp ? ` ${sp} sin contar quedan igual.` : ''),
+      descartar: '¿Descartar esta toma? El inventario no cambia.' }[ac];
+    if (!txt || !confirm(txt)) { e.preventDefault(); e.stopPropagation(); } });
   filtrar(); estado(); if (!ABIERTA) return;
   enviar(); setInterval(() => { if (Object.keys(cola).length) enviar(); }, 15000); window.addEventListener('online', enviar);
   let te; $('#tf-ext').addEventListener('input', e => { clearTimeout(te); te = setTimeout(async () => {
@@ -135,13 +146,5 @@
           if (!j.ok) throw new Error((j.errores || []).join(' ')); const u = location.pathname; history.replaceState(null, '', u + '#it-' + j.item); location.reload(); } catch (er) { alert(er.message || 'No se pudo agregar. Revisa la conexión.'); b.disabled = false; } };
         res.append(b); }); if (!l.length) res.textContent = 'No se encontró.'; } catch (er) { res.textContent = 'Sin conexión.'; } }, 250); });
   if (location.hash.startsWith('#it-')) { const el = document.querySelector(location.hash); if (el) setTimeout(() => { el.scrollIntoView({ block: 'center' }); const x = el.querySelector('input'); if (!x.disabled) x.focus(); }, 200); }
-  const fin = $('#tf-fin'); if (fin) fin.addEventListener('submit', e => {
-    if (Object.keys(cola).length) { e.preventDefault(); e.stopPropagation(); alert('Todavía hay conteos sin guardar. Espera a que vuelva la conexión.'); enviar(); return; }
-    const ac = e.submitter ? e.submitter.value : '', ne = cuantos(-1), ni = cuantos(1), sp = its.filter(x => clase(x) === 'pend').length;
-    const txt = { egreso: `¿Hacer el egreso por faltantes? Salen del inventario las diferencias de ${ne} repuesto(s).`,
-      ingreso: `¿Hacer el ingreso por sobrantes? Entran al inventario las diferencias de ${ni} repuesto(s).`,
-      terminar: '¿Terminar la toma? Ya no se podrá contar más en ella.' + (ne + ni ? ` OJO: quedan ${ne} faltante(s) y ${ni} sobrante(s) SIN ajustar.` : '') + (sp ? ` ${sp} sin contar quedan igual.` : ''),
-      descartar: '¿Descartar esta toma? El inventario no cambia.' }[ac];
-    if (!txt || !confirm(txt)) { e.preventDefault(); e.stopPropagation(); } });
 })();
 </script>{% endblock %}

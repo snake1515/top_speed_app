@@ -1203,6 +1203,10 @@ class TomaFisica(db.Model):
     def folio(self):
         return f"TF-{self.numero:04d}"
 
+    def puede_contar(self, usuario):
+        """Solo quien inició la toma cambia lo contado."""
+        return self.estado == "abierta" and self.usuario_id == usuario.id
+
 
 class TomaItem(db.Model):
     __tablename__ = "ts_toma_items"

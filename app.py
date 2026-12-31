@@ -4874,7 +4874,7 @@ def toma_detalle(tid):
     items = _items_toma(t)
     ids = {i.ajuste_id for i in items if i.ajuste_id} | {x for x in (t.ajuste_sobra_id, t.ajuste_falta_id) if x}
     docs = Ajuste.query.filter(Ajuste.id.in_(ids)).order_by(Ajuste.id).all() if ids else []
-    return render_template("toma_detalle.html", t=t, items=items, docs=docs, normalizar=normalizar)
+    return render_template("toma_detalle.html", t=t, items=items, docs=docs, puede=t.puede_contar(current_user), normalizar=normalizar)
 
 
 @app.route("/toma-fisica/<int:tid>/pdf")
@@ -4908,7 +4908,7 @@ def toma_contar(tid):
 @requiere("bodega")
 def toma_agregar(tid):
     try:
-        it = services.agregar_a_toma(tid, get_or_404(Producto, int((request.get_json(silent=True) or {}).get("producto") or 0)))
+        it = services.agregar_a_toma(current_user, tid, get_or_404(Producto, int((request.get_json(silent=True) or {}).get("producto") or 0)))
         db.session.commit()
         return jsonify(ok=True, item=it.id)
     except ErrorNegocio as e:

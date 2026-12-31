@@ -2532,10 +2532,17 @@ def _toma_abierta(tid):
     return t
 
 
+def _toma_propia(usuario, tid):
+    t = _toma_abierta(tid)
+    if not t.puede_contar(usuario):
+        raise ErrorNegocio(f"Esta toma la inició {t.usuario.nombre if t.usuario else 'otro usuario'}: solo esa persona puede cambiar el conteo.")
+    return t
+
+
 def contar_toma(usuario, tid, item_id, texto):
     """Guarda lo contado de un repuesto con la existencia del sistema en ese momento (vacío = sin contar)."""
     from models import TomaItem
-    _toma_abierta(tid)
+    _toma_propia(usuario, tid)
     it = TomaItem.query.filter_by(id=item_id, toma_id=tid).first()
     if it is None:
         raise ErrorNegocio("Ese repuesto no está en esta toma.")
@@ -2552,10 +2559,10 @@ def contar_toma(usuario, tid, item_id, texto):
     return it
 
 
-def agregar_a_toma(tid, producto):
+def agregar_a_toma(usuario, tid, producto):
     """Suma a la toma un repuesto que apareció en el estante y no estaba en la lista."""
     from models import TomaItem
-    _toma_abierta(tid)
+    _toma_propia(usuario, tid)
     if producto.servicio:
         raise ErrorNegocio("Es un servicio: no maneja inventario.")
     it = TomaItem.query.filter_by(toma_id=tid, producto_id=producto.id).first()
