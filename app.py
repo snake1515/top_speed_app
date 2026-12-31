@@ -1370,17 +1370,22 @@ def mecanico():
                 flash(f"Mano de obra {folio} de {pesos(m.valor)} eliminada de por pagar. No se movió plata.", "ok")
             else:
                 ids = [int(x) for x in f.getlist("mo") if x.isdigit()]
-                pg = services.pagar_mecanico(current_user, ids, f.get("fuente"), f.get("nota"))
+                pg = services.pagar_mecanico(current_user, ids, f.get("fuente"), f.get("nota"), n(f.get("comision")))
                 db.session.commit()
                 flash(f"Pago al mecánico registrado: {pesos(pg.valor)} en efectivo desde la "
-                      + ("caja mayor." if pg.fuente == "mayor" else "caja del día."), "ok")
+                      + ("caja mayor." if pg.fuente == "mayor" else "caja del día.")
+                      + (f" Comisión descontada: {pesos(pg.comision)}." if pg.comision else ""), "ok")
         except ErrorNegocio as e:
             db.session.rollback()
             errores_flash(e)
         return redirect(url_for("mecanico"))
     pend = (ManoObra.query.filter_by(pagado=False, anulado=False).order_by(ManoObra.fecha).all())
     pagos = PagoMecanico.query.order_by(PagoMecanico.fecha.desc()).limit(30).all()
-    return render_template("mecanico.html", pend=pend, pagos=pagos, total=sum(m.valor for m in pend), turno=turno_abierto())
+    comisiones = (PagoMecanico.query.filter(PagoMecanico.anulado.is_(False), PagoMecanico.comision > 0)
+                  .order_by(PagoMecanico.fecha.desc()).all())
+    hoy = ahora()
+    com_mes = sum(p.comision for p in comisiones if (p.fecha.year, p.fecha.month) == (hoy.year, hoy.month))
+    return render_template("mecanico.html", comisiones=comisiones, com_mes=com_mes, pend=pend, pagos=pagos, total=sum(m.valor for m in pend), turno=turno_abierto())
 
 
 @app.route("/ventas/<int:vid>/pide-factura", methods=["POST"])
@@ -6963,9 +6968,10 @@ def caja_facil_mecanico():
     try:
         if turno_abierto() is None:
             raise ErrorNegocio("Primero abre la caja.")
-        pg = services.pagar_mecanico(current_user, ids, "caja", "Pagado desde Mi caja")
+        pg = services.pagar_mecanico(current_user, ids, "caja", "Pagado desde Mi caja", n(request.form.get("comision")))
         db.session.commit()
-        flash(f"Le pagaste {pesos(pg.valor)} al mecánico desde el cajón.", "ok")
+        flash(f"Le pagaste {pesos(pg.valor)} al mecánico desde el cajón."
+              + (f" Comisión descontada: {pesos(pg.comision)}." if pg.comision else ""), "ok")
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)

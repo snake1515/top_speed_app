@@ -56,7 +56,7 @@ Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 **Dinero**
 - Todo dinero de la caja diaria pasa por `mov_caja()`; el de la caja mayor, por sus funciones de `services.py`. Sin caja abierta no se vende.
 - Lo que entra por bancos (BOLD, transferencias) pasa directo a la caja mayor. Al cerrar, el efectivo que supera la base también.
-- La mano de obra es del mecánico: se cobra con la venta, pero no es ingreso del negocio, y se le paga en efectivo.
+- La mano de obra es del mecánico: se cobra con la venta, pero no es ingreso del negocio, y se le paga en efectivo. La comisión por transacción (cobro por BOLD) se descuenta de ese efectivo (`PagoMecanico.comision`): solo control, no mueve BOLD ni es gasto.
 - Arriendo del mecánico y recepción de paquetes son ingresos extra, no ventas.
 
 **Ventas**

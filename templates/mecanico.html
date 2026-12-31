@@ -18,7 +18,7 @@
     <b style="font-size:1.4rem">{{ total|pesos }}</b>
   </div>
   {% if pend %}
-  <table class="tbl" style="margin-top:10px">
+  <div style="overflow-x:auto"><table class="tbl" style="margin-top:10px">
     <thead><tr><th style="width:30px"><input type="checkbox" id="mo-todos" checked></th><th>Fecha</th><th>Venta</th><th>Cliente</th><th class="num">Mano de obra</th></tr></thead>
     <tbody>{% for m in pend %}<tr>
       <td><input type="checkbox" name="mo" value="{{ m.id }}" data-v="{{ m.valor }}" checked></td>
@@ -26,15 +26,17 @@
       <td>{% if m.venta %}<a href="{{ url_for('venta_detalle', vid=m.venta_id) }}">{{ m.venta.folio }}</a>{% endif %}</td>
       <td>{{ (m.venta.cliente_nombre if m.venta else '') or 'Mostrador' }}</td>
       <td class="num">{{ m.valor|pesos }}</td></tr>{% endfor %}</tbody>
-  </table>
+  </table></div>
   <div class="form-row" style="margin-top:12px;align-items:flex-end">
     <div class="field"><label>Pagar en efectivo desde</label>
       <select class="input" name="fuente">
         <option value="caja" {{ 'disabled' if not turno }}>Caja del día{{ ' (cerrada)' if not turno }}</option>
         <option value="mayor" {{ 'selected' if not turno }}>Caja mayor</option>
       </select></div>
+    <div class="field"><label>Comisión por transacción (si pagaron por BOLD)</label><input class="input" name="comision" id="mo-com" inputmode="numeric" data-pesos placeholder="0"></div>
     <div class="field"><label>Nota (opcional)</label><input class="input" name="nota" placeholder="Ej. pago semana"></div>
   </div>
+  <p class="hint" id="mo-cuenta">La comisión se le descuenta del efectivo al mecánico y queda en «Comisiones mecánico». BOLD no se mueve.</p>
   <button class="btn lg" id="b-pagar">Pagar al mecánico</button>
   {% else %}<p class="empty">No hay mano de obra por pagar.</p>{% endif %}
 </form>
@@ -51,17 +53,28 @@
 </details>
 {% endif %}
 
+{% if comisiones %}
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Comisiones mecánico</h2>
+    <span>Este mes <b>{{ com_mes|pesos }}</b> · Acumulado <b>{{ comisiones|sum(attribute='comision')|pesos }}</b></span></div>
+  <p class="hint">Lo que se le ha descontado al mecánico por cobros con BOLD. Es solo control: no se suma a la caja ni a la ganancia.</p>
+  <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Fecha</th><th>Venta</th><th class="num">Cobrado</th><th class="num">Comisión</th><th class="num">Entregado</th></tr></thead>
+    <tbody>{% for p in comisiones %}<tr><td>{{ p.fecha|fh }}</td>
+      <td>{% for m in p.items if m.venta %}<a href="{{ url_for('venta_detalle', vid=m.venta_id) }}">{{ m.venta.folio }}</a>{{ ', ' if not loop.last }}{% endfor %}</td>
+      <td class="num">{{ (p.valor + p.comision)|pesos }}</td><td class="num"><b>{{ p.comision|pesos }}</b></td><td class="num">{{ p.valor|pesos }}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endif %}
 {% if pagos %}
 <div class="card">
   <h2 style="margin-bottom:8px">Pagos hechos</h2>
-  <table class="tbl">
-    <thead><tr><th>Fecha</th><th>Desde</th><th>Servicios</th><th>Nota</th><th class="num">Valor</th><th></th></tr></thead>
+  <div style="overflow-x:auto"><table class="tbl">
+    <thead><tr><th>Fecha</th><th>Desde</th><th>Servicios</th><th>Nota</th><th class="num">Comisión</th><th class="num">Entregado</th><th></th></tr></thead>
     <tbody>{% for p in pagos %}<tr style="{{ 'opacity:.5;text-decoration:line-through' if p.anulado }}">
       <td>{{ p.fecha|fh }}</td><td>{{ 'Caja mayor' if p.fuente == 'mayor' else 'Caja del día' }}</td>
-      <td>{{ p.items|length }}</td><td>{{ p.nota or '' }}{{ ' · ANULADO' if p.anulado }}</td><td class="num">{{ p.valor|pesos }}</td>
+      <td>{{ p.items|length }}</td><td>{{ p.nota or '' }}{{ ' · ANULADO' if p.anulado }}</td><td class="num">{{ p.comision|pesos if p.comision else '' }}</td><td class="num">{{ p.valor|pesos }}</td>
       <td>{% if current_user.corrige and not p.anulado %}<form method="post" style="margin:0"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="accion" value="anular"><input type="hidden" name="pago_id" value="{{ p.id }}"><button class="btn ghost sm" data-confirm-btn="¿Anular este pago? La plata vuelve a la caja y quedan otra vez por pagar.">Anular</button></form>{% endif %}</td>
     </tr>{% endfor %}</tbody>
-  </table>
+  </table></div>
 </div>
 {% endif %}
 {% endblock %}
@@ -69,7 +82,11 @@
 <script>
 (function(){
   const chks = [...document.querySelectorAll('[name=mo]')], b = document.getElementById('b-pagar'); if (!b) return;
-  const upd = () => { const t = chks.filter(c => c.checked).reduce((a, c) => a + Number(c.dataset.v), 0); b.textContent = t ? 'Pagar al mecánico ' + COP(t) : 'Elige qué pagar'; b.disabled = !t; };
+  const com = document.getElementById('mo-com'), cta = document.getElementById('mo-cuenta'), ayuda = cta.textContent;
+  const upd = () => { const t = chks.filter(c => c.checked).reduce((a, c) => a + Number(c.dataset.v), 0); const c = Number(com.value.replace(/\D/g, '')) || 0;
+    b.textContent = !t ? 'Elige qué pagar' : c >= t ? 'La comisión es muy alta' : 'Pagar al mecánico ' + COP(t - c); b.disabled = !t || c >= t;
+    cta.textContent = t && c && c < t ? `Cobrado ${COP(t)} − comisión ${COP(c)} = entregas ${COP(t - c)} en efectivo. BOLD no se mueve.` : ayuda; };
+  com.addEventListener('input', upd);
   chks.forEach(c => c.addEventListener('change', upd));
   document.getElementById('mo-todos').addEventListener('change', e => { chks.forEach(c => c.checked = e.target.checked); upd(); });
   upd();

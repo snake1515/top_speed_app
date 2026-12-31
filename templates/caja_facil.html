@@ -225,8 +225,9 @@
     <div class="card" style="margin:14px 0 0;background:var(--accent-soft)">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
         <div>🔧 <b>Mano de obra del mecánico por pagar: {{ pesos(mo_total) }}</b><br><small class="muted">{{ mo|length }} servicio(s) cobrados a clientes</small></div>
-        <form method="post" action="{{ url_for('caja_facil_mecanico') }}" onsubmit="return confirm('¿Le entregas {{ pesos(mo_total) }} al mecánico con plata del cajón?')">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn">Pagarle al mecánico</button></form>
+        <form method="post" action="{{ url_for('caja_facil_mecanico') }}" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap" data-mo="{{ mo_total|round|int }}"
+              onsubmit="const t=Number(this.dataset.mo),c=Number(this.comision.value.replace(/\D/g,''))||0;if(c>=t){alert('La comisión debe ser menor que la mano de obra.');return false}return confirm('¿Le entregas $ '+(t-c).toLocaleString('es-CO')+' al mecánico con plata del cajón?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label style="font-size:.86rem">Comisión BOLD (si hubo)<input class="input" name="comision" inputmode="numeric" data-pesos placeholder="0" style="width:150px"></label><button class="btn">Pagarle al mecánico</button></form>
       </div>
     </div>
     {% endif %}

@@ -3584,20 +3584,29 @@ def rechazar_gasto_pendiente(gp, usuario, motivo):
     gp.resultado = f"Rechazado: {motivo.strip()}"[:300]
 
 
-def pagar_mecanico(usuario, ids, fuente, nota=""):
-    """Le paga al mecánico la mano de obra recaudada (siempre en efectivo): desde la caja del día o la caja mayor."""
+def pagar_mecanico(usuario, ids, fuente, nota="", comision=0):
+    """Le paga al mecánico la mano de obra recaudada (siempre en efectivo): desde la caja del día o la caja mayor.
+    La comisión por transacción (cobros por BOLD) se le descuenta del efectivo y queda en la cuenta «Comisiones
+    mecánico»; no mueve BOLD ni es gasto."""
     from models import ManoObra, PagoMecanico
     manos = ManoObra.query.filter(ManoObra.id.in_(ids or [0]), ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).all()
     if not manos:
         raise ErrorNegocio("Elige al menos una mano de obra pendiente por pagar.")
     total = round(sum(m.valor for m in manos))
+    comision = round(comision or 0)
+    if comision < 0 or comision >= total:
+        raise ErrorNegocio("La comisión debe ser menor que la mano de obra que vas a pagar.")
+    recaudado, total = total, total - comision
     nombre = (config().mecanico_nombre or "mecánico").strip()
-    pg = PagoMecanico(valor=total, fuente="mayor" if fuente == "mayor" else "caja", usuario_id=usuario.id,
+    pg = PagoMecanico(valor=total, comision=comision, fuente="mayor" if fuente == "mayor" else "caja", usuario_id=usuario.id,
                       nota=(nota or "").strip()[:200] or None)
     db.session.add(pg)
     db.session.flush()
     folios = ", ".join(sorted({m.venta.folio for m in manos if m.venta}))[:120]
     concepto = f"Pago mano de obra a {nombre} ({len(manos)} servicio(s): {folios})"
+    if comision:
+        concepto += f" · cobrado ${recaudado:,} − comisión ${comision:,}".replace(",", ".")
+        concepto = concepto[:200]
     if pg.fuente == "caja":
         mc = mov_caja("egreso", total, efectivo(), concepto, "mecanico", pg.id, usuario.id)
         pg.mov_caja_id = mc.id

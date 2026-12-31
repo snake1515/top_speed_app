@@ -818,7 +818,8 @@ class PagoMecanico(db.Model):
     __tablename__ = "ts_pagos_mecanico"
     id = db.Column(db.Integer, primary_key=True)
     fecha = db.Column(db.DateTime, nullable=False, default=ahora, index=True)
-    valor = db.Column(db.Float, nullable=False)
+    valor = db.Column(db.Float, nullable=False)         # lo entregado en efectivo, ya sin la comisión
+    comision = db.Column(db.Float, default=0)           # comisión por transacción (BOLD) que asume el mecánico
     fuente = db.Column(db.String(10), nullable=False)   # caja / mayor
     mov_caja_id = db.Column(db.Integer)
     mov_mayor_id = db.Column(db.Integer)
