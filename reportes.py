@@ -300,6 +300,24 @@ def forma_compra(c):
     return " + ".join(partes) or "Sin pago registrado"
 
 
+def totales_por_medio(ventas, compras, gastos, nominas):
+    """Totalizador del día: cuánto de las ventas, compras y gastos fue en efectivo, BOLD, otros y a crédito."""
+    col = defaultdict(lambda: [0.0, 0.0, 0.0])
+    col["Efectivo"], col["BOLD"]
+    credito = [sum(v.saldo for v in ventas), sum(c.saldo for c in compras), 0.0]
+    for i, docs in enumerate((ventas, compras)):
+        for d in docs:
+            for pg in d.pagos:
+                if not getattr(pg, "anulado", False):
+                    col[pg.medio.nombre if pg.medio else "Sin medio"][i] += pg.valor
+    for g in gastos:
+        col[g.medio.nombre if g.medio else "Sin medio"][2] += g.valor
+    for n in nominas:
+        col[n.medio.nombre if n.medio else "Sin medio"][2] += n.costo_empresa
+    filas = list(col.items()) + [("Crédito", credito)]
+    return filas, [sum(f[1][i] for f in filas) for i in range(3)]
+
+
 def resumen_dia(dia):
     """Todo lo de un día, con detalle: ventas, plata que entró, compras, pagos a proveedores y gastos."""
     from models import Compra, ManoObra, MovCajaMayor, PagoCompra, PagoVenta
@@ -328,7 +346,9 @@ def resumen_dia(dia):
     de_mayor = {m.ref_id for m in MovCajaMayor.query.filter(
         MovCajaMayor.origen == "gasto", MovCajaMayor.anulado.is_(False), MovCajaMayor.gmf_de_id.is_(None),
         MovCajaMayor.ref_id.in_([g.id for g in gastos])).all()} if gastos else set()
+    filas_medio, suma_medio = totales_por_medio(ventas, compras, gastos, nominas)
     return {
+        "filas_medio": filas_medio, "suma_medio": suma_medio,
         "formas_compra": {c.id: forma_compra(c) for c in compras},
         "formas_pago": {p.id: forma_salida(p, bool(p.mov_mayor_id)) for p in pagos},
         "formas_gasto": {g.id: forma_salida(g, g.id in de_mayor) for g in gastos},
@@ -370,6 +390,9 @@ def texto_dia(d, negocio):
     lineas += ["", f"*Gastos: {p(d['total_gastos'])}*"]
     lineas += [f"• {g.descripcion}: {p(g.valor)} _{d['formas_gasto'][g.id]}_" for g in d["gastos"]]
     lineas += [f"• Nómina {n.empleado.nombre}: {p(n.costo_empresa)} _{d['formas_nomina'][n.id]}_" for n in d["nominas"]]
+    for i, titulo in enumerate(("Ventas", "Compras", "Gastos")):
+        lineas += ["", f"*TOTALES {titulo.upper()}: {p(d['suma_medio'][i])}*"]
+        lineas += [f"• Total {m}: {p(f[i])}" for m, f in d["filas_medio"] if f[i] or (i == 0 and m in ("Efectivo", "BOLD", "Crédito"))]
     lineas += ["", f"*Ganancia del día: {p(d['r']['neta'])}*"]
     return "\n".join(lineas)
 

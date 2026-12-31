@@ -19,6 +19,12 @@
   <div class="kpi"><div class="lbl">Gastos</div><div class="val">{{ d.total_gastos|pesos }}</div><div class="sub">ganancia del día {{ d.r.neta|pesos }}</div></div>
 </div>
 
+<div class="card"><h2>Totales por forma de pago</h2><div class="table-wrap"><table>
+  <thead><tr><th>Forma de pago</th><th class="num">Ventas</th><th class="num">Compras</th><th class="num">Gastos</th></tr></thead>
+  <tbody>{% for m, f in d.filas_medio %}<tr><td>Total {{ m }}</td>{% for x in f %}<td class="num">{{ x|pesos }}</td>{% endfor %}</tr>{% endfor %}
+    <tr><td><b>TOTAL</b></td>{% for x in d.suma_medio %}<td class="num"><b>{{ x|pesos }}</b></td>{% endfor %}</tr></tbody>
+</table></div></div>
+
 <div class="card"><h2>Ventas</h2><div class="table-wrap"><table>
   <thead><tr><th>Venta</th><th>Repuesto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
   <tbody>{% for v in d.ventas %}{% for it in v.items %}<tr>
