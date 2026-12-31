@@ -5555,6 +5555,17 @@ def reportes():
                            preventa=sum(v.neto for v in r["ventas"] if v.origen == "preventa"))
 
 
+@app.route("/reportes/diario")
+@requiere("admin")
+def reporte_diario():
+    hoy = ahora().date()
+    dia = min(_fecha(request.args.get("dia"), hoy), hoy)
+    d = rpt.resumen_dia(dia)
+    return render_template("reporte_diario.html", d=d, anterior=(dia - timedelta(days=1)).isoformat(),
+                           siguiente_dia=(dia + timedelta(days=1)).isoformat() if dia < hoy else None,
+                           texto=rpt.texto_dia(d, config().nombre))
+
+
 @app.route("/reportes/excel")
 @requiere("admin")
 def reportes_excel():

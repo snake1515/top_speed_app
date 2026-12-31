@@ -261,3 +261,66 @@ def indicadores(desde, hasta):
                              key=lambda f: -f["valor"])[:15],
         "filas": sorted(filas, key=lambda f: (-f["utilidad"], -f["ventas"])), "abc": abc, "total_util": total_util,
     }
+
+
+def resumen_dia(dia):
+    """Todo lo de un día, con detalle: ventas, plata que entró, compras, pagos a proveedores y gastos."""
+    from models import Compra, ManoObra, PagoCompra, PagoVenta
+    ini, fin = _rango(dia, dia)
+    r = resumen(dia, dia)
+    ventas = sorted(r["ventas"], key=lambda v: v.fecha)
+    ingresos = defaultdict(float)        # por medio: lo cobrado de ventas y abonos
+    por_cobrar = 0.0                     # «Crédito contraentrega»: figura como pago pero la plata no ha llegado
+    for p in (PagoVenta.query.join(Venta).filter(PagoVenta.fecha >= ini, PagoVenta.fecha < fin,
+                                                 PagoVenta.anulado.is_(False), Venta.estado != "anulada").all()):
+        if "contraentrega" in (p.medio.nombre or "").lower():
+            por_cobrar += p.valor
+        else:
+            ingresos[p.medio.nombre] += p.valor
+    extras = (MovCaja.query.filter(MovCaja.fecha >= ini, MovCaja.fecha < fin, MovCaja.anulado.is_(False),
+                                   MovCaja.tipo == "ingreso", MovCaja.origen == "manual").order_by(MovCaja.fecha).all())
+    mano_obra = sum(m.valor for m in ManoObra.query.filter(ManoObra.fecha >= ini, ManoObra.fecha < fin,
+                                                           ManoObra.anulado.is_(False)).all())
+    compras = Compra.query.filter(Compra.fecha >= ini, Compra.fecha < fin,
+                                  Compra.anulada.is_(False)).order_by(Compra.fecha).all()
+    pagos = (PagoCompra.query.join(Compra).filter(PagoCompra.fecha >= ini, PagoCompra.fecha < fin,
+                                                  Compra.anulada.is_(False)).order_by(PagoCompra.fecha).all())
+    gastos = Gasto.query.filter(Gasto.fecha >= ini, Gasto.fecha < fin,
+                                Gasto.anulado.is_(False)).order_by(Gasto.fecha).all()
+    nominas = PagoNomina.query.filter(PagoNomina.fecha_pago == dia, PagoNomina.anulada.is_(False)).all()
+    return {
+        "dia": dia, "r": r, "ventas": ventas, "ingresos": sorted(ingresos.items(), key=lambda x: -x[1]),
+        "por_cobrar": por_cobrar, "extras": extras, "mano_obra": mano_obra,
+        "total_ingresos": sum(ingresos.values()) + sum(m.valor for m in extras),
+        "compras": compras, "total_compras": sum(c.total for c in compras), "saldo_compras": sum(c.saldo for c in compras),
+        "pagos": pagos, "total_pagos": sum(p.valor for p in pagos),
+        "gastos": gastos, "nominas": nominas,
+        "total_gastos": sum(g.valor for g in gastos) + sum(n.costo_empresa for n in nominas),
+    }
+
+
+def texto_dia(d, negocio):
+    """El resumen del día en texto, para pegar en WhatsApp."""
+    p = lambda v: "$" + f"{round(v):,}".replace(",", ".")
+    c = lambda q: f"{q:g}"
+    lineas = [f"*{negocio} – Resumen del {d['dia'].strftime('%d/%m/%Y')}*", "",
+              f"*Ventas: {p(d['r']['ventas_netas'])}* ({d['r']['num_ventas']})"]
+    for v in d["ventas"]:
+        for it in v.items:
+            lineas.append(f"• {c(it.cantidad)} × {it.nombre}: {p(it.total)}")
+    lineas += ["", f"*Ingresos: {p(d['total_ingresos'])}*"]
+    lineas += [f"• {m}: {p(v)}" for m, v in d["ingresos"]]
+    lineas += [f"• {m.concepto}: {p(m.valor)}" for m in d["extras"]]
+    if d["por_cobrar"]:
+        lineas.append(f"• Por cobrar contraentrega: {p(d['por_cobrar'])}")
+    lineas += ["", f"*Compras: {p(d['total_compras'])}*"]
+    for x in d["compras"]:
+        lineas.append(f"• {x.proveedor.nombre if x.proveedor else 'Sin proveedor'}: {p(x.total)}"
+                      + (f" (debe {p(x.saldo)})" if x.saldo else ""))
+    if d["pagos"]:
+        lineas += ["", f"*Pagado a proveedores: {p(d['total_pagos'])}*"]
+    lineas += ["", f"*Gastos: {p(d['total_gastos'])}*"]
+    lineas += [f"• {g.descripcion}: {p(g.valor)}" for g in d["gastos"]]
+    lineas += [f"• Nómina {n.empleado.nombre}: {p(n.costo_empresa)}" for n in d["nominas"]]
+    lineas += ["", f"*Ganancia del día: {p(d['r']['neta'])}*"]
+    return "\n".join(lineas)

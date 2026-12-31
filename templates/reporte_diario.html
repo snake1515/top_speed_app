@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Resumen diario{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Resumen diario</h1><p>{{ d.dia|f }}</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('reportes') }}">← Reportes</a>
+    <button type="button" class="btn" id="copiar">📋 Copiar para WhatsApp</button></div></div>
+<form class="filters card">
+  <a class="btn sec" href="{{ url_for('reporte_diario', dia=anterior) }}" title="Día anterior">‹</a>
+  <div class="field"><label>Día</label><input class="input" type="date" name="dia" value="{{ d.dia.isoformat() }}" onchange="this.form.submit()"></div>
+  {% if siguiente_dia %}<a class="btn sec" href="{{ url_for('reporte_diario', dia=siguiente_dia) }}" title="Día siguiente">›</a>{% endif %}
+</form>
+<div class="kpis">
+  <div class="kpi hl"><div class="lbl">Ventas</div><div class="val">{{ d.r.ventas_netas|pesos }}</div><div class="sub">{{ d.r.num_ventas }} venta(s)</div></div>
+  <div class="kpi"><div class="lbl">Ingresos</div><div class="val">{{ d.total_ingresos|pesos }}</div><div class="sub">plata que entró</div></div>
+  <div class="kpi"><div class="lbl">Compras</div><div class="val">{{ d.total_compras|pesos }}</div><div class="sub">{{ d.compras|length }} compra(s) · debe {{ d.saldo_compras|pesos }}</div></div>
+  <div class="kpi"><div class="lbl">Gastos</div><div class="val">{{ d.total_gastos|pesos }}</div><div class="sub">ganancia del día {{ d.r.neta|pesos }}</div></div>
+</div>
+
+<div class="card"><h2>Ventas</h2><div class="table-wrap"><table>
+  <thead><tr><th>Venta</th><th>Repuesto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
+  <tbody>{% for v in d.ventas %}{% for it in v.items %}<tr>
+    <td>{% if loop.first %}<a href="{{ url_for('venta_detalle', vid=v.id) }}">{{ v.folio }}</a><br><small class="muted">{{ v.fecha.strftime('%H:%M') }} · {{ v.cliente_nombre or 'VARIOS' }}</small>{% endif %}</td>
+    <td>{{ it.nombre }}</td><td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ it.total|pesos }}</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="4" class="empty">Sin ventas este día.</td></tr>{% endfor %}</tbody>
+</table></div>
+  {% if d.r.devoluciones %}<p class="muted">Devoluciones del día: −{{ d.r.devoluciones|pesos }}</p>{% endif %}
+</div>
+
+<div class="card"><h2>Ingresos</h2>
+  {% for m, v in d.ingresos %}<div class="sum-row"><span>Ventas y abonos · {{ m }}</span><b>{{ v|pesos }}</b></div>{% endfor %}
+  {% for m in d.extras %}<div class="sum-row"><span>{{ m.concepto }} · {{ m.medio.nombre }}</span><b>{{ m.valor|pesos }}</b></div>{% endfor %}
+  {% if not d.ingresos and not d.extras %}<p class="muted">No entró plata este día.</p>{% endif %}
+  {% if d.por_cobrar %}<p class="muted">Contraentrega por cobrar a la transportadora: {{ d.por_cobrar|pesos }} (no está sumado).</p>{% endif %}
+  {% if d.mano_obra %}<p class="muted">Mano de obra del mecánico cobrada: {{ d.mano_obra|pesos }} (es de él, no está sumada).</p>{% endif %}
+</div>
+
+<div class="card"><h2>Compras</h2><div class="table-wrap"><table>
+  <thead><tr><th>Compra</th><th>Repuesto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
+  <tbody>{% for c in d.compras %}{% for it in c.items %}<tr>
+    <td>{% if loop.first %}<a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a><br><small class="muted">{{ c.proveedor.nombre if c.proveedor else 'Sin proveedor' }}{% if c.saldo %} · debe {{ c.saldo|pesos }}{% endif %}</small>{% endif %}</td>
+    <td>{{ it.producto.nombre }}</td><td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ (it.cantidad * it.costo_unitario)|pesos }}</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="4" class="empty">Sin compras este día.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+
+<div class="card"><h2>Pagos a proveedores</h2>
+  {% for p in d.pagos %}<div class="sum-row"><span>{{ p.compra.proveedor.nombre if p.compra.proveedor else 'Sin proveedor' }} · C-{{ '%05d'|format(p.compra.numero) }} · {{ p.concepto or (p.medio.nombre if p.medio else '') }}</span><b>{{ p.valor|pesos }}</b></div>
+  {% else %}<p class="muted">No se pagó a proveedores este día.</p>{% endfor %}
+</div>
+
+<div class="card"><h2>Gastos</h2>
+  {% for g in d.gastos %}<div class="sum-row"><span>{{ g.categoria }} · {{ g.descripcion }}</span><b>{{ g.valor|pesos }}</b></div>{% endfor %}
+  {% for n in d.nominas %}<div class="sum-row"><span>Nómina · {{ n.empleado.nombre }}</span><b>{{ n.costo_empresa|pesos }}</b></div>{% endfor %}
+  {% if not d.gastos and not d.nominas %}<p class="muted">Sin gastos este día.</p>{% endif %}
+</div>
+
+<textarea id="texto" readonly style="position:absolute;left:-9999px">{{ texto }}</textarea>
+<script>
+  document.getElementById('copiar').addEventListener('click', async e => {
+    const t = document.getElementById('texto');
+    try { await navigator.clipboard.writeText(t.value); }
+    catch (err) { t.select(); document.execCommand('copy'); }
+    e.target.textContent = '✔ Copiado';
+    setTimeout(() => { e.target.textContent = '📋 Copiar para WhatsApp'; }, 2500);
+  });
+</script>
+{% endblock %}
