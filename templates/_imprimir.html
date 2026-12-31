@@ -16,7 +16,12 @@
     tr, .sum-row, .kpi { break-inside: avoid; }
     h2 { break-after: avoid; }
     a { color: inherit; text-decoration: none; }
-    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .layout { display: block; background: none !important; min-height: 0; }
+    .main { padding: 0 !important; }
+    .kpi.hl { background: #fff; border-color: #999; color: #000; }
+    .kpi.hl::after, .kpi::before { display: none; }
+    .kpi.hl .lbl, .kpi.hl .val, .kpi.hl .sub, .kpi .val { color: #000 !important; }
+    .page-head h1 { font-size: 20px; margin: 0; }
   }
 </style>
 <p class="solo-impresion">{{ cfg.nombre }} · Impreso el {{ ahora()|fh }} por {{ current_user.nombre }}</p>

@@ -282,7 +282,7 @@ details summary { cursor: pointer; font-weight: 700; }
 
 @media print {
   .sidebar, .topbar, .no-print, .flash { display: none !important; }
-  .layout { display: block; }
+  .layout { display: block; background: none; min-height: 0; }
   .main { padding: 0; }
   .card { box-shadow: none; border: 0; padding: 0; }
   body { background: #fff; }
