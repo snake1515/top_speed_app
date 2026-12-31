@@ -4877,7 +4877,10 @@ def tomas():
         t = recientes[tid]
         if cid in nombres and con and (tot == con or t.estado != "abierta") and (recientes[tid].alcance or "").rsplit(" · ", 1)[0] in ("Todo el inventario", nombres[cid]):
             contadas[cid] = (t, " y ".join([f"{difs} con diferencia"] * bool(difs) + [f"{tot - con} sin contar"] * (tot > con)))
-    return render_template("tomas.html", contadas=contadas, tomas=lista, avance=avance, categorias=categorias)
+    # cuántos repuestos hay por contar en cada categoría: (con existencias, incluyendo agotados); las vacías no se muestran
+    cuantos = {cid: (con, tot) for cid, con, tot in services.productos_contables().with_entities(
+        Producto.categoria_id, db.func.count(db.case((Producto.stock > 0, 1))), db.func.count(Producto.id)).group_by(Producto.categoria_id).all()}
+    return render_template("tomas.html", cuantos=cuantos, contadas=contadas, tomas=lista, avance=avance, categorias=categorias)
 
 
 @app.route("/toma-fisica/existencias.pdf")

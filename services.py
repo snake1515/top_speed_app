@@ -2502,12 +2502,17 @@ def registrar_ajuste(usuario, motivo, items, nota=""):
     return a
 
 
+def productos_contables():
+    """Repuestos que se pueden contar en una toma física: reales y activos (sin bodega virtual ni servicios)."""
+    return Producto.query.filter(Producto.activo.is_(True), Producto.virtual.is_(False),
+                                 or_(Producto.servicio.is_(None), Producto.servicio.is_(False)),
+                                 or_(Producto.origen.is_(None), Producto.origen != "sin_control"))
+
+
 def crear_toma(usuario, categoria=None, agotados=False):
     """Abre una toma física con los repuestos reales (sin bodega virtual ni servicios). No mueve inventario."""
     from models import TomaFisica, TomaItem
-    q = Producto.query.filter(Producto.activo.is_(True), Producto.virtual.is_(False),
-                              or_(Producto.servicio.is_(None), Producto.servicio.is_(False)),
-                              or_(Producto.origen.is_(None), Producto.origen != "sin_control"))
+    q = productos_contables()
     if categoria is not None:
         q = q.filter(Producto.categoria_id == categoria.id)
     if not agotados:
