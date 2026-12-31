@@ -4953,10 +4953,38 @@ def toma_contar(tid):
 @app.route("/toma-fisica/<int:tid>/agregar", methods=["POST"])
 @requiere("bodega")
 def toma_agregar(tid):
+    """Agrega un repuesto a la toma. Si es de otra categoría, primero pregunta si se pasa a la que se está contando."""
+    from models import TomaFisica
+    d = request.get_json(silent=True) or {}
     try:
-        it = services.agregar_a_toma(current_user, tid, get_or_404(Producto, int((request.get_json(silent=True) or {}).get("producto") or 0)))
+        t, p = get_or_404(TomaFisica, tid), get_or_404(Producto, int(d.get("producto") or 0))
+        cat, antes = services.categoria_de_toma(t), p.categoria.nombre if p.categoria else None
+        pasar = d.get("pasar_categoria")          # sin respuesta todavía = None
+        if pasar is None and cat is not None and p.categoria_id != cat.id and t.puede_contar(current_user) and not p.servicio:
+            return jsonify(ok=False, preguntar=True, actual=antes, nueva=cat.nombre,
+                           errores=["Este repuesto es de otra categoría. Recarga la página para elegir."])
+        it = services.agregar_a_toma(current_user, tid, p, pasar is True)
+        if pasar is True and antes != cat.nombre:
+            avisar_cambio("Repuestos", f"{p.codigo_interno or p.codigo} {p.nombre}",
+                          f"Categoría: {antes or 'sin categoría'} → {cat.nombre} (toma física {t.folio})", url_for("producto_detalle", pid=p.id))
         db.session.commit()
         return jsonify(ok=True, item=it.id)
+    except ErrorNegocio as e:
+        db.session.rollback()
+        return jsonify(ok=False, errores=e.errores), 400
+
+
+@app.route("/toma-fisica/<int:tid>/nombre", methods=["POST"])
+@requiere("bodega")
+def toma_nombre(tid):
+    d = request.get_json(silent=True) or {}
+    try:
+        p, antes = services.nombre_en_toma(current_user, tid, int(d.get("item") or 0), d.get("nombre"))
+        if p.nombre != antes:
+            avisar_cambio("Repuestos", f"{p.codigo_interno or p.codigo} {p.nombre}", f"Nombre: {antes} → {p.nombre} (toma física)",
+                          url_for("producto_detalle", pid=p.id))
+        db.session.commit()
+        return jsonify(ok=True, nombre=p.nombre)
     except ErrorNegocio as e:
         db.session.rollback()
         return jsonify(ok=False, errores=e.errores), 400

@@ -2568,18 +2568,43 @@ def contar_toma(usuario, tid, item_id, texto):
     return it
 
 
-def agregar_a_toma(usuario, tid, producto):
-    """Suma a la toma un repuesto que apareció en el estante y no estaba en la lista."""
+def categoria_de_toma(t):
+    """Categoría que se está contando, o None si la toma es de todo el inventario."""
+    return Categoria.query.filter_by(nombre=(t.alcance or "").rsplit(" · ", 1)[0]).first()
+
+
+def agregar_a_toma(usuario, tid, producto, pasar_categoria=False):
+    """Suma a la toma un repuesto que apareció en el estante y no estaba en la lista. Con «pasar_categoria» el
+    repuesto queda además en la categoría que se está contando."""
     from models import TomaItem
-    _toma_propia(usuario, tid)
+    t = _toma_propia(usuario, tid)
     if producto.servicio:
         raise ErrorNegocio("Es un servicio: no maneja inventario.")
+    if pasar_categoria:
+        cat = categoria_de_toma(t)
+        if cat is None:
+            raise ErrorNegocio("Esta toma no es de una sola categoría.")
+        producto.categoria = cat
     it = TomaItem.query.filter_by(toma_id=tid, producto_id=producto.id).first()
     if it is None:
         it = TomaItem(toma_id=tid, producto_id=producto.id)
         db.session.add(it)
         db.session.flush()
     return it
+
+
+def nombre_en_toma(usuario, tid, item_id, nombre):
+    """Corrige el nombre de un repuesto mientras se cuenta. Devuelve el producto y el nombre que tenía."""
+    from models import TomaItem
+    _toma_propia(usuario, tid)
+    it = TomaItem.query.filter_by(id=item_id, toma_id=tid).first()
+    if it is None:
+        raise ErrorNegocio("Ese repuesto no está en esta toma.")
+    nombre = " ".join(str(nombre or "").split())[:200]
+    if len(nombre) < 2:
+        raise ErrorNegocio("Escribe el nombre del repuesto.")
+    antes, it.producto.nombre = it.producto.nombre, nombre
+    return it.producto, antes
 
 
 def ajustar_toma(usuario, tid, clase):

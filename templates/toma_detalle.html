@@ -13,6 +13,8 @@
 .tf-it.ok { border-left-color: var(--ok); } .tf-it.dif { border-left-color: var(--red); background: #fffaf9; }
 .tf-it.pend { border-left-color: var(--accent); }
 .tf-n { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+#tf-nmm[hidden] { display: none; }
+.tf-ed { border: 0; background: none; padding: 6px 8px; margin: -6px 0; font: inherit; cursor: pointer; vertical-align: baseline; }
 .tf-nums { display: flex; gap: 10px; align-items: flex-end; }
 .tf-nums label, .tf-nums div { text-align: center; font-size: .74rem; color: var(--muted); font-weight: 600; }
 .tf-nums b { display: block; font-size: 1.3rem; color: var(--ink); line-height: 46px; min-width: 44px; }
@@ -48,7 +50,7 @@
 {% for i in items %}{% set p = i.producto %}{% set cat = p.categoria.nombre if p.categoria else 'Sin categoría' %}
 {% if cat != ns.cat %}{% set ns.cat = cat %}<button type="button" class="tf-cat"><span>{{ cat }}</span><b class="badge"></b><i>▾</i></button>{% endif %}
 <div class="tf-it" id="it-{{ i.id }}" data-id="{{ i.id }}" data-sis="{{ (i.sistema if i.fisico is not none else p.stock) or 0 }}" {% if i.ajustado %}data-aj="1" {% endif %}data-fis="{{ i.fisico if i.fisico is not none else '' }}" data-t="{{ normalizar((p.codigo_interno or '') ~ ' ' ~ p.codigo ~ ' ' ~ (p.codigo_barras or '') ~ ' ' ~ p.nombre ~ ' ' ~ (p.marca or '') ~ ' ' ~ (p.referencia or '') ~ ' ' ~ (p.ubicacion or '')) }}">
-  <div><div class="tf-n">{{ p.nombre }}</div><small class="muted"><b>{{ p.codigo_interno or p.codigo }}</b>{% if p.codigo_interno and p.codigo != p.codigo_interno %} · {{ p.codigo }}{% endif %}{% if p.marca %} · {{ p.marca }}{% endif %}{% if p.ubicacion %} · 📍 {{ p.ubicacion }}{% endif %}</small> <span class="badge"></span></div>
+  <div><div class="tf-n"><span>{{ p.nombre }}</span>{% if puede %} <button type="button" class="tf-ed" data-m="{{ p.marca or '' }}" title="Corregir el nombre" aria-label="Corregir el nombre">✏️</button>{% endif %}</div><small class="muted"><b>{{ p.codigo_interno or p.codigo }}</b>{% if p.codigo_interno and p.codigo != p.codigo_interno %} · {{ p.codigo }}{% endif %}{% if p.marca %} · {{ p.marca }}{% endif %}{% if p.ubicacion %} · 📍 {{ p.ubicacion }}{% endif %}</small> <span class="badge"></span></div>
   <div class="tf-nums"><div>Sistema<b class="tf-s"></b></div>
     <label>Físico<input class="input" inputmode="decimal" autocomplete="off" {{ 'disabled' if not puede or i.ajustado }}></label>
     {% if puede and not i.ajustado %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema">✓ Igual</button>{% endif %}</div>
@@ -59,6 +61,16 @@
 <div class="card" id="tf-mas" style="margin-top:16px"><h2 style="margin-bottom:4px">¿Apareció uno que no está en la lista?</h2>
   <p class="hint" style="margin-top:0">Búscalo y agrégalo, por ejemplo uno que el sistema tiene en 0.</p>
   <input class="input" id="tf-ext" type="search" placeholder="Código o nombre" autocomplete="off"><div id="tf-res"></div></div>
+<dialog id="tf-dnm" style="border:0;border-radius:12px;padding:18px;width:min(92vw,440px)">
+  <form method="dialog"><label for="tf-nm"><b>✏️ Corregir el nombre</b></label>
+  <textarea class="input" id="tf-nm" rows="3" maxlength="200" style="margin:10px 0 8px;width:100%"></textarea>
+  <button type="button" class="btn sec" id="tf-nmm" style="margin-bottom:8px"></button><p id="tf-nme" style="margin:0 0 10px;color:var(--err)"></p>
+  <div style="display:grid;gap:8px"><button type="submit" class="btn" id="tf-nms">Guardar nombre</button><button type="button" class="btn sec" id="tf-nmc">Cancelar</button></div></form>
+</dialog>
+<dialog id="tf-dcat" style="border:0;border-radius:12px;padding:18px;width:min(92vw,400px)">
+  <b id="tf-dnom" style="overflow-wrap:anywhere"></b><p id="tf-dtxt" style="margin:8px 0 14px"></p>
+  <div style="display:grid;gap:8px"><button type="button" class="btn" data-r="si"></button><button type="button" class="btn sec" data-r="no">No, solo contarlo</button><button type="button" class="btn sec" data-r="">Cancelar</button></div>
+</dialog>
 {% endif %}
 {% if abierta %}
 {% if current_user.puede('admin') %}
@@ -141,7 +153,7 @@
     inp.value = el.dataset.fis === '' ? '' : String(Number(el.dataset.fis)).replace('.', ',');
     inp.addEventListener('input', () => poner(el, inp.value)); inp.addEventListener('focus', () => { if (inp.readOnly) return; el.dataset.edit = '1'; inp.select(); });
     inp.addEventListener('blur', () => { delete el.dataset.edit; setTimeout(() => { pintar(el); filtrar(); }, 150); });
-    const modificar = () => { if (!confirm(`«${el.querySelector('.tf-n').textContent}» ya fue contado: ${num(el.dataset.fis)}. ¿Quieres modificarlo?`)) { inp.blur(); return; }
+    const modificar = () => { if (!confirm(`«${el.querySelector('.tf-n span').textContent}» ya fue contado: ${num(el.dataset.fis)}. ¿Quieres modificarlo?`)) { inp.blur(); return; }
       el.dataset.edit = '1'; pintar(el); inp.focus(); inp.select(); };
     inp.addEventListener('click', () => { if (inp.readOnly) modificar(); });
     inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const v = its.filter(x => !x.hidden), s = v.slice(v.indexOf(el) + 1).find(x => { const q = x.querySelector('input'); return !q.readOnly && !q.disabled; }); if (s) { s.querySelector('input').focus(); s.scrollIntoView({ block: 'center' }); } else inp.blur(); });
@@ -165,12 +177,31 @@
     if (!txt || !confirm(txt)) { e.preventDefault(); e.stopPropagation(); } });
   filtrar(); listo = true; estado(); if (!ABIERTA) return;
   enviar(); setInterval(() => { if (Object.keys(cola).length) enviar(); }, 15000); window.addEventListener('online', enviar);
+  // corregir el nombre sin salir del conteo; si le falta la marca, ofrece agregarla
+  const dn = $('#tf-dnm'), nm = $('#tf-nm'), nmm = $('#tf-nmm'), nms = $('#tf-nms'), nme = $('#tf-nme'); let elN = null, marca = '';
+  const verMarca = () => { nmm.hidden = !marca || (' ' + norm(nm.value) + ' ').includes(' ' + norm(marca) + ' '); };
+  its.forEach(el => { const b = el.querySelector('.tf-ed'); if (!b) return; b.addEventListener('click', () => {
+    elN = el; marca = b.dataset.m.trim(); nm.value = el.querySelector('.tf-n span').textContent; nmm.textContent = '＋ Agregar la marca: ' + marca; nme.textContent = ''; verMarca(); dn.showModal(); nm.focus(); }); });
+  nm.addEventListener('input', verMarca); nmm.addEventListener('click', () => { nm.value = nm.value.trim() + ' ' + marca; verMarca(); nm.focus(); }); $('#tf-nmc').addEventListener('click', () => dn.close());
+  nm.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nms.click(); } });
+  dn.querySelector('form').addEventListener('submit', async e => { e.preventDefault(); e.stopPropagation(); if (nms.disabled) return; nms.disabled = true; nme.textContent = ''; const el = elN;
+    try { const j = await (await fetch('{{ url_for('toma_nombre', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ item: Number(el.dataset.id), nombre: nm.value }) })).json();
+      if (!j.ok) nme.textContent = (j.errores || ['No se pudo guardar.']).join(' '); else { el.querySelector('.tf-n span').textContent = j.nombre; el.dataset.t += ' ' + norm(j.nombre); dn.close(); }
+    } catch (er) { nme.textContent = 'Sin conexión: el nombre no se guardó. Intenta de nuevo.'; } nms.disabled = false; });
+  // repuesto de otra categoría: pregunta si se pasa a la que se está contando (null = canceló)
+  const preguntarCat = (p, j) => new Promise(ok => { const d = $('#tf-dcat'); let r = null;
+    $('#tf-dnom').textContent = p.nombre; $('#tf-dtxt').textContent = `Este repuesto está ${j.actual ? 'en «' + j.actual + '»' : 'sin categoría'}. ¿Lo pasas a «${j.nueva}»?`;
+    d.querySelector('[data-r=si]').textContent = 'Sí, pasarlo a ' + j.nueva;
+    d.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { r = { si: true, no: false }[b.dataset.r] ?? null; d.close(); });
+    d.onclose = () => ok(r); d.showModal(); });
+  const agregar = async datos => (await fetch('{{ url_for('toma_agregar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(datos) })).json();
   let te; $('#tf-ext').addEventListener('input', e => { clearTimeout(te); te = setTimeout(async () => {
     const q = e.target.value.trim(), res = $('#tf-res'); if (q.length < 2) { res.textContent = ''; return; }
     try { const l = await (await fetch('/api/productos?q=' + encodeURIComponent(q))).json(); if (q !== e.target.value.trim()) return; res.textContent = '';
       l.filter(p => !p.servicio).slice(0, 12).forEach(p => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sec'; b.style.cssText = 'display:block;width:100%;text-align:left;margin-top:6px;white-space:normal';
         b.textContent = `＋ ${p.interno || p.codigo} · ${p.nombre} (sistema: ${num(p.virtual ? 0 : p.stock)})`;
-        b.onclick = async () => { b.disabled = true; try { const j = await (await fetch('{{ url_for('toma_agregar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ producto: p.id }) })).json();
+        b.onclick = async () => { b.disabled = true; try { let j = await agregar({ producto: p.id });
+          if (j.preguntar) { const r = await preguntarCat(p, j); if (r === null) { b.disabled = false; return; } j = await agregar({ producto: p.id, pasar_categoria: r }); }
           if (!j.ok) throw new Error((j.errores || []).join(' ')); const u = location.pathname; history.replaceState(null, '', u + '#it-' + j.item); location.reload(); } catch (er) { alert(er.message || 'No se pudo agregar. Revisa la conexión.'); b.disabled = false; } };
         res.append(b); }); if (!l.length) res.textContent = 'No se encontró.'; } catch (er) { res.textContent = 'Sin conexión.'; } }, 250); });
   if (location.hash.startsWith('#it-')) { const el = document.querySelector(location.hash); if (el) setTimeout(() => { el.scrollIntoView({ block: 'center' }); const x = el.querySelector('input'); if (!x.disabled) x.focus(); }, 200); }
