@@ -469,12 +469,38 @@ def _aviso_cambios(resp):
     return resp
 
 
+@app.route("/fecha/<tipo>/<int:obj_id>", methods=["POST"])
+@requiere("cajero")
+def cambiar_fecha(tipo, obj_id):
+    """Cambia la fecha de una venta, pago, gasto, movimiento, cotización, pedido o guía (cualquier usuario)."""
+    volver = request.form.get("volver") or ""
+    if not volver.startswith("/") or volver.startswith("//") or "\\" in volver:
+        volver = url_for("inicio_usuario")
+    try:
+        try:
+            dia = datetime.strptime(request.form.get("fecha") or "", "%Y-%m-%d").date()
+        except ValueError:
+            raise ErrorNegocio("Escribe una fecha válida.")
+        que = services.cambiar_fecha(tipo, obj_id, dia)
+        db.session.commit()
+        flash(f"Fecha cambiada a {dia.strftime('%d/%m/%Y')}: {que}.", "ok")
+        try:
+            avisar_cambio("Fechas", f"Fecha cambiada a {dia.strftime('%d/%m/%Y')}: {que}", f"Lo cambió {current_user.nombre}.", volver)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+    except ErrorNegocio as e:
+        db.session.rollback()
+        errores_flash(e)
+    return redirect(volver)
+
+
 @app.context_processor
 def contexto():
     cfg = config()
     extra = {"cfg": cfg, "csrf_token": csrf_token, "STATIC_V": STATIC_V, "pesos": pesos, "cant": cant,
              "PAGO_EN_LINEA": wompi.activo(),
-             "ROLES": ROLES, "LISTAS_PRECIO": LISTAS_PRECIO, "TIPOS_MEDIO": TIPOS_MEDIO}
+             "ROLES": ROLES, "LISTAS_PRECIO": LISTAS_PRECIO, "TIPOS_MEDIO": TIPOS_MEDIO, "ahora": ahora}
     if current_user.is_authenticated:
         extra["TURNO"] = turno_abierto()
         extra["FACIL"] = usa_caja_facil()

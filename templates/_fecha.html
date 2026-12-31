@@ -1,0 +1,26 @@
+{# Cambiar la fecha de un documento: botones 📅 (data-fecha-tipo) que abren este único cuadro. #}
+<dialog id="dlg-fecha" style="border:0;border-radius:12px;padding:18px;width:min(92vw,340px)">
+  <form method="post" id="form-fecha">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="volver">
+    <b>📅 Cambiar fecha</b>
+    <p class="hint" style="margin:6px 0 10px">La plata se queda en la caja donde entró o salió; los reportes usan la fecha nueva.</p>
+    <div class="field"><input class="input" type="date" name="fecha" required></div>
+    <button class="btn">Guardar</button> <button type="button" class="btn sec" data-cerrar>Cancelar</button>
+  </form>
+</dialog>
+<script>
+  (() => {
+    const d = document.getElementById('dlg-fecha'), f = document.getElementById('form-fecha');
+    document.addEventListener('click', e => {
+      const b = e.target.closest('[data-fecha-tipo]');
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      f.action = '/fecha/' + b.dataset.fechaTipo + '/' + b.dataset.fechaId;
+      f.fecha.value = b.dataset.fecha; f.fecha.max = '{{ ahora().date().isoformat() }}';
+      f.volver.value = location.pathname + location.search;
+      d.showModal();
+    }, true);
+    d.querySelector('[data-cerrar]').addEventListener('click', () => d.close());
+  })();
+</script>

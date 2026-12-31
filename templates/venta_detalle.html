@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Venta {{ v.folio }}{% if v.arrastre %} <span class="badge virtual" style="font-size:.9rem;vertical-align:middle">Venta de arrastre</span>{% endif %}</h1>
-    <p>{{ v.fecha|fh }} · {{ v.usuario.nombre if v.usuario else '' }} · caja #{{ v.turno.numero if v.turno else '' }}
+    <p>{{ v.fecha|fh }}{% if not v.anulada %} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="venta" data-fecha-id="{{ v.id }}" data-fecha="{{ v.fecha.date().isoformat() }}">📅</button>{% endif %} · {{ v.usuario.nombre if v.usuario else '' }} · caja #{{ v.turno.numero if v.turno else '' }}
       {% if v.origen in ('tienda', 'preventa') and v.pedido_id %}· <a href="{{ url_for('pedido_detalle', pid=v.pedido_id) }}">{{ 'pedido de preventa' if v.origen == 'preventa' else 'pedido web' }}</a>{% endif %}</p></div>
   <div class="actions">
     {% if not v.anulada and current_user.corrige %}<a class="btn" href="{{ url_for('venta_editar', vid=v.id) }}">✎ Editar venta</a>{% endif %}
@@ -81,7 +81,7 @@
       <h2 style="margin-bottom:8px">{{ 'Lo que pagó el cliente' if notas.compras else 'Pagos y abonos' }}</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Fecha</th><th>Tipo</th><th>Medio</th><th>Referencia</th><th class="num">Valor</th><th></th></tr></thead>
-        <tbody>{% for pg in v.pagos %}<tr class="{{ 'anulada' if pg.anulado }}"><td>{{ pg.fecha|fh }}</td><td>{{ pg.tipo|capitalize }}{% if pg.anulado %} <span class="badge err">{{ 'editado' if 'EDITADO' in (pg.referencia or '') else 'reversado' }}</span>{% endif %}</td><td>{{ pg.medio.nombre }}</td><td>{{ pg.referencia or '' }}{% if adj_abonos.get(pg.id) %} <a href="{{ url_for('adjunto_ver', aid=adj_abonos[pg.id]) }}" target="_blank" title="Ver comprobante">📎</a>{% endif %}</td><td class="num">{{ pg.valor|pesos }}</td>
+        <tbody>{% for pg in v.pagos %}<tr class="{{ 'anulada' if pg.anulado }}"><td>{{ pg.fecha|fh }}{% if not pg.anulado and not v.anulada %} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="abono" data-fecha-id="{{ pg.id }}" data-fecha="{{ pg.fecha.date().isoformat() }}">📅</button>{% endif %}</td><td>{{ pg.tipo|capitalize }}{% if pg.anulado %} <span class="badge err">{{ 'editado' if 'EDITADO' in (pg.referencia or '') else 'reversado' }}</span>{% endif %}</td><td>{{ pg.medio.nombre }}</td><td>{{ pg.referencia or '' }}{% if adj_abonos.get(pg.id) %} <a href="{{ url_for('adjunto_ver', aid=adj_abonos[pg.id]) }}" target="_blank" title="Ver comprobante">📎</a>{% endif %}</td><td class="num">{{ pg.valor|pesos }}</td>
           <td>{% if pg.tipo == 'abono' and not pg.anulado and not v.anulada %}
             <details class="reverso"><summary class="btn ghost sm">Reversar</summary>
               <form method="post" action="{{ url_for('venta_abono_reversar', vid=v.id, pid=pg.id) }}" data-confirm="¿Reversar el abono de {{ pg.valor|pesos }}? El dinero sale de la caja y el cliente vuelve a deberlo." style="display:flex;gap:6px;margin-top:6px">
@@ -288,6 +288,7 @@
       {% else %}
       <p style="margin:10px 0 6px">La transportadora le cobra <b>{{ v.por_cobrar_envio|pesos }}</b>{{ ' + envío' if v.envio_mas_envio }} a {{ v.cliente_nombre }} en <b>{{ v.envio_ciudad }}</b>. Cuando pague, regístralo como abono.</p>
       {% endif %}
+      <p class="muted" style="margin:0 0 8px">Salida: {{ (v.envio_fecha or v.fecha)|f }}{% if not v.anulada %} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="guia" data-fecha-id="{{ v.id }}" data-fecha="{{ (v.envio_fecha or v.fecha).date().isoformat() }}">📅</button>{% endif %}</p>
       <div class="actions" style="margin-bottom:8px">
         <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id) }}" target="_blank">🧾 Guía en tirilla</a>
         <a class="btn sm dark" href="{{ url_for('venta_guia', vid=v.id, formato='hoja') }}" target="_blank">📄 Guía en hoja carta</a>

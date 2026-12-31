@@ -2,7 +2,7 @@
 {% block title %}Cotización {{ c.folio }}{% endblock %}
 {% block content %}
 <div class="page-head no-print">
-  <div><h1>Cotización {{ c.folio }}</h1><p>{{ c.fecha|fh }} · válida hasta {{ vence|f }}</p></div>
+  <div><h1>Cotización {{ c.folio }}</h1><p>{{ c.fecha|fh }} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="cotizacion" data-fecha-id="{{ c.id }}" data-fecha="{{ c.fecha.date().isoformat() }}">📅</button> · válida hasta {{ vence|f }}</p></div>
   <div class="actions">
     {% if c.estado == 'abierta' %}<a class="btn" href="{{ url_for('pos', cotizacion=c.id) }}">Convertir en venta</a>{% endif %}
     <button class="btn sec" onclick="window.print()">🖨 Imprimir / PDF</button>

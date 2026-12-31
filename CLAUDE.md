@@ -67,6 +67,7 @@ Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 
 **Edición**
 - Todo debe poder editarlo cualquier usuario, aunque lo haya registrado otro.
+- La fecha de un documento se cambia con `services.cambiar_fecha()` (botón 📅, `_fecha.html`): la plata se queda en su caja (`turno_id`) y el kardex no cambia.
 - Editar o anular siempre revierte inventario, caja y caja mayor. No borrar registros de dinero: se marcan como anulados.
 
 ## Diseño

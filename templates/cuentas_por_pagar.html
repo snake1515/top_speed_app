@@ -80,7 +80,7 @@
   <div class="table-wrap"><table>
     <thead><tr><th>Fecha</th><th>Proveedor</th><th>Compra</th><th>Medio</th><th>Salió de</th><th class="num">Valor</th><th></th></tr></thead>
     <tbody>{% for pg in recientes %}{% set cc = pg.compra %}<tr>
-      <td>{{ pg.fecha|fh }}</td><td>{{ cc.socio.nombre ~ ' (socio)' if cc.socio else (cc.proveedor.nombre if cc.proveedor else '—') }}</td>
+      <td>{{ pg.fecha|fh }} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="pago_compra" data-fecha-id="{{ pg.id }}" data-fecha="{{ pg.fecha.date().isoformat() }}">📅</button></td><td>{{ cc.socio.nombre ~ ' (socio)' if cc.socio else (cc.proveedor.nombre if cc.proveedor else '—') }}</td>
       <td><a href="{{ url_for('compra_detalle', cid=cc.id) }}" data-modal="Compra C-{{ '%05d'|format(cc.numero) }}">C-{{ '%05d'|format(cc.numero) }}</a>{% if cc.factura %}<br><small class="muted">{{ cc.factura }}</small>{% endif %}</td>
       <td>{{ pg.concepto or (pg.medio.nombre if pg.medio else '') }}</td>
       <td>{% if pg._fuente == 'caja' %}Caja del día{% elif pg._fuente == 'mayor' %}Caja mayor{% elif pg._fuente == 'ninguna' %}<span class="badge err">ninguna caja</span>{% else %}<span class="muted">—</span>{% endif %}</td>

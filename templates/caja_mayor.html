@@ -54,7 +54,7 @@
         <thead><tr><th>Fecha</th><th>Concepto</th><th>Medio</th><th class="num">Valor</th><th></th></tr></thead>
         <tbody>{% for m in movs %}
           <tr class="{{ 'anulado' if m.anulado }}" {% if m.anulado %}style="opacity:.5;text-decoration:line-through"{% endif %}>
-            <td>{{ m.fecha|fh }}</td>
+            <td>{{ m.fecha|fh }}{% if not m.anulado and not m.gmf_de_id %} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="mayor" data-fecha-id="{{ m.id }}" data-fecha="{{ m.fecha.date().isoformat() }}">📅</button>{% endif %}</td>
             <td>{% if m.origen == 'traslado' and m.categoria == 'directo' %}<span class="badge blue">Bancos directo</span>{% elif m.origen == 'traslado' %}<span class="badge blue">Desde caja diaria</span>{% elif m.origen == 'devolucion' %}<span class="badge warn">A caja diaria</span>{% elif m.origen == 'dev_venta' %}<a class="badge warn" href="{{ url_for('venta_detalle', vid=m.ref_id) }}">Devolución a cliente</a>{% elif m.categoria %}<span class="badge {{ 'blue' if m.origen == 'pago_compra' else ('warn' if m.origen == 'gasto' else ('err' if m.origen == 'ajuste' else '')) }}">{{ m.categoria }}</span>{% endif %}
               {{ m.concepto }}<br><small class="muted">{% if m.numero %}<b>{{ m.folio }}</b> · {% endif %}{{ m.usuario.nombre if m.usuario else '' }}{% if m.beneficiario %} · recibió {{ m.beneficiario }}{% endif %}{% if m.anulado %} · anulado{% endif %}</small></td>
             <td>{{ m.medio.nombre }}</td>

@@ -412,5 +412,6 @@
 </script>{% endif %}
 {% block scripts %}{% endblock %}
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
+{% if current_user.is_authenticated %}{% include "_fecha.html" %}{% endif %}
 </body>
 </html>

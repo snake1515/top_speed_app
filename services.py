@@ -3555,3 +3555,141 @@ def anular_pago_mecanico(usuario, pg):
     for m in pg.items:
         m.pagado, m.pago_id = False, None
     pg.anulado = True
+
+
+# ---------------------------------------------------------------- cambiar la fecha de un documento
+# Solo cambia la fecha (la que usan listas y reportes). La plata se queda en la caja donde entró o salió
+# (turno_id no se toca) y el kardex conserva el momento real en que se movió el inventario.
+def cambiar_fecha(tipo, obj_id, dia):
+    """Cambia el día de un documento y de sus movimientos de plata, conservando la hora. Devuelve un texto."""
+    from datetime import datetime, date
+    from models import (MovCaja, MovCajaMayor, PagoVenta, PagoCompra, PagoMecanico, ManoObra, Gasto, Venta,
+                        Cotizacion, Pedido)
+    if not isinstance(dia, date) or dia.year < 2020:
+        raise ErrorNegocio("Escribe una fecha válida.")
+    if dia > ahora().date():
+        raise ErrorNegocio("La fecha no puede ser posterior a hoy.")
+
+    def poner(o, campo="fecha"):
+        if o is not None and getattr(o, campo) is not None:
+            setattr(o, campo, datetime.combine(dia, getattr(o, campo).time()))
+
+    def caja(mc_id):
+        mc = db.session.get(MovCaja, mc_id) if mc_id else None
+        if mc is None:
+            return
+        poner(mc)
+        # lo que entró por bancos pasó de una vez a la caja mayor: esas dos líneas van con la misma fecha
+        for mm in MovCajaMayor.query.filter_by(categoria="directo", ref_id=mc.id).all():
+            poner(mm)
+            poner(db.session.get(MovCaja, mm.mov_caja_id) if mm.mov_caja_id else None)
+
+    def mayor(mm):
+        if mm is None:
+            return
+        poner(mm)
+        if mm.mov_caja_id:
+            poner(db.session.get(MovCaja, mm.mov_caja_id))
+        for x in MovCajaMayor.query.filter_by(gmf_de_id=mm.id).all():   # el 4x1000 de esa salida
+            poner(x)
+            poner(db.session.get(Gasto, x.ref_id) if x.ref_id else None)
+
+    def gasto(g):
+        poner(g)
+        caja(g.mov_caja_id)
+        for mm in MovCajaMayor.query.filter_by(origen="gasto", ref_id=g.id).all():
+            mayor(mm)
+
+    def pago_compra(p):
+        previo = p.fecha.date()
+        caja(p.mov_caja_id)
+        if p.mov_mayor_id:
+            mayor(db.session.get(MovCajaMayor, p.mov_mayor_id))
+        else:   # pagos antiguos sin enlace directo
+            for mm in MovCajaMayor.query.filter_by(origen="pago_compra", ref_id=p.compra_id, medio_id=p.medio_id).all():
+                if round(mm.valor) == round(p.valor) and mm.fecha.date() == previo:
+                    mayor(mm)
+                    break
+        poner(p)
+
+    def pago_venta(p):
+        poner(p)
+        caja(p.mov_caja_id)
+
+    modelos = {"venta": Venta, "guia": Venta, "abono": PagoVenta, "gasto": Gasto, "egreso": MovCaja,
+               "mayor": MovCajaMayor, "pago_compra": PagoCompra, "cotizacion": Cotizacion, "pedido": Pedido}
+    if tipo not in modelos:
+        raise ErrorNegocio("Ese documento no permite cambiar la fecha.")
+    o = db.session.get(modelos[tipo], obj_id)
+    if o is None:
+        raise ErrorNegocio("Ese documento ya no existe.")
+    if getattr(o, "anulado", False) or getattr(o, "anulada", False):
+        raise ErrorNegocio("Está anulado: no se le cambia la fecha.")
+
+    if tipo == "venta":
+        previo = o.fecha.date()
+        for p in o.pagos:   # lo que se cobró al vender; los abonos tienen su propia fecha
+            if p.tipo == "contado" and not p.anulado and p.fecha.date() == previo:
+                pago_venta(p)
+        for mo in ManoObra.query.filter_by(venta_id=o.id, anulado=False).all():
+            if mo.fecha.date() == previo:
+                poner(mo)
+                for x in (mo.movs or "").split(","):
+                    if x.strip().isdigit():
+                        caja(int(x))
+        if o.vence:
+            o.vence = o.vence + (dia - previo)
+        if o.envio_fecha and o.envio_fecha.date() == previo:
+            poner(o, "envio_fecha")
+        poner(o)
+        return f"venta {o.folio}"
+    if tipo == "guia":
+        if not o.contraentrega:
+            raise ErrorNegocio("Esta venta no tiene guía de envío.")
+        if o.envio_fecha is None:
+            o.envio_fecha = o.fecha
+        poner(o, "envio_fecha")
+        return f"guía {o.guia_folio}"
+    if tipo == "abono":
+        pago_venta(o)
+        return "pago de venta"
+    if tipo == "gasto":
+        gasto(o)
+        return f"gasto «{o.descripcion}»"
+    if tipo == "pago_compra":
+        pago_compra(o)
+        return "pago a proveedor"
+    if tipo == "egreso":
+        g = Gasto.query.filter_by(mov_caja_id=o.id).first()
+        p = PagoCompra.query.filter_by(mov_caja_id=o.id).first()
+        if g is not None:
+            gasto(g)
+        elif p is not None:
+            pago_compra(p)
+        else:
+            caja(o.id)
+            poner(PagoMecanico.query.filter_by(mov_caja_id=o.id).first())
+            for mm in MovCajaMayor.query.filter_by(mov_caja_id=o.id).all():
+                mayor(mm)
+        return f"salida de caja «{o.concepto}»"
+    if tipo in ("cotizacion", "pedido"):   # no mueven plata
+        poner(o)
+        return f"{'cotización' if tipo == 'cotizacion' else 'pedido'} {o.folio}"
+    # caja mayor
+    concepto = o.concepto
+    g = db.session.get(Gasto, o.ref_id) if o.origen == "gasto" and o.ref_id and not o.gmf_de_id else None
+    p = PagoCompra.query.filter_by(mov_mayor_id=o.id).first()
+    if p is None and o.origen == "pago_compra":
+        p = next((x for x in PagoCompra.query.filter_by(compra_id=o.ref_id, medio_id=o.medio_id).all()
+                  if round(x.valor) == round(o.valor) and x.fecha.date() == o.fecha.date()), None)
+    if g is not None:
+        gasto(g)
+    elif p is not None:
+        pago_compra(p)
+    elif o.categoria == "directo" and o.ref_id:
+        caja(o.ref_id)
+        poner(PagoVenta.query.filter_by(mov_caja_id=o.ref_id).first())
+    else:
+        mayor(o)
+        poner(PagoMecanico.query.filter_by(mov_mayor_id=o.id).first())
+    return f"movimiento de caja mayor «{concepto}»"

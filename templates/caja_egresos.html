@@ -17,7 +17,7 @@
   <div class="card-head"><h2>{{ clase or 'Todos los egresos' }}</h2>{% if clase %}<a href="{{ url_for('caja_egresos', desde=desde, hasta=hasta) }}">Ver todos</a>{% endif %}</div>
   <div class="table-wrap"><table>
     <thead><tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Proveedor / recibe</th><th>Medio</th><th class="num">Valor</th></tr></thead>
-    <tbody>{% for m in movs %}<tr><td>{{ m.fecha|fh }}</td><td>{{ m.clase }}</td>
+    <tbody>{% for m in movs %}<tr><td>{{ m.fecha|fh }} <button type="button" class="btn ghost sm no-print" title="Cambiar fecha" data-fecha-tipo="egreso" data-fecha-id="{{ m.id }}" data-fecha="{{ m.fecha.date().isoformat() }}">📅</button></td><td>{{ m.clase }}</td>
       <td>{{ m.concepto }}{% if m.vale %} · <a href="{{ url_for('caja_vale', mid=m.id) }}">{{ m.folio_vale }}</a>{% endif %}</td>
       <td>{{ m.proveedor.nombre if m.proveedor else (m.beneficiario or '') }}</td><td>{{ m.medio.nombre }}</td><td class="num">{{ m.valor|pesos }}</td></tr>
     {% else %}<tr><td colspan="6" class="empty">No hay egresos en este periodo.</td></tr>{% endfor %}</tbody>
