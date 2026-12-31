@@ -2004,7 +2004,8 @@ def cuentas_por_pagar():
     mayor = {(mm.ref_id, round(mm.valor), mm.medio_id) for mm in MovCajaMayor.query.filter_by(origen="pago_compra", anulado=False).all()}
     ini, _ = rango_dt(hoy - timedelta(days=45), hoy)
     recientes = []
-    for pg in (PagoCompra.query.join(Compra).filter(Compra.anulada.is_(False), PagoCompra.fecha >= ini)
+    from sqlalchemy.orm import contains_eager
+    for pg in (PagoCompra.query.join(Compra).options(contains_eager(PagoCompra.compra).selectinload(Compra.proveedor)).filter(Compra.anulada.is_(False), PagoCompra.fecha >= ini)
                .order_by(PagoCompra.fecha.desc(), PagoCompra.id.desc()).limit(80).all()):
         pg._fuente = services.fuente_pago_compra(pg, mayor)
         recientes.append(pg)
@@ -2023,7 +2024,7 @@ def cuentas_por_pagar():
 
 
 def _cxp_filas(hoy, solo_vencidas=False):
-    compras = [c for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
+    compras = [c for c in Compra.query.options(*carga_compras()).filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
                .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
     por_prov = defaultdict(lambda: {"saldo": 0.0, "vencido": 0.0, "pronto": 0.0, "compras": [], "proximo": None})
     for c in compras:
@@ -3978,6 +3979,15 @@ def precarga_producto():
     return producto_json(p, ver_costo=True) if p else None
 
 
+def carga_compras():
+    """Trae de una vez lo que muestran los listados de compras (ítems, repuestos, pagos…): sin esto se hacía una
+    consulta por cada compra y por cada repuesto, y con las conexiones ocupadas se trababa toda la app."""
+    from models import CompraItem
+    from sqlalchemy.orm import selectinload as sel
+    return (sel(Compra.items).selectinload(CompraItem.producto), sel(Compra.pagos), sel(Compra.devoluciones),
+            sel(Compra.proveedor), sel(Compra.socio))
+
+
 @app.route("/compras")
 @requiere("bodega")
 def compras():
@@ -4007,7 +4017,7 @@ def compras():
                          Compra.items.any(CompraItem.producto.has(
                              and_(*[or_(Producto.busqueda.contains(w, autoescape=True), en_encabezado(w)) for w in palabras])))))
     n_total = q.count()
-    lista = q.order_by(Compra.fecha.desc()).limit(400).all()
+    lista = q.options(*carga_compras()).order_by(Compra.fecha.desc()).limit(400).all()
     # ítems que coinciden: la compra se abre sola y se resaltan
     hallados = {it.id for c in lista for it in c.items
                 if it.producto and any(w in (it.producto.busqueda or "") for w in palabras if len(w) > 1)
@@ -6664,7 +6674,10 @@ def caja_facil():
         datos.update(ultima=ultima, quedo=quedo)
         return render_template("caja_facil.html", **datos)
     r = services.resumen_turno(t)
-    ventas = Venta.query.filter(Venta.turno_id == t.id).order_by(Venta.id.desc()).all()
+    from sqlalchemy.orm import selectinload as _sel
+    from models import VentaItem
+    ventas = (Venta.query.options(_sel(Venta.items).selectinload(VentaItem.producto), _sel(Venta.pagos))
+              .filter(Venta.turno_id == t.id).order_by(Venta.id.desc()).all())
     ef_id = services.efectivo().id
     b_ = medio_bold()
     info_v = {}

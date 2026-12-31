@@ -3147,7 +3147,9 @@ def fuente_pago_compra(pg, mayor=None):
     if pg.medio is not None and pg.medio.es_efectivo and not pg.mov_mayor_id:
         # efectivo fuera de las cajas: compras iniciales pagadas por los socios (inversión inicial), no se marcan
         from models import MovCajaMayor as _M
-        if not _M.query.filter_by(origen="pago_compra", anulado=False, ref_id=pg.compra_id).first():
+        hay = (any(k[0] == pg.compra_id for k in mayor) if mayor is not None else
+               _M.query.filter_by(origen="pago_compra", anulado=False, ref_id=pg.compra_id).first())
+        if not hay:
             return "otro"
     if mayor is None:
         mayor = {(mm.ref_id, round(mm.valor), mm.medio_id) for mm in

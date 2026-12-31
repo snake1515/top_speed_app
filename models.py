@@ -944,7 +944,7 @@ class Compra(db.Model):
     anulada = db.Column(db.Boolean, nullable=False, default=False)
     usuario_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
     usuario = db.relationship("Usuario", foreign_keys=[usuario_id])
-    items = db.relationship("CompraItem", backref="compra", cascade="all, delete-orphan")
+    items = db.relationship("CompraItem", backref="compra", cascade="all, delete-orphan", order_by="CompraItem.id")
     pagos = db.relationship("PagoCompra", backref="compra", cascade="all, delete-orphan",
                             order_by="PagoCompra.fecha")
     # compra de contado que pagó un socio de su bolsillo: el proveedor quedó pagado y el saldo se le debe al socio
