@@ -278,9 +278,31 @@ def forma_pago(v):
     return " + ".join(partes) or "Sin pago registrado"
 
 
+def forma_salida(x, mayor=False):
+    """Con qué y de dónde se pagó algo (pago a proveedor, gasto o nómina): «Efectivo · caja del día»."""
+    if not x.medio:
+        return getattr(x, "concepto", None) or "Sin medio registrado"
+    if mayor:
+        return f"{x.medio.nombre} · caja mayor"
+    return f"{x.medio.nombre} · caja del día" if x.mov_caja_id else x.medio.nombre
+
+
+def forma_compra(c):
+    """Cómo va pagada una compra: «Efectivo · caja del día», «BOLD $5.000 + Crédito (debe $3.000)»."""
+    p = lambda v: "$" + f"{round(v):,}".replace(",", ".")
+    medios = defaultdict(float)
+    for pg in c.pagos:
+        medios[forma_salida(pg, bool(pg.mov_mayor_id))] += pg.valor
+    solo = len(medios) == 1 and not c.saldo
+    partes = list(medios) if solo else [f"{m} {p(v)}" for m, v in medios.items()]
+    if c.saldo:
+        partes.append(f"Crédito (debe {p(c.saldo)})")
+    return " + ".join(partes) or "Sin pago registrado"
+
+
 def resumen_dia(dia):
     """Todo lo de un día, con detalle: ventas, plata que entró, compras, pagos a proveedores y gastos."""
-    from models import Compra, ManoObra, PagoCompra, PagoVenta
+    from models import Compra, ManoObra, MovCajaMayor, PagoCompra, PagoVenta
     ini, fin = _rango(dia, dia)
     r = resumen(dia, dia)
     ventas = sorted(r["ventas"], key=lambda v: v.fecha)
@@ -303,7 +325,14 @@ def resumen_dia(dia):
     gastos = Gasto.query.filter(Gasto.fecha >= ini, Gasto.fecha < fin,
                                 Gasto.anulado.is_(False)).order_by(Gasto.fecha).all()
     nominas = PagoNomina.query.filter(PagoNomina.fecha_pago == dia, PagoNomina.anulada.is_(False)).all()
+    de_mayor = {m.ref_id for m in MovCajaMayor.query.filter(
+        MovCajaMayor.origen == "gasto", MovCajaMayor.anulado.is_(False), MovCajaMayor.gmf_de_id.is_(None),
+        MovCajaMayor.ref_id.in_([g.id for g in gastos])).all()} if gastos else set()
     return {
+        "formas_compra": {c.id: forma_compra(c) for c in compras},
+        "formas_pago": {p.id: forma_salida(p, bool(p.mov_mayor_id)) for p in pagos},
+        "formas_gasto": {g.id: forma_salida(g, g.id in de_mayor) for g in gastos},
+        "formas_nomina": {n.id: forma_salida(n) for n in nominas},
         "dia": dia, "r": r, "ventas": ventas, "formas": {v.id: forma_pago(v) for v in ventas}, "ingresos": sorted(ingresos.items(), key=lambda x: -x[1]),
         "por_cobrar": por_cobrar, "extras": extras, "mano_obra": mano_obra,
         "total_ingresos": sum(ingresos.values()) + sum(m.valor for m in extras),
@@ -333,13 +362,14 @@ def texto_dia(d, negocio):
         lineas.append(f"• Por cobrar contraentrega: {p(d['por_cobrar'])}")
     lineas += ["", f"*Compras: {p(d['total_compras'])}*"]
     for x in d["compras"]:
-        lineas.append(f"• {x.proveedor.nombre if x.proveedor else 'Sin proveedor'}: {p(x.total)}"
-                      + (f" (debe {p(x.saldo)})" if x.saldo else ""))
+        lineas.append(f"• {x.proveedor.nombre if x.proveedor else 'Sin proveedor'}: {p(x.total)} _{d['formas_compra'][x.id]}_")
     if d["pagos"]:
         lineas += ["", f"*Pagado a proveedores: {p(d['total_pagos'])}*"]
+        lineas += [f"• {x.compra.proveedor.nombre if x.compra.proveedor else 'Sin proveedor'}: {p(x.valor)} _{d['formas_pago'][x.id]}_"
+                   for x in d["pagos"]]
     lineas += ["", f"*Gastos: {p(d['total_gastos'])}*"]
-    lineas += [f"• {g.descripcion}: {p(g.valor)}" for g in d["gastos"]]
-    lineas += [f"• Nómina {n.empleado.nombre}: {p(n.costo_empresa)}" for n in d["nominas"]]
+    lineas += [f"• {g.descripcion}: {p(g.valor)} _{d['formas_gasto'][g.id]}_" for g in d["gastos"]]
+    lineas += [f"• Nómina {n.empleado.nombre}: {p(n.costo_empresa)} _{d['formas_nomina'][n.id]}_" for n in d["nominas"]]
     lineas += ["", f"*Ganancia del día: {p(d['r']['neta'])}*"]
     return "\n".join(lineas)
 

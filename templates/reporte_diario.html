@@ -42,19 +42,19 @@
 <div class="card"><h2>Compras</h2><div class="table-wrap"><table>
   <thead><tr><th>Compra</th><th>Repuesto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
   <tbody>{% for c in d.compras %}{% for it in c.items %}<tr>
-    <td>{% if loop.first %}<a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a><br><small class="muted">{{ c.proveedor.nombre if c.proveedor else 'Sin proveedor' }}{% if c.saldo %} · debe {{ c.saldo|pesos }}{% endif %}</small>{% endif %}</td>
+    <td>{% if loop.first %}<a href="{{ url_for('compra_detalle', cid=c.id) }}">C-{{ '%05d'|format(c.numero) }}</a><br><small class="muted">{{ c.proveedor.nombre if c.proveedor else 'Sin proveedor' }}</small><br><b>{{ d.formas_compra[c.id] }}</b>{% endif %}</td>
     <td>{{ it.producto.nombre }}</td><td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ (it.cantidad * it.costo_unitario)|pesos }}</td></tr>{% endfor %}
   {% else %}<tr><td colspan="4" class="empty">Sin compras este día.</td></tr>{% endfor %}</tbody>
 </table></div></div>
 
 <div class="card"><h2>Pagos a proveedores</h2>
-  {% for p in d.pagos %}<div class="sum-row"><span>{{ p.compra.proveedor.nombre if p.compra.proveedor else 'Sin proveedor' }} · C-{{ '%05d'|format(p.compra.numero) }} · {{ p.concepto or (p.medio.nombre if p.medio else '') }}</span><b>{{ p.valor|pesos }}</b></div>
+  {% for p in d.pagos %}<div class="sum-row"><span>{{ p.compra.proveedor.nombre if p.compra.proveedor else 'Sin proveedor' }} · C-{{ '%05d'|format(p.compra.numero) }} · <b>{{ d.formas_pago[p.id] }}</b></span><b>{{ p.valor|pesos }}</b></div>
   {% else %}<p class="muted">No se pagó a proveedores este día.</p>{% endfor %}
 </div>
 
 <div class="card"><h2>Gastos</h2>
-  {% for g in d.gastos %}<div class="sum-row"><span>{{ g.categoria }} · {{ g.descripcion }}</span><b>{{ g.valor|pesos }}</b></div>{% endfor %}
-  {% for n in d.nominas %}<div class="sum-row"><span>Nómina · {{ n.empleado.nombre }}</span><b>{{ n.costo_empresa|pesos }}</b></div>{% endfor %}
+  {% for g in d.gastos %}<div class="sum-row"><span>{{ g.categoria }} · {{ g.descripcion }} · <b>{{ d.formas_gasto[g.id] }}</b></span><b>{{ g.valor|pesos }}</b></div>{% endfor %}
+  {% for n in d.nominas %}<div class="sum-row"><span>Nómina · {{ n.empleado.nombre }} · <b>{{ d.formas_nomina[n.id] }}</b></span><b>{{ n.costo_empresa|pesos }}</b></div>{% endfor %}
   {% if not d.gastos and not d.nominas %}<p class="muted">Sin gastos este día.</p>{% endif %}
 </div>
 
