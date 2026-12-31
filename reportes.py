@@ -324,6 +324,8 @@ def texto_dia(d, negocio):
         lineas.append(f"_{v.folio} · {d['formas'][v.id]}_")
         for it in v.items:
             lineas.append(f"• {c(it.cantidad)} × {it.nombre}: {p(it.total)}")
+        if v.descuento:
+            lineas.append(f"• Descuento: −{p(v.descuento)} → total {p(v.total)}")
     lineas += ["", f"*Ingresos: {p(d['total_ingresos'])}*"]
     lineas += [f"• {m}: {p(v)}" for m, v in d["ingresos"]]
     lineas += [f"• {m.concepto}: {p(m.valor)}" for m in d["extras"]]

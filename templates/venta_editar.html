@@ -56,7 +56,8 @@
   <div style="margin-top:10px"><input class="input" id="p-q" placeholder="＋ Agregar repuesto: busca por nombre, código o moto" autocomplete="off">
     <div class="ve-res" id="p-res" style="display:none"></div></div>
   {% endif %}
-  {% if v.descuento %}<p class="hint">Descuento de la venta: {{ v.descuento|pesos }} (se mantiene).</p>{% endif %}
+  <div class="field" style="max-width:220px;margin-top:10px"><label>Descuento de la venta</label>
+    <input class="input ve-num" id="v-desc" inputmode="numeric" value="{{ '{:,}'.format((v.descuento or 0)|round|int).replace(',', '.') }}" {{ 'disabled' if bloqueo }}></div>
 </div>
 
 <div class="card" id="mo-card">
@@ -115,7 +116,7 @@
   const CSRF = document.querySelector('meta[name=csrf]')?.content || '';
   const SC = {{ 'true' if sin_control else 'false' }};
   const BLOQ = {{ 'true' if bloqueo else 'false' }}, HAY_CAJA = {{ 'true' if turno else 'false' }};
-  const DESC = {{ (v.descuento or 0)|round|int }};
+  let DESC = {{ (v.descuento or 0)|round|int }};
   const MEDIOS = {{ medios|map(attribute='id')|list|tojson }}.map((id, i) => ({ id, nombre: {{ medios|map(attribute='nombre')|list|tojson }}[i], activo: {{ medios|map(attribute='activo')|list|tojson }}[i], wompi: {{ medios|map(attribute='wompi')|list|tojson }}[i] }));
   const ORIG = { items: {{ items|tojson }}, pagos: {{ pagos|tojson }}, cliente: {{ cliente|tojson }} };
   let items = ORIG.items.map(x => ({ ...x })), pagos = ORIG.pagos.map(x => ({ ...x })), cliente = ORIG.cliente;
@@ -136,6 +137,8 @@
   const nomMedio = id => (MEDIOS.find(m => m.id === Number(id)) || {}).nombre || '—';
   const total = () => Math.max(items.reduce((a, it) => a + it.cantidad * it.precio, 0) - DESC, 0);
   const pagado = () => pagos.reduce((a, p) => a + (Number(p.valor) || 0), 0);
+
+  $('v-desc').addEventListener('input', e => { DESC = num(e.target.value); totales(); ajustarPago(); });
 
   function pintarItems() {
     $('items').innerHTML = items.map((it, i) => `<div class="ve-it">${SC ? `<div class="nm"><input class="input" data-nombre="${i}" value="${esc(it.p.nombre)}" placeholder="Nombre del repuesto"></div>` : `<div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.p.stock !== undefined ? ' · stock ' + it.p.stock : ''}</small></div>`}
@@ -289,6 +292,7 @@
     }
     const d = { cliente_id: cliente ? cliente.id : null, cliente_nombre: cliente ? '' : $('c-nombre').value.trim(), cliente_doc: cliente ? '' : $('c-doc').value.trim(),
                 cliente_tel: cliente ? '' : $('c-tel').value.trim(), moto: $('c-moto').value.trim(), nota: $('c-nota').value.trim(),
+                descuento: BLOQ ? null : DESC,
                 items: BLOQ ? null : items.map(it => SC ? { nombre: it.p.nombre, cantidad: it.cantidad, precio: it.precio } : { producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio }),
                 pagos: HAY_CAJA ? pagos.map(p => ({ id: p.id, medio_id: p.medio_id, valor: p.valor, referencia: p.referencia || '' })) : null };
     let j; try { const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) }); j = await r.json(); }

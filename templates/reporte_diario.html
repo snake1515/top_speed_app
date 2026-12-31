@@ -24,6 +24,8 @@
   <tbody>{% for v in d.ventas %}{% for it in v.items %}<tr>
     <td>{% if loop.first %}<a href="{{ url_for('venta_detalle', vid=v.id) }}">{{ v.folio }}</a><br><small class="muted">{{ v.fecha.strftime('%H:%M') }} · {{ v.cliente_nombre or 'VARIOS' }}</small><br><b>{{ d.formas[v.id] }}</b>{% endif %}</td>
     <td>{{ it.nombre }}</td><td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ it.total|pesos }}</td></tr>{% endfor %}
+    {% if v.descuento %}<tr><td></td><td colspan="2">Descuento</td><td class="num neg">−{{ v.descuento|pesos }}</td></tr>{% endif %}
+    {% if v.descuento or v.items|length > 1 %}<tr><td></td><td colspan="2"><b>Total {{ v.folio }}</b></td><td class="num"><b>{{ v.total|pesos }}</b></td></tr>{% endif %}
   {% else %}<tr><td colspan="4" class="empty">Sin ventas este día.</td></tr>{% endfor %}</tbody>
 </table></div>
   {% if d.r.devoluciones %}<p class="muted">Devoluciones del día: −{{ d.r.devoluciones|pesos }}</p>{% endif %}

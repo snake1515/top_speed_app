@@ -950,7 +950,7 @@ def fijar_mano_obra(v, usuario, valor, medio):
 
 
 def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="", moto="", nota="",
-                 items=None, pagos=None):
+                 items=None, pagos=None, descuento=None):
     """Edita una venta ya registrada (administrador y cajero). Cambia cliente, nota, repuestos (cantidades y
     precios: el inventario se ajusta solo con la diferencia y queda «Edición de venta» en el kardex) y los pagos
     (medio y valor: lo que cambia se reversa y se registra de nuevo en la caja abierta). Si lo pagado no alcanza,
@@ -1004,7 +1004,11 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
         viejos = {}
         for it in v.items:
             viejos[(it.producto_id, round(it.precio))] = viejos.get((it.producto_id, round(it.precio)), 0) + it.cantidad
-        if nuevos != viejos:
+        desc_antes = round(v.descuento or 0)
+        desc_nuevo = desc_antes if descuento is None else max(round(descuento), 0)
+        if desc_nuevo != desc_antes and desc_nuevo > sum(q * pr for (_, pr), q in nuevos.items()):
+            raise ErrorNegocio("El descuento no puede ser mayor que el valor de los repuestos.")
+        if nuevos != viejos or desc_nuevo != desc_antes:
             if bloqueo:
                 raise ErrorNegocio(f"Los repuestos de esta venta no se pueden editar porque {bloqueo}. "
                                    "Puedes cambiar el cliente, la nota y los pagos.")
@@ -1017,7 +1021,9 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
                 q_new[pid] = q_new.get(pid, 0) + q
             prods = bloquear(list(set(q_old) | set(q_new)))
             bruto = sum(q * pr for (pid, pr), q in nuevos.items())
-            descuento = min(round(v.descuento or 0), bruto)
+            descuento = min(desc_nuevo, bruto)
+            if descuento != desc_antes:
+                cambios.append(f"Descuento: {pesos(desc_antes)} → {pesos(descuento)}")
             for (pid, pr), q in nuevos.items():
                 p = prods.get(pid)
                 if p is None or (pid not in q_old and not p.activo):

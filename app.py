@@ -1708,7 +1708,8 @@ def venta_editar(vid):
         try:
             cambios = services.editar_venta(v, current_user, cli, d.get("cliente_nombre", ""), d.get("cliente_doc", ""),
                                             d.get("cliente_tel", ""), d.get("moto", ""), d.get("nota", ""),
-                                            d.get("items"), d.get("pagos"))
+                                            d.get("items"), d.get("pagos"),
+                                            None if d.get("descuento") is None else n(d.get("descuento")))
             for p in temporales:
                 p.activo = False
             if cambios:
