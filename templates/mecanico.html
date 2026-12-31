@@ -39,6 +39,18 @@
   {% else %}<p class="empty">No hay mano de obra por pagar.</p>{% endif %}
 </form>
 
+{% if pend and current_user.puede('admin') %}
+<details class="card"><summary style="cursor:pointer;font-weight:700">🗑 Eliminar una mano de obra por pagar</summary>
+  <p class="hint">Úsalo si ya se pagó por otro lado o no se debe. No mueve plata: lo que entró por la venta se queda en su caja.</p>
+  <form method="post" data-confirm="¿Eliminar esta mano de obra de por pagar? No se mueve plata.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="accion" value="descartar">
+    <div class="field"><label>Cuál</label><select class="input" name="mo_id">{% for m in pend %}<option value="{{ m.id }}">{{ m.venta.folio if m.venta else 'Sin venta' }} · {{ m.fecha|fh }} · {{ m.valor|pesos }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Motivo</label><input class="input" name="motivo" required minlength="3" placeholder="Ej. ya se pagó por caja menor"></div>
+    <button class="btn dark">Eliminar</button>
+  </form>
+</details>
+{% endif %}
+
 {% if pagos %}
 <div class="card">
   <h2 style="margin-bottom:8px">Pagos hechos</h2>

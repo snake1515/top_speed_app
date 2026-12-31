@@ -3609,6 +3609,18 @@ def pagar_mecanico(usuario, ids, fuente, nota=""):
     return pg
 
 
+def descartar_mano_obra(m, motivo):
+    """Saca una mano de obra de «por pagar» sin mover plata (ya se pagó por otro lado o no se debe). La venta deja
+    de mostrarla; lo que entró a la caja o a BOLD se queda. El registro no se borra: queda anulado."""
+    if m.anulado or m.pagado:
+        raise ErrorNegocio("Esa mano de obra ya no está por pagar.")
+    if len((motivo or "").strip()) < 3:
+        raise ErrorNegocio("Escribe por qué se elimina (ej. ya se pagó por caja menor).")
+    m.anulado = True
+    if m.venta:
+        m.venta.mano_obra = max(round((m.venta.mano_obra or 0) - m.valor), 0)
+
+
 def anular_pago_mecanico(usuario, pg):
     if pg.anulado:
         raise ErrorNegocio("Ese pago ya estaba anulado.")

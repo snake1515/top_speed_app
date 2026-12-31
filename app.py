@@ -1358,6 +1358,16 @@ def mecanico():
                 services.anular_pago_mecanico(current_user, get_or_404(PagoMecanico, int(f.get("pago_id") or 0)))
                 db.session.commit()
                 flash("Pago al mecánico anulado: la plata volvió a la caja y esas manos de obra quedan otra vez por pagar.", "ok")
+            elif f.get("accion") == "descartar":
+                if not current_user.puede("admin"):
+                    raise ErrorNegocio("Solo el administrador puede eliminar una mano de obra por pagar.")
+                m = get_or_404(ManoObra, int(f.get("mo_id") or 0))
+                services.descartar_mano_obra(m, f.get("motivo"))
+                folio = m.venta.folio if m.venta else ""
+                avisar_cambio("Mano de obra", f"Eliminada de por pagar {folio}",
+                              f"{pesos(m.valor)} · {(f.get('motivo') or '').strip()}\nNo movió plata.", url_for("mecanico"))
+                db.session.commit()
+                flash(f"Mano de obra {folio} de {pesos(m.valor)} eliminada de por pagar. No se movió plata.", "ok")
             else:
                 ids = [int(x) for x in f.getlist("mo") if x.isdigit()]
                 pg = services.pagar_mecanico(current_user, ids, f.get("fuente"), f.get("nota"))
