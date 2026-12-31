@@ -5566,6 +5566,30 @@ def reporte_diario():
                            texto=rpt.texto_dia(d, config().nombre))
 
 
+@app.route("/reportes/movimientos")
+@requiere("admin")
+def reporte_movimientos():
+    desde, hasta = _rango_movimientos()
+    plata, kardex = rpt.movimientos(desde, hasta)
+    return render_template("reporte_movimientos.html", plata=plata, kardex=kardex, desde=desde, hasta=hasta)
+
+
+@app.route("/reportes/movimientos.xlsx")
+@requiere("admin")
+def movimientos_excel():
+    desde, hasta = _rango_movimientos()
+    return send_file(rpt.excel_movimientos(desde, hasta, config()), as_attachment=True,
+                     download_name=f"movimientos_{desde:%Y%m%d}_{hasta:%Y%m%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def _rango_movimientos():
+    hoy = ahora().date()
+    desde = _fecha(request.args.get("desde"), hoy)
+    hasta = _fecha(request.args.get("hasta"), hoy)
+    return min(desde, hasta), max(desde, hasta)
+
+
 @app.route("/reportes/excel")
 @requiere("admin")
 def reportes_excel():

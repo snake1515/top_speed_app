@@ -324,3 +324,61 @@ def texto_dia(d, negocio):
     lineas += [f"• Nómina {n.empleado.nombre}: {p(n.costo_empresa)}" for n in d["nominas"]]
     lineas += ["", f"*Ganancia del día: {p(d['r']['neta'])}*"]
     return "\n".join(lineas)
+
+
+def movimientos(desde, hasta):
+    """Todos los movimientos de un periodo en orden: plata (caja del día y caja mayor) e inventario."""
+    from models import MovCajaMayor, Movimiento
+    ini, fin = _rango(desde, hasta)
+    plata = []
+    for modelo, caja, entra in ((MovCaja, "Caja del día", "ingreso"), (MovCajaMayor, "Caja mayor", "entrada")):
+        for m in modelo.query.filter(modelo.fecha >= ini, modelo.fecha < fin, modelo.anulado.is_(False)).all():
+            plata.append({"fecha": m.fecha, "caja": caja, "medio": m.medio.nombre, "concepto": m.concepto,
+                          "entrada": m.valor if m.tipo == entra else 0, "salida": 0 if m.tipo == entra else m.valor})
+    plata.sort(key=lambda x: x["fecha"])
+    kardex = Movimiento.query.filter(Movimiento.fecha >= ini, Movimiento.fecha < fin).order_by(
+        Movimiento.fecha, Movimiento.id).all()
+    return plata, kardex
+
+
+def excel_movimientos(desde, hasta, cfg):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    plata, kardex = movimientos(desde, hasta)
+    wb = Workbook()
+
+    def hoja(ws, encabezados, filas, anchos):
+        ws.append([f"{cfg.nombre} · {ws.title} del {desde:%d/%m/%Y} al {hasta:%d/%m/%Y}"])
+        ws["A1"].font = Font(bold=True, size=13)
+        ws.append(encabezados)
+        for c in ws[2]:
+            c.font = Font(bold=True)
+        for f in filas:
+            ws.append(f)
+            for c in ws[ws.max_row]:
+                if isinstance(c.value, datetime):
+                    c.number_format = "dd/mm/yyyy hh:mm"
+                elif isinstance(c.value, (int, float)):
+                    c.number_format = "#,##0.##"
+        for letra, ancho in zip("ABCDEFGH", anchos):
+            ws.column_dimensions[letra].width = ancho
+        ws.freeze_panes = "A3"
+
+    wb.active.title = "Dinero"
+    hoja(wb.active, ["Fecha", "Caja", "Medio", "Concepto", "Entrada", "Salida"],
+         [[m["fecha"], m["caja"], m["medio"], m["concepto"], m["entrada"], m["salida"]] for m in plata],
+         [17, 14, 16, 60, 13, 13])
+    hoja(wb.create_sheet("Inventario"), ["Fecha", "Repuesto", "Movimiento", "Documento", "Cantidad", "Saldo", "Usuario"],
+         [[k.fecha, k.producto.nombre, k.tipo_nombre, k.documento or "", k.cantidad, k.saldo,
+           k.usuario.nombre if k.usuario else ""] for k in kardex],
+         [17, 48, 22, 16, 11, 11, 22])
+    # el texto que empieza por «=» no debe quedar como fórmula
+    for ws in wb.worksheets:
+        for fila in ws.iter_rows():
+            for c in fila:
+                if isinstance(c.value, str) and c.value.startswith("="):
+                    c.data_type = "s"
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
