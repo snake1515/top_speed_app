@@ -318,9 +318,24 @@ def totales_por_medio(ventas, compras, gastos, nominas):
     return filas, [sum(f[1][i] for f in filas) for i in range(3)]
 
 
+def medios_mano_obra(manos):
+    """{id de la mano de obra: {medio: valor}} según cómo la pagó el cliente (puede ser mixto)."""
+    ids = {m.id: [int(x) for x in (m.movs or "").split(",") if x.strip().isdigit()] for m in manos}
+    todos = [x for l in ids.values() for x in l]
+    movs = {x.id: x for x in MovCaja.query.filter(MovCaja.id.in_(todos)).all()} if todos else {}
+    res = {}
+    for m in manos:
+        medios = defaultdict(float)
+        for x in ids[m.id]:
+            if x in movs and not movs[x].anulado:
+                medios[movs[x].medio.nombre] += movs[x].valor
+        res[m.id] = dict(medios) or {"Sin medio registrado": m.valor}
+    return res
+
+
 def resumen_dia(dia):
     """Todo lo de un día, con detalle: ventas, plata que entró, compras, pagos a proveedores y gastos."""
-    from models import Compra, ManoObra, MovCajaMayor, PagoCompra, PagoVenta
+    from models import Compra, ManoObra, MovCajaMayor, PagoCompra, PagoMecanico, PagoVenta
     ini, fin = _rango(dia, dia)
     r = resumen(dia, dia)
     ventas = sorted(r["ventas"], key=lambda v: v.fecha)
@@ -334,8 +349,20 @@ def resumen_dia(dia):
             ingresos[p.medio.nombre] += p.valor
     extras = (MovCaja.query.filter(MovCaja.fecha >= ini, MovCaja.fecha < fin, MovCaja.anulado.is_(False),
                                    MovCaja.tipo == "ingreso", MovCaja.origen == "manual").order_by(MovCaja.fecha).all())
-    mano_obra = sum(m.valor for m in ManoObra.query.filter(ManoObra.fecha >= ini, ManoObra.fecha < fin,
-                                                           ManoObra.anulado.is_(False)).all())
+    # mano de obra: es del mecánico, se muestra aparte (cómo la pagó el cliente y qué se le entregó a él)
+    p_ = lambda x: "$" + f"{round(x):,}".replace(",", ".")
+    manos = ManoObra.query.filter(ManoObra.fecha >= ini, ManoObra.fecha < fin, ManoObra.anulado.is_(False)).order_by(ManoObra.fecha).all()
+    mo_medios = medios_mano_obra(manos)
+    mano_obra, mo_por_medio, mo_venta = sum(m.valor for m in manos), defaultdict(float), defaultdict(list)
+    formas_mo = {}
+    for m in manos:
+        md = mo_medios[m.id]
+        formas_mo[m.id] = next(iter(md)) if len(md) == 1 else " + ".join(f"{k} {p_(x)}" for k, x in md.items())
+        mo_venta[m.venta_id].append(m)
+        for k, x in md.items():
+            mo_por_medio[k] += x
+    pagos_mec = PagoMecanico.query.filter(PagoMecanico.fecha >= ini, PagoMecanico.fecha < fin,
+                                          PagoMecanico.anulado.is_(False)).order_by(PagoMecanico.fecha).all()
     compras = Compra.query.filter(Compra.fecha >= ini, Compra.fecha < fin,
                                   Compra.anulada.is_(False)).order_by(Compra.fecha).all()
     pagos = (PagoCompra.query.join(Compra).filter(PagoCompra.fecha >= ini, PagoCompra.fecha < fin,
@@ -347,6 +374,8 @@ def resumen_dia(dia):
         MovCajaMayor.origen == "gasto", MovCajaMayor.anulado.is_(False), MovCajaMayor.gmf_de_id.is_(None),
         MovCajaMayor.ref_id.in_([g.id for g in gastos])).all()} if gastos else set()
     filas_medio, suma_medio = totales_por_medio(ventas, compras, gastos, nominas)
+    faltan = [k for k in mo_por_medio if k not in {m for m, _ in filas_medio}]
+    filas_medio = filas_medio[:-1] + [(k, [0.0, 0.0, 0.0]) for k in faltan] + filas_medio[-1:]
     return {
         "filas_medio": filas_medio, "suma_medio": suma_medio,
         "formas_compra": {c.id: forma_compra(c) for c in compras},
@@ -355,6 +384,7 @@ def resumen_dia(dia):
         "formas_nomina": {n.id: forma_salida(n) for n in nominas},
         "dia": dia, "r": r, "ventas": ventas, "formas": {v.id: forma_pago(v) for v in ventas}, "ingresos": sorted(ingresos.items(), key=lambda x: -x[1]),
         "por_cobrar": por_cobrar, "extras": extras, "mano_obra": mano_obra,
+        "manos": manos, "formas_mo": formas_mo, "mo_por_medio": dict(mo_por_medio), "mo_venta": dict(mo_venta), "pagos_mec": pagos_mec,
         "total_ingresos": sum(ingresos.values()) + sum(m.valor for m in extras),
         "compras": compras, "total_compras": sum(c.total for c in compras), "saldo_compras": sum(c.saldo for c in compras),
         "pagos": pagos, "total_pagos": sum(p.valor for p in pagos),
@@ -375,11 +405,19 @@ def texto_dia(d, negocio):
             lineas.append(f"• {c(it.cantidad)} × {it.nombre}: {p(it.total)}")
         if v.descuento:
             lineas.append(f"• Descuento: −{p(v.descuento)} → total {p(v.total)}")
+        for m in d["mo_venta"].get(v.id, []):
+            lineas.append(f"• Mano de obra mecánico: {p(m.valor)} _{d['formas_mo'][m.id]}_ (no es venta)")
     lineas += ["", f"*Ingresos: {p(d['total_ingresos'])}*"]
     lineas += [f"• {m}: {p(v)}" for m, v in d["ingresos"]]
     lineas += [f"• {m.concepto}: {p(m.valor)}" for m in d["extras"]]
     if d["por_cobrar"]:
         lineas.append(f"• Por cobrar contraentrega: {p(d['por_cobrar'])}")
+    if d["manos"] or d["pagos_mec"]:
+        lineas += ["", f"*Mano de obra del mecánico: {p(d['mano_obra'])}* (es de él, no es venta)"]
+        lineas += [f"• Cobrada por {m}: {p(x)}" for m, x in d["mo_por_medio"].items()]
+        for x in d["pagos_mec"]:
+            lineas.append(f"• Pagado al mecánico: {p(x.valor)} _Efectivo · {'caja mayor' if x.fuente == 'mayor' else 'caja del día'}_"
+                          + (f" (comisión {p(x.comision)})" if x.comision else ""))
     lineas += ["", f"*Compras: {p(d['total_compras'])}*"]
     for x in d["compras"]:
         lineas.append(f"• {x.proveedor.nombre if x.proveedor else 'Sin proveedor'}: {p(x.total)} _{d['formas_compra'][x.id]}_")

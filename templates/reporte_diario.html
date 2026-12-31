@@ -2,6 +2,7 @@
 {% block title %}Resumen diario{% endblock %}
 {% block content %}
 {% include "_imprimir.html" %}
+<style>.sum-row > b:last-child { white-space: nowrap; }</style>
 <div class="page-head"><div><h1>Resumen diario</h1><p>{{ d.dia|f }}</p></div>
   <div class="actions"><button type="button" class="btn dark" onclick="window.print()">🖨️ Imprimir</button>
     <a class="btn sec" href="{{ url_for('reportes') }}">← Reportes</a>
@@ -20,10 +21,11 @@
 </div>
 
 <div class="card"><h2>Totales por forma de pago</h2><div class="table-wrap"><table>
-  <thead><tr><th>Forma de pago</th><th class="num">Ventas</th><th class="num">Compras</th><th class="num">Gastos</th></tr></thead>
-  <tbody>{% for m, f in d.filas_medio %}<tr><td>Total {{ m }}</td>{% for x in f %}<td class="num">{{ x|pesos }}</td>{% endfor %}</tr>{% endfor %}
-    <tr><td><b>TOTAL</b></td>{% for x in d.suma_medio %}<td class="num"><b>{{ x|pesos }}</b></td>{% endfor %}</tr></tbody>
-</table></div></div>
+  <thead><tr><th>Forma de pago</th><th class="num">Ventas</th>{% if d.mano_obra %}<th class="num">Mano de obra</th>{% endif %}<th class="num">Compras</th><th class="num">Gastos</th></tr></thead>
+  <tbody>{% for m, f in d.filas_medio %}<tr><td>Total {{ m }}</td>{% for x in f %}<td class="num">{{ x|pesos }}</td>{% if loop.first and d.mano_obra %}<td class="num">{{ d.mo_por_medio.get(m, 0)|pesos }}</td>{% endif %}{% endfor %}</tr>{% endfor %}
+    <tr><td><b>TOTAL</b></td>{% for x in d.suma_medio %}<td class="num"><b>{{ x|pesos }}</b></td>{% if loop.first and d.mano_obra %}<td class="num"><b>{{ d.mano_obra|pesos }}</b></td>{% endif %}{% endfor %}</tr></tbody>
+</table></div>
+  {% if d.mano_obra %}<p class="muted">La mano de obra es del mecánico: entra con la venta, pero no es venta ni ganancia.</p>{% endif %}</div>
 
 <div class="card"><h2>Ventas</h2><div class="table-wrap"><table>
   <thead><tr><th>Venta</th><th>Repuesto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
@@ -32,6 +34,7 @@
     <td>{{ it.nombre }}</td><td class="num">{{ it.cantidad|cant }}</td><td class="num">{{ it.total|pesos }}</td></tr>{% endfor %}
     {% if v.descuento %}<tr><td></td><td colspan="2">Descuento</td><td class="num neg">−{{ v.descuento|pesos }}</td></tr>{% endif %}
     {% if v.descuento or v.items|length > 1 %}<tr><td></td><td colspan="2"><b>Total {{ v.folio }}</b></td><td class="num"><b>{{ v.total|pesos }}</b></td></tr>{% endif %}
+    {% for m in d.mo_venta.get(v.id, []) %}<tr><td>{% if not v.items and loop.first %}<a href="{{ url_for('venta_detalle', vid=v.id) }}">{{ v.folio }}</a>{% endif %}</td><td colspan="2">🔧 Mano de obra mecánico · <b>{{ d.formas_mo[m.id] }}</b><br><small class="muted">no es venta, es del mecánico</small></td><td class="num">{{ m.valor|pesos }}</td></tr>{% endfor %}
   {% else %}<tr><td colspan="4" class="empty">Sin ventas este día.</td></tr>{% endfor %}</tbody>
 </table></div>
   {% if d.r.devoluciones %}<p class="muted">Devoluciones del día: −{{ d.r.devoluciones|pesos }}</p>{% endif %}
@@ -42,8 +45,14 @@
   {% for m in d.extras %}<div class="sum-row"><span>{{ m.concepto }} · {{ m.medio.nombre }}</span><b>{{ m.valor|pesos }}</b></div>{% endfor %}
   {% if not d.ingresos and not d.extras %}<p class="muted">No entró plata este día.</p>{% endif %}
   {% if d.por_cobrar %}<p class="muted">Contraentrega por cobrar a la transportadora: {{ d.por_cobrar|pesos }} (no está sumado).</p>{% endif %}
-  {% if d.mano_obra %}<p class="muted">Mano de obra del mecánico cobrada: {{ d.mano_obra|pesos }} (es de él, no está sumada).</p>{% endif %}
+  {% if d.mano_obra %}<p class="muted">Aparte entraron {{ d.mano_obra|pesos }} de mano de obra del mecánico (es de él, no está sumada).</p>{% endif %}
 </div>
+
+{% if d.manos or d.pagos_mec %}<div class="card"><h2>Mano de obra del mecánico</h2>
+  {% for m in d.manos %}<div class="sum-row"><span>Cobrada · {{ m.venta.folio if m.venta else 'Sin venta' }} · <b>{{ d.formas_mo[m.id] }}</b></span><b>{{ m.valor|pesos }}</b></div>{% endfor %}
+  {% for p in d.pagos_mec %}<div class="sum-row"><span>Pagado al mecánico{% if p.items %} · {{ p.items|selectattr('venta')|map(attribute='venta.folio')|join(', ') }}{% endif %} · <b>Efectivo · {{ 'caja mayor' if p.fuente == 'mayor' else 'caja del día' }}</b></span><b class="neg">−{{ p.valor|pesos }}</b></div>
+    {% if p.comision %}<div class="sum-row"><span>Comisión por transacción descontada al mecánico</span><b>{{ p.comision|pesos }}</b></div>{% endif %}{% endfor %}
+</div>{% endif %}
 
 <div class="card"><h2>Compras</h2><div class="table-wrap"><table>
   <thead><tr><th>Compra</th><th>Repuesto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
