@@ -1484,7 +1484,7 @@ def pagos_prov_pdf(grupos, desde, hasta, cfg, logo_path, titulo, usuario=""):
 
 
 def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
-    """PDF carta para la toma física. filas: (producto, sistema, físico, diferencia); sin contar = casilla en blanco."""
+    """PDF carta para la toma física. filas: (producto, sistema, físico, diferencia[, motivo]); sin contar = casilla en blanco."""
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
@@ -1517,7 +1517,8 @@ def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
     anchos = [3.1 * cm, None, 2 * cm, 1.6 * cm, 1.9 * cm, 1.9 * cm] + ([2.3 * cm] if valores else [])
     anchos[1] = doc.width - sum(a for a in anchos if a)
     datos, est, grupo, total = [cab], [], None, 0
-    for p, sis, fis, dif in filas:
+    for p, sis, fis, dif, *mot in filas:
+        nom = escape(p.nombre) + (f"<br/><font size='7.5' color='#A3172A'><b>Motivo:</b> {escape(mot[0])}</font>" if dif and mot and mot[0] else "")
         cat = p.categoria.nombre if p.categoria else "Sin categoría"
         if cat != grupo:
             grupo, i = cat, len(datos)
@@ -1527,7 +1528,7 @@ def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
         cods = "<b>" + escape(p.codigo_interno or p.codigo) + "</b>"
         if p.codigo_interno and p.codigo != p.codigo_interno:
             cods += f"<br/><font size='6.5' color='#6E6A60'>{escape(p.codigo)}</font>"
-        fila = [Paragraph(cods, base), Paragraph(escape(p.nombre), base), Paragraph(escape(p.ubicacion or ""), base), num(sis),
+        fila = [Paragraph(cods, base), Paragraph(nom, base), Paragraph(escape(p.ubicacion or ""), base), num(sis),
                 "" if fis is None else num(fis), "" if dif is None else ("+" if dif > 0 else "") + num(dif)]
         if valores:
             v = round((dif or 0) * (p.costo_ref or p.ultimo_costo or 0))

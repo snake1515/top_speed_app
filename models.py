@@ -1224,6 +1224,7 @@ class TomaItem(db.Model):
     sistema = db.Column(db.Float)        # existencia en el sistema en el momento de contar
     contado_fecha = db.Column(db.DateTime)
     contado_por_id = db.Column(db.Integer, db.ForeignKey("ts_usuarios.id"))
+    motivo = db.Column(db.String(255))   # por qué no cuadra (solo se muestra si hay diferencia)
     ajuste_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))   # ajuste que ya llevó la diferencia al inventario
     ajuste = db.relationship("Ajuste")
 

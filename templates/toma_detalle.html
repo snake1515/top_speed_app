@@ -20,6 +20,8 @@
 .tf-nums b { display: block; font-size: 1.3rem; color: var(--ink); line-height: 46px; min-width: 44px; }
 .tf-nums input { display: block; width: 74px; height: 46px; text-align: center; font-size: 1.25rem; font-weight: 700; padding: 4px; }
 .tf-ig { height: 46px; }
+.tf-mot { grid-column: 1 / -1; display: block; font-size: .8rem; font-weight: 700; color: var(--err); } .tf-mot[hidden] { display: none; }
+.tf-mot textarea { display: block; width: 100%; margin-top: 4px; min-height: 46px; resize: vertical; font-size: 1rem; }
 .tf-it .badge { font-size: .84rem; }
 .tf-it[hidden], .tf-cat[hidden], .tf-it .badge[hidden] { display: none; }
 .buscador { display: none; }
@@ -54,6 +56,7 @@
   <div class="tf-nums"><div>Sistema<b class="tf-s"></b></div>
     <label>Físico<input class="input" inputmode="decimal" autocomplete="off" {{ 'disabled' if not puede or i.ajustado }}></label>
     {% if puede and not i.ajustado %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema">✓ Igual</button>{% endif %}</div>
+  <label class="tf-mot" hidden>Motivo de la novedad<textarea class="input" rows="1" maxlength="255" placeholder="Ej. se dañó, se vendió sin registrar, llegó de más…" {{ 'disabled' if not puede }}>{{ i.motivo or '' }}</textarea></label>
 </div>{% endfor %}
 </div>
 <p class="empty" id="tf-nada" hidden>No está en esta lista.</p>
@@ -103,22 +106,27 @@
     if (ABIERTA && !el.dataset.aj) {       // lo ya contado queda bloqueado hasta confirmar que se quiere modificar
       const bl = el.dataset.fis !== '' && !el.dataset.edit && !catDe.get(el).modificar, ig = el.querySelector('.tf-ig');
       el.querySelector('input').readOnly = bl; ig.textContent = bl ? YA : IGUAL; }
+    el.querySelector('.tf-mot').hidden = !(novedad(el) && (ABIERTA || mot(el).value));
     const c = clase(el), d = el.dataset.fis - el.dataset.sis, b = el.querySelector('.badge');
     el.classList.remove('pend', 'ok', 'dif'); el.classList.add(c); el.querySelector('.tf-s').textContent = num(el.dataset.sis);
     b.className = 'badge ' + ({ ok: 'ok', dif: 'err' }[c] || ''); b.hidden = c === 'pend';
     b.textContent = el.dataset.aj ? '✓ Ajustado (' + (d > 0 ? '+' : '−') + num(Math.abs(d)) + ')' : c === 'ok' ? '✓ Cuadra' : c === 'dif' ? (d > 0 ? 'Sobran ' : 'Faltan ') + num(Math.abs(d)) : '';
   }
+  // novedad = lo contado no cuadra; ahí se puede escribir el motivo (lo ya ajustado lo conserva)
+  const mot = el => el.querySelector('.tf-mot textarea');
+  const novedad = el => el.dataset.fis !== '' && Math.abs(el.dataset.fis - el.dataset.sis) >= 0.0005;
+  const sinMotivo = el => clase(el) === 'dif' && !mot(el).value.trim();
   const cuantos = g => its.filter(e => clase(e) === 'dif' && (e.dataset.fis - e.dataset.sis) * g > 0).length;
   function filtrar() {
     const pal = norm($('#tf-q').value).split(/\s+/).filter(Boolean), n = { todos: its.length, pend: 0, ok: 0, dif: 0 }; let vis = 0;
     cats.forEach(c => { const f = c.l.filter(e => e.dataset.fis !== '').length, comp = f === c.l.length;
-      if (comp && !c.completa && !c.l.some(e => e.dataset.edit)) { c.completa = c.cerrada = true; c.modificar = false; c.l.forEach(pintar); if (listo) setTimeout(() => c.h.scrollIntoView({ block: 'center' }), 30); }
+      if (comp && !c.completa && !c.l.some(e => e.dataset.edit || e.dataset.mot || sinMotivo(e))) { c.completa = c.cerrada = true; c.modificar = false; c.l.forEach(pintar); if (listo) setTimeout(() => c.h.scrollIntoView({ block: 'center' }), 30); }
       if (!comp && c.completa) c.completa = false;
-      c.h.classList.toggle('lista', comp); const b = c.h.querySelector('.badge'); b.className = 'badge ' + (comp ? 'ok' : ''); b.textContent = comp ? '✅ Ya contada' : f + ' de ' + c.l.length; });
+      c.h.classList.toggle('lista', comp); const b = c.h.querySelector('.badge'); b.className = 'badge ' + (comp ? 'ok' : ''); const sm = c.l.filter(sinMotivo).length; b.textContent = comp ? '✅ Ya contada' + (ABIERTA && sm ? ' · ' + sm + ' sin motivo' : '') : f + ' de ' + c.l.length; });
     const libre = pal.length || filtro !== 'todos';
     its.forEach(el => { const c = clase(el); n[c]++;
       // el que se está escribiendo no se esconde aunque cambie de estado
-      const m = pal.every(p => el.dataset.t.includes(p)) && (filtro === 'todos' || filtro === c || el.dataset.edit) && (libre || !catDe.get(el).cerrada);
+      const m = pal.every(p => el.dataset.t.includes(p)) && (filtro === 'todos' || filtro === c || el.dataset.edit || el.dataset.mot) && (libre || !catDe.get(el).cerrada);
       el.hidden = !m; if (m) vis++; });
     cats.forEach(c => { c.h.hidden = libre && c.l.every(e => e.hidden); c.h.querySelector('i').textContent = c.cerrada && !libre ? '▸' : '▾'; if (!c.h.hidden) vis++; });
     document.querySelectorAll('[data-f]').forEach(b => b.querySelector('span').textContent = '(' + n[b.dataset.f] + ')');
@@ -130,14 +138,14 @@
   async function enviar() {
     if (enviando || !ABIERTA) return; enviando = true;
     for (const id of Object.keys(cola)) {
-      const v = cola[id], el = document.getElementById('it-' + id);
+      const esMot = id[0] === 'm', num_ = Number(id.replace('m', '')), v = cola[id], el = document.getElementById('it-' + num_);
       try {
-        const r = await fetch('{{ url_for('toma_contar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify({ item: Number(id), fisico: v }) });
+        const r = await fetch(esMot ? '{{ url_for('toma_motivo', tid=t.id) }}' : '{{ url_for('toma_contar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(esMot ? { item: num_, motivo: v } : { item: num_, fisico: v }) });
         const j = await r.json();
         if (cola[id] !== v) continue;           // lo cambiaron mientras se guardaba: va en la siguiente vuelta
         delete cola[id]; guardar(cola);
-        if (!j.ok) { alert((j.errores || ['No se pudo guardar.']).join(' ')); if (el) { el.dataset.fis = ''; pintar(el); } continue; }
-        if (el) { el.dataset.sis = j.sistema; el.dataset.fis = j.fisico ?? ''; pintar(el); }
+        if (!j.ok) { alert((j.errores || ['No se pudo guardar.']).join(' ')); if (el && !esMot) { el.dataset.fis = ''; pintar(el); } continue; }
+        if (el && !esMot) { el.dataset.sis = j.sistema; el.dataset.fis = j.fisico ?? ''; pintar(el); }
       } catch (e) { break; }                    // sin conexión: queda en el celular y se reintenta
     }
     enviando = false; estado(); filtrar();
@@ -149,6 +157,12 @@
     txt = txt.replace(/\.$/, ''); el.dataset.fis = txt; cola[el.dataset.id] = txt; guardar(cola); pintar(el); estado(); programar(600);
   }
   its.forEach(el => { const inp = el.querySelector('input'), ig = el.querySelector('.tf-ig');
+    const mo = mot(el), km = 'm' + el.dataset.id; if (km in cola) mo.value = cola[km];
+    const sig = () => { const v = its.filter(x => !x.hidden), s = v.slice(v.indexOf(el) + 1).find(x => { const q = x.querySelector('input'); return !q.readOnly && !q.disabled; }); if (s) { s.querySelector('input').focus(); s.scrollIntoView({ block: 'center' }); } else document.activeElement.blur(); };
+    mo.addEventListener('focus', () => { el.dataset.mot = '1'; });
+    mo.addEventListener('blur', () => { delete el.dataset.mot; setTimeout(filtrar, 150); });
+    mo.addEventListener('input', () => { cola[km] = mo.value; guardar(cola); estado(); programar(900); });
+    mo.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sig(); } });
     if (el.dataset.id in cola) el.dataset.fis = cola[el.dataset.id];
     inp.value = el.dataset.fis === '' ? '' : String(Number(el.dataset.fis)).replace('.', ',');
     inp.addEventListener('input', () => poner(el, inp.value)); inp.addEventListener('focus', () => { if (inp.readOnly) return; el.dataset.edit = '1'; inp.select(); });
@@ -156,7 +170,7 @@
     const modificar = () => { if (!confirm(`«${el.querySelector('.tf-n span').textContent}» ya fue contado: ${num(el.dataset.fis)}. ¿Quieres modificarlo?`)) { inp.blur(); return; }
       el.dataset.edit = '1'; pintar(el); inp.focus(); inp.select(); };
     inp.addEventListener('click', () => { if (inp.readOnly) modificar(); });
-    inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); const v = its.filter(x => !x.hidden), s = v.slice(v.indexOf(el) + 1).find(x => { const q = x.querySelector('input'); return !q.readOnly && !q.disabled; }); if (s) { s.querySelector('input').focus(); s.scrollIntoView({ block: 'center' }); } else inp.blur(); });
+    inp.addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); if (sinMotivo(el)) mo.focus(); else sig(); });
     if (ig) ig.addEventListener('click', () => { if (inp.readOnly) { modificar(); return; } delete el.dataset.edit; inp.value = String(Number(el.dataset.sis)).replace('.', ','); poner(el, inp.value); filtrar(); });
     pintar(el); });
   cats.forEach(c => c.h.addEventListener('click', () => {
@@ -168,10 +182,10 @@
   document.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { filtro = b.dataset.f; document.querySelectorAll('[data-f]').forEach(x => x.classList.toggle('on', x === b)); filtrar(); }));
   const tb = document.querySelector('.topbar, .facil-bar'); if (tb && ['sticky', 'fixed'].includes(getComputedStyle(tb).position)) document.documentElement.style.setProperty('--tf-top', tb.offsetHeight + 'px');
   const fin = $('#tf-fin'); if (fin) fin.addEventListener('submit', e => {
-    if (Object.keys(cola).length) { e.preventDefault(); e.stopPropagation(); alert('Todavía hay conteos sin guardar. Espera a que vuelva la conexión.'); enviar(); return; }
-    const ac = e.submitter ? e.submitter.value : '', ne = cuantos(-1), ni = cuantos(1), sp = its.filter(x => clase(x) === 'pend').length;
-    const txt = { egreso: `¿Hacer el egreso por faltantes? Salen del inventario las diferencias de ${ne} repuesto(s).`,
-      ingreso: `¿Hacer el ingreso por sobrantes? Entran al inventario las diferencias de ${ni} repuesto(s).`,
+    if (Object.keys(cola).length) { e.preventDefault(); e.stopPropagation(); alert('Todavía hay datos sin guardar. Espera a que vuelva la conexión.'); enviar(); return; }
+    const ac = e.submitter ? e.submitter.value : '', ne = cuantos(-1), ni = cuantos(1), sp = its.filter(x => clase(x) === 'pend').length, sm = its.filter(sinMotivo).length, av = sm ? ` Hay ${sm} novedad(es) sin motivo escrito.` : '';
+    const txt = { egreso: `¿Hacer el egreso por faltantes? Salen del inventario las diferencias de ${ne} repuesto(s).${av}`,
+      ingreso: `¿Hacer el ingreso por sobrantes? Entran al inventario las diferencias de ${ni} repuesto(s).${av}`,
       terminar: '¿Terminar la toma? Ya no se podrá contar más en ella.' + (ne + ni ? ` OJO: quedan ${ne} faltante(s) y ${ni} sobrante(s) SIN ajustar.` : '') + (sp ? ` ${sp} sin contar quedan igual.` : ''),
       descartar: '¿Descartar esta toma? El inventario no cambia.' }[ac];
     if (!txt || !confirm(txt)) { e.preventDefault(); e.stopPropagation(); } });

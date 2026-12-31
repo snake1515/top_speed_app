@@ -4811,7 +4811,9 @@ def ajuste_nuevo():
 @app.route("/ajustes/<int:aid>")
 @requiere("bodega")
 def ajuste_detalle(aid):
-    return render_template("ajuste_detalle.html", a=get_or_404(Ajuste, aid))
+    from models import TomaItem
+    motivos = {i.producto_id: i.motivo for i in TomaItem.query.filter(TomaItem.ajuste_id == aid, TomaItem.motivo.isnot(None)).all()}
+    return render_template("ajuste_detalle.html", a=get_or_404(Ajuste, aid), motivos=motivos)
 
 
 @app.route("/ajustes/<int:aid>/anular", methods=["POST"])
@@ -4906,7 +4908,7 @@ def toma_pdf(tid):
     t = get_or_404(TomaFisica, tid)
     solo = request.args.get("solo") == "diferencias"
     items = [i for i in _items_toma(t) if not solo or i.diferencia]
-    filas = [(i.producto, i.sistema if i.fisico is not None else i.producto.stock, i.fisico, i.diferencia) for i in items]
+    filas = [(i.producto, i.sistema if i.fisico is not None else i.producto.stock, i.fisico, i.diferencia, i.motivo) for i in items]
     return _pdf_toma(f"{'DIFERENCIAS DE LA ' if solo else ''}TOMA FÍSICA {t.folio}",
                      f"{t.fecha:%d/%m/%Y %I:%M %p} · {t.alcance} · {t.estado} · {len(items)} repuestos", filas,
                      f"{t.folio}{'_diferencias' if solo else ''}.pdf", solo and current_user.ve_costos)
@@ -4945,6 +4947,19 @@ def toma_contar(tid):
         sis = it.sistema if it.fisico is not None else (it.producto.stock or 0)
         db.session.commit()
         return jsonify(ok=True, sistema=sis, fisico=it.fisico, dif=it.diferencia)
+    except ErrorNegocio as e:
+        db.session.rollback()
+        return jsonify(ok=False, errores=e.errores), 400
+
+
+@app.route("/toma-fisica/<int:tid>/motivo", methods=["POST"])
+@requiere("bodega")
+def toma_motivo(tid):
+    d = request.get_json(silent=True) or {}
+    try:
+        it = services.motivo_toma(current_user, tid, int(d.get("item") or 0), d.get("motivo"))
+        db.session.commit()
+        return jsonify(ok=True, motivo=it.motivo or "")
     except ErrorNegocio as e:
         db.session.rollback()
         return jsonify(ok=False, errores=e.errores), 400

@@ -2568,6 +2568,17 @@ def contar_toma(usuario, tid, item_id, texto):
     return it
 
 
+def motivo_toma(usuario, tid, item_id, texto):
+    """Guarda el motivo de la novedad (por qué lo contado no cuadra con el sistema). No mueve inventario."""
+    from models import TomaItem
+    _toma_propia(usuario, tid)
+    it = TomaItem.query.filter_by(id=item_id, toma_id=tid).first()
+    if it is None:
+        raise ErrorNegocio("Ese repuesto no está en esta toma.")
+    it.motivo = " ".join(str(texto or "").split())[:255] or None
+    return it
+
+
 def categoria_de_toma(t):
     """Categoría que se está contando, o None si la toma es de todo el inventario."""
     return Categoria.query.filter_by(nombre=(t.alcance or "").rsplit(" · ", 1)[0]).first()
