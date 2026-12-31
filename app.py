@@ -4859,20 +4859,24 @@ def tomas():
             errores_flash(e)
             return redirect(url_for("tomas"))
     lista = TomaFisica.query.order_by(TomaFisica.id.desc()).limit(50).all()
-    avance = {tid: (tot, con) for tid, tot, con in
-              db.session.query(TomaItem.toma_id, db.func.count(TomaItem.id), db.func.count(TomaItem.fisico))
+    con_dif = db.func.count(db.case((db.func.abs(TomaItem.fisico - db.func.coalesce(TomaItem.sistema, 0)) > 0.0005, 1)))
+    avance = {tid: (tot, con, difs) for tid, tot, con, difs in
+              db.session.query(TomaItem.toma_id, db.func.count(TomaItem.id), db.func.count(TomaItem.fisico), con_dif)
               .filter(TomaItem.toma_id.in_([t.id for t in lista] or [0])).group_by(TomaItem.toma_id).all()}
-    # categorías que ya se contaron completas en los últimos 60 días: {id: (toma, fecha)} de la más reciente
+    # categorías ya contadas en los últimos 60 días: {id: (toma, texto de las novedades)} de la más reciente. Novedad =
+    # hubo diferencias o se terminó con repuestos sin contar (sale en amarillo); sin novedades sale en verde
     categorias = Categoria.query.order_by(Categoria.nombre).all()
     nombres = {c.id: c.nombre for c in categorias}
     contadas = {}
     recientes = {t.id: t for t in lista if t.estado != "descartada" and t.fecha >= ahora() - timedelta(days=60)}
-    for tid, cid, tot, con in (db.session.query(TomaItem.toma_id, Producto.categoria_id, db.func.count(TomaItem.id), db.func.count(TomaItem.fisico))
+    for tid, cid, tot, con, difs in (db.session.query(TomaItem.toma_id, Producto.categoria_id, db.func.count(TomaItem.id),
+                                                      db.func.count(TomaItem.fisico), con_dif)
                                .join(Producto, Producto.id == TomaItem.producto_id).filter(TomaItem.toma_id.in_(list(recientes) or [0]))
                                .group_by(TomaItem.toma_id, Producto.categoria_id).order_by(TomaItem.toma_id).all()):
         # un repuesto agregado de otra categoría no la da por contada: la toma debe ser de esa categoría o de todo
-        if cid in nombres and tot == con and (recientes[tid].alcance or "").rsplit(" · ", 1)[0] in ("Todo el inventario", nombres[cid]):
-            contadas[cid] = recientes[tid]
+        t = recientes[tid]
+        if cid in nombres and con and (tot == con or t.estado != "abierta") and (recientes[tid].alcance or "").rsplit(" · ", 1)[0] in ("Todo el inventario", nombres[cid]):
+            contadas[cid] = (t, " y ".join([f"{difs} con diferencia"] * bool(difs) + [f"{tot - con} sin contar"] * (tot > con)))
     return render_template("tomas.html", contadas=contadas, tomas=lista, avance=avance, categorias=categorias)
 
 

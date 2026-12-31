@@ -7,7 +7,7 @@
 .tf-chips button.on { background: var(--nav); color: #fff; border-color: var(--nav); }
 .tf-cat { display: flex; align-items: center; gap: 10px; width: 100%; font-family: var(--cond); font-weight: 700; font-size: 1.15rem; margin: 14px 0 8px; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); text-align: left; cursor: pointer; }
 .tf-cat span:first-child { flex: 1; min-width: 0; } .tf-cat i { font-style: normal; color: var(--muted); }
-.tf-cat.lista { background: var(--ok-soft); border-color: var(--ok); }
+.tf-cat.lista { background: var(--ok-soft); border-color: var(--ok); } .tf-cat.nov { background: var(--accent-soft); border-color: var(--accent); }
 .tf-nums input[readonly] { background: #eeeeea; color: var(--muted); cursor: pointer; }
 .tf-it { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: var(--radius); padding: 11px 12px; margin-bottom: 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; }
 .tf-it.ok { border-left-color: var(--ok); } .tf-it.dif { border-left-color: var(--red); background: #fffaf9; }
@@ -91,7 +91,7 @@
 {% block scripts %}<script>
 (function () {
   const $ = s => document.querySelector(s), its = [...document.querySelectorAll('.tf-it')], est = $('#tf-est');
-  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ puede|tojson }};
+  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ puede|tojson }}, CERRADA = {{ (t.estado != 'abierta')|tojson }};
   const num = v => Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 });
   const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const leer = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } };
@@ -122,7 +122,8 @@
     cats.forEach(c => { const f = c.l.filter(e => e.dataset.fis !== '').length, comp = f === c.l.length;
       if (comp && !c.completa && !c.l.some(e => e.dataset.edit || e.dataset.mot || sinMotivo(e))) { c.completa = c.cerrada = true; c.modificar = false; c.l.forEach(pintar); if (listo) setTimeout(() => c.h.scrollIntoView({ block: 'center' }), 30); }
       if (!comp && c.completa) c.completa = false;
-      c.h.classList.toggle('lista', comp); const b = c.h.querySelector('.badge'); b.className = 'badge ' + (comp ? 'ok' : ''); const sm = c.l.filter(sinMotivo).length; b.textContent = comp ? '✅ Ya contada' + (ABIERTA && sm ? ' · ' + sm + ' sin motivo' : '') : f + ' de ' + c.l.length; });
+      const nv = f && (comp || CERRADA) && (!comp || c.l.some(novedad));   // contada, pero con diferencias o con algo sin contar
+      c.h.classList.toggle('lista', comp && !nv); c.h.classList.toggle('nov', !!nv); const b = c.h.querySelector('.badge'); b.className = 'badge ' + (nv ? 'yellow' : comp ? 'ok' : ''); const sm = c.l.filter(sinMotivo).length; b.textContent = nv && !comp ? `✔ Ya contada con novedades · ${f} de ${c.l.length}` : comp ? (nv ? '✔ Ya contada con novedades' : '✅ Ya contada') + (ABIERTA && sm ? ' · ' + sm + ' sin motivo' : '') : f + ' de ' + c.l.length; });
     const libre = pal.length || filtro !== 'todos';
     its.forEach(el => { const c = clase(el); n[c]++;
       // el que se está escribiendo no se esconde aunque cambie de estado
