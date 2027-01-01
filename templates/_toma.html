@@ -1,0 +1,2 @@
+{# Leyenda «verificado en toma física». v = services.verificados_toma().get(id) #}
+{% macro leyenda_toma(v) %}{% if v %} <span class="badge toma" title="Contado el {{ v[1]|f }}">✓ Verificado toma física {{ v[0] }}</span>{% endif %}{% endmacro %}

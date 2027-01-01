@@ -125,6 +125,7 @@ tr.clic { cursor: pointer; }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.err { background: var(--err-soft); color: var(--err); }
 .badge.ok { background: var(--ok-soft); color: var(--ok); }
+.badge.toma { background: #d3eefc; color: #0b5a85; }
 .badge.blue { background: var(--blue-soft); color: var(--blue); }
 .badge.red { background: var(--red); color: #fff; }
 .badge.yellow { background: var(--accent); color: var(--accent-ink); }

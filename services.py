@@ -2656,6 +2656,25 @@ def terminar_toma(usuario, tid):
     return t
 
 
+def verificados_toma(producto_ids=None):
+    """{producto: (folio, fecha, id de la toma)} según su último conteo, en una sola consulta. Queda verificado si lo
+    contado cuadró o si la diferencia ya se ajustó; con una diferencia pendiente, no. Las tomas descartadas no cuentan."""
+    from models import TomaFisica, TomaItem
+    q = (db.session.query(TomaItem.producto_id, TomaItem.fisico, TomaItem.sistema, TomaItem.contado_fecha, TomaItem.ajuste_id,
+                          Ajuste.anulado, TomaFisica.id, TomaFisica.numero, TomaFisica.fecha)
+         .join(TomaFisica, TomaFisica.id == TomaItem.toma_id).outerjoin(Ajuste, Ajuste.id == TomaItem.ajuste_id)
+         .filter(TomaItem.fisico.isnot(None), TomaFisica.estado != "descartada"))
+    if producto_ids is not None:
+        q = q.filter(TomaItem.producto_id.in_(list(producto_ids)))
+    ultimo = {}
+    for f in q:
+        orden = (f.contado_fecha or f.fecha, f.id)
+        if f.producto_id not in ultimo or orden > ultimo[f.producto_id][0]:
+            ultimo[f.producto_id] = (orden, f)
+    return {pid: (f"TF-{f.numero:04d}", f.contado_fecha or f.fecha, f.id) for pid, (_, f) in ultimo.items()
+            if abs(f.fisico - (f.sistema or 0)) <= TOL or (f.ajuste_id and not f.anulado)}
+
+
 def descartar_toma(usuario, tid):
     t = _toma_abierta(tid)
     if any(i.ajustado for i in t.items):

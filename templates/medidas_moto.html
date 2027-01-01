@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ ficha.modelo }} · Medidas{% endblock %}
 {% block content %}
+{% from "_toma.html" import leyenda_toma with context %}
 <style>
 .fd{border-top:1px solid var(--line)}
 .fd summary{display:flex;gap:10px;align-items:center;padding:10px 0;cursor:pointer;list-style:none}
@@ -38,7 +39,7 @@
   {% for g, lista in grupos.items() %}
   <details {{ 'open' if loop.first or g in ('Llantas', 'Cadenas') or 'rrastre' in g|lower }} style="border-top:1px solid var(--line);padding:8px 0"><summary style="cursor:pointer"><b>{{ g }}</b> <span class="badge">{{ lista|length }}</span></summary>
   <div class="table-wrap"><table><tbody>{% for p, motivo in lista %}{% set hay = p.disponible(reservado) %}
-    <tr class="{{ 'no-hay' if not p.virtual and hay <= 0 }}"><td><a href="{{ url_for('producto_detalle', pid=p.id) }}">{{ p.nombre }}</a><br><small class="muted">{{ p.codigo_interno or p.codigo }}{% if motivo != 'Por la moto' %} · {{ motivo }}{% endif %}</small></td>
+    <tr class="{{ 'no-hay' if not p.virtual and hay <= 0 }}"><td><a href="{{ url_for('producto_detalle', pid=p.id) }}">{{ p.nombre }}</a><br><small class="muted">{{ p.codigo_interno or p.codigo }}{% if motivo != 'Por la moto' %} · {{ motivo }}{% endif %}</small>{{ leyenda_toma(tomas.get(p.id)) }}</td>
       <td>{% if p.virtual %}<span class="badge virtual">Por encargo</span>{% elif hay > 0 %}<span class="badge ok">Hay {{ hay|cant }}</span>{% else %}<span class="badge">Agotado</span>{% endif %}</td>
       <td class="num"><b>{{ p.precio_detal|pesos }}</b></td></tr>{% endfor %}</tbody></table></div></details>
   {% else %}<p class="empty">Ningún repuesto tiene anotada esta moto.</p>{% endfor %}

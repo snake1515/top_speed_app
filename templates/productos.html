@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Repuestos{% endblock %}
 {% block content %}
+{% from "_toma.html" import leyenda_toma with context %}
 <div class="page-head">
   <div><h1>Repuestos</h1><p>{{ total }} repuesto(s){% if current_user.ve_costos %} · inventario al costo {{ total_valor|pesos }}{% endif %}</p></div>
   <div class="actions">
@@ -45,7 +46,7 @@
       <input type="file" accept="image/*" hidden data-pid="{{ p.id }}" onchange="subirFoto(this)"></label>
     {% else %}<img class="thumb" src="{{ url_for('img_producto', pid=p.id, v=p.imagen_v, s='t') if p.imagen_v else url_for('static', filename='sin-foto.svg') }}" alt="" loading="lazy">{% endif %}</td>
     <td class="mono"><b>{{ p.codigo_interno or '' }}</b>{% if p.codigo != p.codigo_interno %}<br><small class="muted">{{ p.codigo }}</small>{% endif %}</td>
-    <td><a href="{{ url_for('producto_detalle', pid=p.id) }}"><b>{{ p.nombre }}</b></a>{% if p.virtual %} <span class="badge virtual">Virtual</span>{% endif %}{% if p.imagen_lote == 'generica' %} <span class="badge warn">Foto genérica</span>{% endif %}{% if p.promo_compra and not p.virtual and (p.stock or 0) > 0 %} <span class="badge" style="background:#ff6d00;color:#fff">🔥 Moverla</span>{% endif %}<br><small class="muted">{{ p.marca or '' }}{% if p.compatibilidad %} · 🏍 {{ p.compatibilidad|truncate(60) }}{% endif %}{% if p.equivalencias %}<br>🔁 {{ p.lista_equivalencias|join(', ')|truncate(80) }}{% endif %}</small>
+    <td><a href="{{ url_for('producto_detalle', pid=p.id) }}"><b>{{ p.nombre }}</b></a>{% if p.virtual %} <span class="badge virtual">Virtual</span>{% endif %}{% if p.imagen_lote == 'generica' %} <span class="badge warn">Foto genérica</span>{% endif %}{% if p.promo_compra and not p.virtual and (p.stock or 0) > 0 %} <span class="badge" style="background:#ff6d00;color:#fff">🔥 Moverla</span>{% endif %}{{ leyenda_toma(tomas.get(p.id)) }}<br><small class="muted">{{ p.marca or '' }}{% if p.compatibilidad %} · 🏍 {{ p.compatibilidad|truncate(60) }}{% endif %}{% if p.equivalencias %}<br>🔁 {{ p.lista_equivalencias|join(', ')|truncate(80) }}{% endif %}</small>
     {% if filtro == 'sinref' and current_user.puede('bodega') %}
     <form class="refrap" data-pid="{{ p.id }}" onclick="event.stopPropagation()" onsubmit="guardarRef(this);return false">
       <input class="input" name="referencia" value="{{ p.referencia or '' }}" placeholder="Referencia (opcional)" maxlength="80" style="max-width:170px">

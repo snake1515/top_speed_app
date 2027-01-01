@@ -3253,7 +3253,7 @@ def productos():
     return render_template("productos.html", productos=lista[:600], total=len(lista), q=q, cat=cat, filtro=filtro,
                            n_genericas=n_genericas, n_sinref=n_sinref,
                            categorias=Categoria.query.order_by(Categoria.nombre).all(), total_valor=total_valor,
-                           reservado=reservado_por_producto())
+                           reservado=reservado_por_producto(), tomas=services.verificados_toma())
 
 
 def sin_referencia(p):
@@ -3608,7 +3608,7 @@ def producto_detalle(pid):
     vendidos_90 = -sum(m.cantidad for m in movs if m.tipo == "venta" and ini <= m.fecha < fin)
     return render_template("producto_detalle.html", p=p, movs=movs, vendidos_90=vendidos_90,
                            reservado=reservado_por_producto().get(p.id, 0),
-                           pendientes=services.pendientes_por_surtir(p.id))
+                           pendientes=services.pendientes_por_surtir(p.id), toma_ok=services.verificados_toma([p.id]).get(p.id))
 
 
 @app.route("/productos/<int:pid>/costo", methods=["POST"])
@@ -3642,7 +3642,7 @@ def producto_kardex(pid):
     entra = sum(m.cantidad for m in movs if m.cantidad > 0)
     sale = -sum(m.cantidad for m in movs if m.cantidad < 0)
     return render_template("producto_kardex.html", p=p, movs=movs, compras=compras_, ventas=ventas_, entra=entra, sale=sale,
-                           pendientes=services.pendientes_por_surtir(p.id))
+                           pendientes=services.pendientes_por_surtir(p.id), toma_ok=services.verificados_toma([p.id]).get(p.id))
 
 
 def _resumen_por_surtir(items=None):
@@ -7975,7 +7975,7 @@ def medidas_moto(fid):
     import medidas
     ficha = get_or_404(FichaMoto, fid)
     return render_template("medidas_moto.html", ficha=ficha, campos=medidas.CAMPOS, grupos=medidas.repuestos(ficha),
-                           reservado=reservado_por_producto())
+                           reservado=reservado_por_producto(), tomas=services.verificados_toma())
 
 
 @app.route("/medidas/nueva", methods=["POST"])
