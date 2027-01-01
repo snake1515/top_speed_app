@@ -17,15 +17,16 @@ def tope_anual(cfg, anio=None):
     """Ingresos brutos del año (ventas no anuladas menos devoluciones) frente al tope en UVT."""
     anio = anio or ahora().date().year
     ini, fin = datetime(anio, 1, 1), datetime(anio + 1, 1, 1)
-    vendido, devuelto = db.session.query(db.func.coalesce(db.func.sum(Venta.total), 0),
-                                         db.func.coalesce(db.func.sum(Venta.devuelto), 0)) \
-        .filter(Venta.fecha >= ini, Venta.fecha < fin, Venta.estado != "anulada").one()
+    vale = Venta.estado != "anulada"
+    vendido, devuelto, primera = db.session.query(
+        db.func.coalesce(db.func.sum(db.case((vale, Venta.total), else_=0)), 0),
+        db.func.coalesce(db.func.sum(db.case((vale, Venta.devuelto), else_=0)), 0),
+        db.func.min(Venta.fecha)).filter(Venta.fecha >= ini, Venta.fecha < fin).one()
     ingresos = float(vendido or 0) - float(devuelto or 0)
     tope = (cfg.fe_tope_uvt or 3500) * (cfg.fe_uvt or 0)
     pct = ingresos / tope * 100 if tope else 0
     # proyección al cierre del año con el ritmo desde la primera venta del año (la app pudo empezar a mitad de año)
     hoy = ahora().date()
-    primera = db.session.query(db.func.min(Venta.fecha)).filter(Venta.fecha >= ini, Venta.fecha < fin).scalar()
     fin_anio = date(anio, 12, 31)
     desde = primera.date() if primera else hoy
     corte = min(hoy, fin_anio)

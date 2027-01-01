@@ -23,7 +23,7 @@ def datos_periodo(desde, hasta):
         "gastos": Gasto.query.filter(Gasto.fecha >= ini, Gasto.fecha < fin, Gasto.anulado.is_(False)).all(),
         "nominas": PagoNomina.query.filter(PagoNomina.fecha_pago >= desde, PagoNomina.fecha_pago <= hasta,
                                            PagoNomina.anulada.is_(False)).all(),
-        "ajustes": Ajuste.query.filter(Ajuste.fecha >= ini, Ajuste.fecha < fin, Ajuste.anulado.is_(False),
+        "ajustes": Ajuste.query.options(db.selectinload(Ajuste.items)).filter(Ajuste.fecha >= ini, Ajuste.fecha < fin, Ajuste.anulado.is_(False),
                                        Ajuste.motivo != "inicial").all(),
         # ingresos por medio (dinero real que entró)
         "movs": MovCaja.query.filter(MovCaja.fecha >= ini, MovCaja.fecha < fin, MovCaja.anulado.is_(False),

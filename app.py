@@ -552,7 +552,7 @@ def contexto():
              "PAGO_EN_LINEA": wompi.activo(),
              "ROLES": ROLES, "LISTAS_PRECIO": LISTAS_PRECIO, "TIPOS_MEDIO": TIPOS_MEDIO, "ahora": ahora}
     if current_user.is_authenticated:
-        extra["TURNO"] = turno_abierto()
+        extra["TURNO"] = g.ref_turno[0] if "ref_turno" in g else turno_abierto()
         extra["FACIL"] = usa_caja_facil()
         extra["IMPRIMIR_AUTO"] = session.pop("imprimir", None)
         extra["CAJON_AUTO"] = session.pop("abrir_cajon", None)
@@ -946,6 +946,7 @@ def cuenta():
 @requiere("admin")
 def panel():
     hoy = ahora().date()
+    g.ref_medios = MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all()     # de una vez: si no, una consulta por medio
     datos = rpt.datos_periodo(min(hoy.replace(day=1), hoy - timedelta(days=29)), hoy)
     r_hoy = rpt.resumen(hoy, hoy, datos)
     r_mes = rpt.resumen(hoy.replace(day=1), hoy, datos)
@@ -956,6 +957,7 @@ def panel():
     cartera = sum(v.saldo for v in Venta.query.filter_by(estado="credito").all())
     por_pagar = sum(c.saldo for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total).all())
     turno = turno_abierto()
+    g.ref_turno = (turno,)       # el menú lo reutiliza
     caja = resumen_turno(turno) if turno else None
     pedidos = Pedido.query.filter_by(estado="pendiente").order_by(Pedido.fecha.desc()).limit(6).all()
     top = rpt.top_productos(hoy - timedelta(days=29), hoy, 8)
