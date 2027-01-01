@@ -493,3 +493,19 @@ html.embed .facil-bar { display: none !important; }
 .v-tabs .vt-pres button:hover { background: #ecfdf3; } .v-tabs .vt-pres button.nv b { color: #15803d; }
 .v-tabs .vt-pnuevo { width: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 .v-tabs .vt-pnuevo .input { flex: 1; min-width: 150px; }
+
+/* Cambio de pestaña: barra de carga inmediata y opción tocada resaltada */
+#yendo { position: fixed; top: 0; left: 0; height: 4px; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; z-index: 9999; pointer-events: none; }
+.yendo #yendo { transform: scaleX(.92); transition: transform 7s cubic-bezier(.08, .75, .25, 1); }
+a.tocado { opacity: .6; }
+
+/* Medidor de velocidad (administrador) */
+#med { position: fixed; left: 10px; bottom: 10px; z-index: 60; font-size: .82rem; }
+#med[hidden] { display: none; }
+#med summary { list-style: none; cursor: pointer; width: max-content; background: var(--nav); color: #fff; border-radius: 999px; padding: 5px 11px; border: 2px solid var(--ok); opacity: .88; }
+#med summary::-webkit-details-marker { display: none; }
+#med.regular summary { border-color: var(--accent); } #med.lento summary { border-color: var(--red); }
+#med > div { position: absolute; left: 0; bottom: 40px; width: 270px; max-height: 60vh; overflow-y: auto; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .2); }
+#med h4 { margin: 8px 0 4px; font-size: .84rem; } #med p { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 4px 0; border-top: 1px solid var(--line); } #med p b { white-space: nowrap; }
+#med b.bien { color: var(--ok); } #med b.regular { color: var(--accent-dark); } #med b.lento { color: var(--red); }
+@media (min-width: 1000px) { body:not(.facil) #med { left: 250px; } }

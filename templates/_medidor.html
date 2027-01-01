@@ -1,0 +1,25 @@
+{# Medidor de velocidad: cuánto tardó en abrir esta pantalla. Se toca para ver el detalle y las últimas pantallas. #}
+<details id="med" class="no-print" hidden><summary title="Cuánto tardó en abrir esta pantalla">⚡ <b></b></summary><div></div></details>
+<script>(function () {
+  if (window.self !== window.top) return;
+  const S = {{ medidor()|tojson }}, caja = document.getElementById('med'), K = 'ms_medidor';
+  const seg = ms => (ms / 1000).toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' s';
+  const color = ms => ms < 1500 ? 'bien' : ms < 3000 ? 'regular' : 'lento';
+  const linea = (a, b, c) => { const p = document.createElement('p'), x = document.createElement('span'), y = document.createElement('b'); x.textContent = a; y.textContent = b; if (c) y.className = c; p.append(x, y); return p; };
+  const titulo = t => { const h = document.createElement('h4'); h.textContent = t; return h; };
+  function medir() {
+    const n = performance.getEntriesByType('navigation')[0]; if (!n) return;
+    const total = Math.round(n.domContentLoadedEventEnd || performance.now()), resto = Math.max(total - S.servidor, 0);
+    let h = []; try { h = JSON.parse(sessionStorage.getItem(K)) || []; } catch (e) {}
+    if (n.type !== 'back_forward') h.unshift({ p: document.title.split(' · ')[0].slice(0, 28), t: total, c: S.consultas });
+    h = h.slice(0, 15); try { sessionStorage.setItem(K, JSON.stringify(h)); } catch (e) {}
+    caja.querySelector('summary b').textContent = seg(total); caja.className = 'no-print ' + color(total);
+    const d = caja.querySelector('div');
+    d.append(titulo('Esta pantalla'), linea('Total', seg(total), color(total)), linea('Base de datos (' + S.consultas + ' consultas)', seg(S.base)),
+      linea('Armar la pantalla', seg(Math.max(S.servidor - S.base, 0))), linea('Internet y celular', seg(resto)));
+    if (h.length > 1) { d.append(titulo('Últimas pantallas · promedio ' + seg(h.reduce((a, x) => a + x.t, 0) / h.length))); h.forEach(x => d.append(linea(x.p + ' (' + x.c + ')', seg(x.t), color(x.t)))); }
+    caja.hidden = false;
+  }
+  if (document.readyState === 'complete') medir(); else window.addEventListener('load', () => setTimeout(medir, 0));
+  document.addEventListener('click', e => { if (caja.open && !caja.contains(e.target)) caja.open = false; });
+})();</script>

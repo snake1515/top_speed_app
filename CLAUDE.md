@@ -7,6 +7,7 @@ App de gestión de un almacén de repuestos de moto: POS, caja, inventario, comp
 - Render, plan Free. **Subir a `main` publica en producción.**
 - La base la comparten otras apps: todas las tablas de esta usan el prefijo `ts_`. Nunca tocar tablas sin ese prefijo.
 - Pocas conexiones a la base: no subir `pool_size` ni agregar workers sin preguntar.
+- **Cada consulta a la base es lenta** (ida y vuelta por internet): en los listados cargar las relaciones con `selectinload`, nunca consultar dentro de un ciclo. Los avisos del menú van en una sola consulta (`contexto()`). `/velocidad` (admin) mide cuánto tarda una consulta.
 
 ## Dónde está cada cosa
 `app.py` tiene casi 8.000 líneas y `services.py` 3.500: **no leerlos completos**. Buscar y abrir solo el tramo necesario:

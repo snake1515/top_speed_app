@@ -8,6 +8,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from flask_login import UserMixin
+from flask import g, has_app_context
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event, or_
 from sqlalchemy.orm import deferred
@@ -1885,6 +1886,8 @@ def config():
         c = Config(id=1)
         db.session.add(c)
         db.session.flush()
+    if has_app_context():
+        g.ref_config = c        # la sesión solo guarda referencias débiles: sin esto se volvía a consultar en cada llamada
     return c
 
 

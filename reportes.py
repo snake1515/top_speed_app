@@ -12,11 +12,30 @@ def _rango(desde, hasta):
     return datetime.combine(desde, datetime.min.time()), datetime.combine(hasta + timedelta(days=1), datetime.min.time())
 
 
-def resumen(desde, hasta):
+def datos_periodo(desde, hasta):
+    """Lo que necesita resumen(), en una sola pasada. Para varios periodos que se cruzan (hoy, mes, 30 días) se trae
+    una vez el más largo y se le pasa a cada resumen(): se ahorran consultas."""
     ini, fin = _rango(desde, hasta)
-    ventas = Venta.query.filter(Venta.fecha >= ini, Venta.fecha < fin, Venta.estado != "anulada").all()
-    devs = (Devolucion.query.join(Venta).filter(Devolucion.fecha >= ini, Devolucion.fecha < fin,
-                                                Venta.estado != "anulada").all())
+    return {
+        "ventas": Venta.query.filter(Venta.fecha >= ini, Venta.fecha < fin, Venta.estado != "anulada").all(),
+        "devs": (Devolucion.query.join(Venta).filter(Devolucion.fecha >= ini, Devolucion.fecha < fin,
+                                                     Venta.estado != "anulada").all()),
+        "gastos": Gasto.query.filter(Gasto.fecha >= ini, Gasto.fecha < fin, Gasto.anulado.is_(False)).all(),
+        "nominas": PagoNomina.query.filter(PagoNomina.fecha_pago >= desde, PagoNomina.fecha_pago <= hasta,
+                                           PagoNomina.anulada.is_(False)).all(),
+        "ajustes": Ajuste.query.filter(Ajuste.fecha >= ini, Ajuste.fecha < fin, Ajuste.anulado.is_(False),
+                                       Ajuste.motivo != "inicial").all(),
+        # ingresos por medio (dinero real que entró)
+        "movs": MovCaja.query.filter(MovCaja.fecha >= ini, MovCaja.fecha < fin, MovCaja.anulado.is_(False),
+                                     MovCaja.origen.in_(["venta", "abono"])).all(),
+    }
+
+
+def resumen(desde, hasta, datos=None):
+    ini, fin = _rango(desde, hasta)
+    datos = datos or datos_periodo(desde, hasta)
+    en = lambda nombre: [x for x in datos[nombre] if ini <= x.fecha < fin]
+    ventas, devs = en("ventas"), en("devs")
     bruto = sum(v.total for v in ventas)
     iva = sum(v.iva for v in ventas)
     costo = sum(v.costo for v in ventas)
@@ -27,16 +46,14 @@ def resumen(desde, hasta):
     sin_iva = ventas_netas - (iva - dev_iva)
     costo_neto = costo - dev_costo
     utilidad_bruta = sin_iva - costo_neto
-    gastos = Gasto.query.filter(Gasto.fecha >= ini, Gasto.fecha < fin, Gasto.anulado.is_(False)).all()
+    gastos = en("gastos")
     total_gastos = sum(g.valor for g in gastos)
     gastos_cat = defaultdict(float)
     for g in gastos:
         gastos_cat[g.categoria] += g.valor
-    nominas = PagoNomina.query.filter(PagoNomina.fecha_pago >= desde, PagoNomina.fecha_pago <= hasta,
-                                      PagoNomina.anulada.is_(False)).all()
+    nominas = [x for x in datos["nominas"] if desde <= x.fecha_pago <= hasta]
     total_nomina = sum(p.costo_empresa for p in nominas)
-    ajustes = Ajuste.query.filter(Ajuste.fecha >= ini, Ajuste.fecha < fin, Ajuste.anulado.is_(False),
-                                  Ajuste.motivo != "inicial").all()
+    ajustes = en("ajustes")
     perdidas = sum(a.valor if a.sentido == "salida" else -a.valor for a in ajustes)
     neta = utilidad_bruta - total_gastos - total_nomina - perdidas
     # por día
@@ -54,9 +71,7 @@ def resumen(desde, hasta):
     while d <= hasta:
         serie.append((d, dias[d]["ventas"], dias[d]["utilidad"]))
         d += timedelta(days=1)
-    # ingresos por medio (dinero real que entró)
-    movs = MovCaja.query.filter(MovCaja.fecha >= ini, MovCaja.fecha < fin, MovCaja.anulado.is_(False),
-                                MovCaja.origen.in_(["venta", "abono"])).all()
+    movs = en("movs")
     por_medio = defaultdict(float)
     for m in movs:
         por_medio[m.medio.nombre] += m.valor
@@ -335,9 +350,13 @@ def medios_mano_obra(manos):
 
 def resumen_dia(dia):
     """Todo lo de un día, con detalle: ventas, plata que entró, compras, pagos a proveedores y gastos."""
-    from models import Compra, ManoObra, MovCajaMayor, PagoCompra, PagoMecanico, PagoVenta
+    from sqlalchemy.orm import selectinload
+    from models import Compra, CompraItem, ManoObra, MovCajaMayor, PagoCompra, PagoMecanico, PagoVenta
     ini, fin = _rango(dia, dia)
     r = resumen(dia, dia)
+    if r["ventas"]:                      # de una vez ítems y pagos (si no, una consulta por cada venta)
+        Venta.query.options(selectinload(Venta.items), selectinload(Venta.pagos)).filter(
+            Venta.id.in_([v.id for v in r["ventas"]])).populate_existing().all()
     ventas = sorted(r["ventas"], key=lambda v: v.fecha)
     ingresos = defaultdict(float)        # por medio: lo cobrado de ventas y abonos
     por_cobrar = 0.0                     # «Crédito contraentrega»: figura como pago pero la plata no ha llegado
@@ -363,7 +382,8 @@ def resumen_dia(dia):
             mo_por_medio[k] += x
     pagos_mec = PagoMecanico.query.filter(PagoMecanico.fecha >= ini, PagoMecanico.fecha < fin,
                                           PagoMecanico.anulado.is_(False)).order_by(PagoMecanico.fecha).all()
-    compras = Compra.query.filter(Compra.fecha >= ini, Compra.fecha < fin,
+    compras = Compra.query.options(selectinload(Compra.items).selectinload(CompraItem.producto), selectinload(Compra.pagos),
+                                   selectinload(Compra.proveedor)).filter(Compra.fecha >= ini, Compra.fecha < fin,
                                   Compra.anulada.is_(False)).order_by(Compra.fecha).all()
     pagos = (PagoCompra.query.join(Compra).filter(PagoCompra.fecha >= ini, PagoCompra.fecha < fin,
                                                   Compra.anulada.is_(False)).order_by(PagoCompra.fecha).all())

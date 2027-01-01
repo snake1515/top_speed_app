@@ -413,7 +413,21 @@
   })();
 </script>{% endif %}
 {% block scripts %}{% endblock %}
+<div id="yendo" class="no-print" aria-hidden="true"></div>
+<script>(function () {   // al tocar una pestaña se ve enseguida que está cargando (barra arriba y opción marcada)
+  const h = document.documentElement; let t;
+  const fin = () => { clearTimeout(t); h.classList.remove('yendo'); document.querySelectorAll('.tocado').forEach(x => x.classList.remove('tocado')); };
+  const ir = a => { fin(); h.classList.add('yendo'); if (a) a.classList.add('tocado'); t = setTimeout(fin, 45000); };
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+    const u = new URL(a.href, location.href);
+    if (u.origin !== location.origin || (u.hash && u.pathname + u.search === location.pathname + location.search)
+        || /\.(pdf|xlsx?|csv|zip|png|jpe?g|webp)$|\/(pdf|excel|xlsx|plantilla|descargar)\b|backup|exportar/i.test(u.pathname)) return;
+    setTimeout(() => { if (!e.defaultPrevented) ir(a); }, 0); });     // si abrió una ventana emergente, no es cambio de pestaña
+  window.addEventListener('pageshow', fin); window.addEventListener('pagehide', fin);
+})();</script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});</script>
-{% if current_user.is_authenticated %}{% include "_fecha.html" %}{% endif %}
+{% if current_user.is_authenticated %}{% include "_fecha.html" %}{% if current_user.puede('admin') %}{% include "_medidor.html" %}{% endif %}{% endif %}
 </body>
 </html>

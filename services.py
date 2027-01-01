@@ -146,7 +146,14 @@ def turno_abierto():
 
 
 def efectivo():
+    from flask import g, has_app_context
+    if has_app_context() and g.get("ref_efectivo") is not None:      # ya se buscó en esta misma petición
+        m = db.session.get(MedioPago, g.ref_efectivo[0])
+        if m is not None and m.tipo == "efectivo":
+            return m
     m = MedioPago.query.filter_by(tipo="efectivo").order_by(MedioPago.id).first()
+    if m is not None and has_app_context():
+        g.ref_efectivo = (m.id, m)
     if m is None:
         m = MedioPago(nombre="Efectivo", tipo="efectivo", orden=0)
         db.session.add(m)

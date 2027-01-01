@@ -12,7 +12,7 @@ from io import BytesIO
 from urllib.parse import quote
 
 from dotenv import load_dotenv
-from flask import (make_response, Flask, Response, abort, flash, jsonify, redirect, render_template, request,
+from flask import (has_request_context, make_response, Flask, Response, abort, flash, jsonify, redirect, render_template, request,
                    g, send_file, session, url_for)
 from flask_login import LoginManager, current_user, login_required, login_user, logout_user
 from sqlalchemy import and_, or_
@@ -58,7 +58,7 @@ if db_url.startswith("postgres://"):
 app.config["SQLALCHEMY_DATABASE_URI"] = db_url
 # Supabase (modo sesión) deja máximo 15 conexiones en total. Durante un deploy corren a la vez la versión vieja
 # y la nueva (2 procesos cada una), así que cada proceso guarda pocas conexiones abiertas: 2 fijas y hasta 4 en picos.
-app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280,
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_recycle": 280,      # se verifica en _verificar_conexion
                                            "pool_size": int(os.getenv("DB_POOL", "2")), "max_overflow": int(os.getenv("DB_OVERFLOW", "4")),
                                            "pool_timeout": 20}
 app.config["SESSION_COOKIE_HTTPONLY"] = True
@@ -442,6 +442,55 @@ def _registrar_cambios_precio(session, flush_context, instances):
 _sa_event.listen(_SaSession, "before_flush", _registrar_cambios_precio)
 
 
+# La conexión a la base solo se verifica si llevaba más de 20 s sin usarse. Antes (pool_pre_ping) se verificaba en
+# cada pantalla, y cada verificación es una ida y vuelta a la base.
+def _verificar_conexion(con, registro, _proxy):
+    usada = registro.info.get("usada")
+    if usada is None or time.monotonic() - usada < 20 or not db_url.startswith("postgresql"):
+        return
+    try:
+        con.autocommit = True
+        with con.cursor() as cur:
+            cur.execute("SELECT 1")
+        con.autocommit = False
+    except Exception as e:
+        from sqlalchemy.exc import DisconnectionError
+        raise DisconnectionError() from e      # SQLAlchemy la descarta y abre otra
+
+
+# ---- medidor de velocidad (lo ve el administrador abajo a la izquierda): tiempo del servidor y de la base por pantalla
+from sqlalchemy.engine import Engine as _SaEngine
+
+
+@app.before_request
+def _medidor_inicio():
+    g.med_t0, g.med_n, g.med_bd = time.perf_counter(), 0, 0.0
+
+
+def _medidor_antes(con, cur, sql, params, ctx, varios):
+    con.info["med_t"] = time.perf_counter()
+
+
+def _medidor_despues(con, cur, sql, params, ctx, varios):
+    if has_request_context() and "med_n" in g:
+        g.med_n += 1
+        g.med_bd += time.perf_counter() - con.info.get("med_t", time.perf_counter())
+
+
+_sa_event.listen(_SaEngine, "before_cursor_execute", _medidor_antes)
+_sa_event.listen(_SaEngine, "after_cursor_execute", _medidor_despues)
+
+
+def medidor():
+    """Lo medido hasta este punto de la pantalla (se llama al final de base.html)."""
+    return {"servidor": round((time.perf_counter() - g.med_t0) * 1000), "base": round(g.med_bd * 1000), "consultas": g.med_n}
+
+
+from sqlalchemy.pool import Pool as _SaPool
+_sa_event.listen(_SaPool, "checkout", _verificar_conexion)
+_sa_event.listen(_SaPool, "checkin", lambda con, registro: registro.info.__setitem__("usada", time.monotonic()))
+
+
 @app.before_request
 def _contar_flashes():
     g.flashes_antes = len(session.get("_flashes", []))
@@ -499,30 +548,31 @@ def cambiar_fecha(tipo, obj_id):
 @app.context_processor
 def contexto():
     cfg = config()
-    extra = {"cfg": cfg, "csrf_token": csrf_token, "STATIC_V": STATIC_V, "pesos": pesos, "cant": cant,
+    extra = {"cfg": cfg, "medidor": medidor, "csrf_token": csrf_token, "STATIC_V": STATIC_V, "pesos": pesos, "cant": cant,
              "PAGO_EN_LINEA": wompi.activo(),
              "ROLES": ROLES, "LISTAS_PRECIO": LISTAS_PRECIO, "TIPOS_MEDIO": TIPOS_MEDIO, "ahora": ahora}
     if current_user.is_authenticated:
         extra["TURNO"] = turno_abierto()
         extra["FACIL"] = usa_caja_facil()
-        extra["PEDIDOS_PEND"] = Pedido.query.filter_by(estado="pendiente").count()
-        extra["MENSAJES_PEND"] = mensajes_sin_leer(current_user).count()
-        from models import ManoObra
-        extra["MO_PEND"] = db.session.query(db.func.coalesce(db.func.sum(ManoObra.valor), 0)).filter(
-            ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).scalar() or 0
-        if current_user.puede("bodega"):
-            from models import CotizacionProv
-            extra["COTIZ_PEND"] = CotizacionProv.query.filter_by(estado="pendiente").count()
-        if current_user.puede("cajero"):
-            extra["RECORDATORIOS_PEND"] = crm.recordatorios_vencidos().count()
         extra["IMPRIMIR_AUTO"] = session.pop("imprimir", None)
         extra["CAJON_AUTO"] = session.pop("abrir_cajon", None)
+        # los avisos del menú van en UNA sola consulta: cada ida a la base cuesta, y esto corre en todas las pantallas
+        from models import CotizacionProv, GastoPendiente, ManoObra, Recordatorio
+        cuantos = lambda q, modelo: q.order_by(None).with_entities(db.func.count(modelo.id)).scalar_subquery()
+        avisos = {"PEDIDOS_PEND": cuantos(Pedido.query.filter_by(estado="pendiente"), Pedido),
+                  "MENSAJES_PEND": cuantos(mensajes_sin_leer(current_user), Mensaje),
+                  "MO_PEND": db.session.query(db.func.coalesce(db.func.sum(ManoObra.valor), 0)).filter(
+                      ManoObra.pagado.is_(False), ManoObra.anulado.is_(False)).scalar_subquery()}
+        if current_user.puede("bodega"):
+            avisos["COTIZ_PEND"] = cuantos(CotizacionProv.query.filter_by(estado="pendiente"), CotizacionProv)
+        if current_user.puede("cajero"):
+            avisos["RECORDATORIOS_PEND"] = cuantos(crm.recordatorios_vencidos(), Recordatorio)
         if current_user.puede("admin"):
-            from models import GastoPendiente
-            extra["GASTOS_PEND"] = GastoPendiente.query.filter_by(estado="pendiente").count()
-            extra["INGRESOS_PEND"] = GastoPendiente.query.filter_by(estado="pendiente", tipo="ingreso").count()
+            avisos["GASTOS_PEND"] = cuantos(GastoPendiente.query.filter_by(estado="pendiente"), GastoPendiente)
+            avisos["INGRESOS_PEND"] = cuantos(GastoPendiente.query.filter_by(estado="pendiente", tipo="ingreso"), GastoPendiente)
         if cfg.fe_activa and current_user.puede("cajero"):
-            extra["FE_PEND"] = facturacion.pendientes(cfg).count()
+            avisos["FE_PEND"] = cuantos(facturacion.pendientes(cfg), Venta)
+        extra.update({k: v or 0 for k, v in zip(avisos, db.session.query(*avisos.values()).one())})
     return extra
 
 
@@ -665,6 +715,19 @@ def salud():
     r.headers["Access-Control-Allow-Origin"] = "*"
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+@app.route("/velocidad")
+@requiere("admin")
+def velocidad():
+    """Diagnóstico: en qué región está la base y cuánto tarda una consulta mínima (ida y vuelta)."""
+    db.session.execute(db.text("SELECT 1"))
+    ms = []
+    for _ in range(8):
+        t0 = time.perf_counter()
+        db.session.execute(db.text("SELECT 1"))
+        ms.append(round((time.perf_counter() - t0) * 1000, 1))
+    return jsonify(base=db.engine.url.host, ms_por_consulta=ms)
 
 
 # ================================================================ archivos
@@ -883,9 +946,10 @@ def cuenta():
 @requiere("admin")
 def panel():
     hoy = ahora().date()
-    r_hoy = rpt.resumen(hoy, hoy)
-    r_mes = rpt.resumen(hoy.replace(day=1), hoy)
-    r_30 = rpt.resumen(hoy - timedelta(days=29), hoy)
+    datos = rpt.datos_periodo(min(hoy.replace(day=1), hoy - timedelta(days=29)), hoy)
+    r_hoy = rpt.resumen(hoy, hoy, datos)
+    r_mes = rpt.resumen(hoy.replace(day=1), hoy, datos)
+    r_30 = rpt.resumen(hoy - timedelta(days=29), hoy, datos)
     prods = Producto.query.filter_by(activo=True).all()
     bajos = sorted([p for p in prods if p.bajo_minimo], key=lambda p: p.stock - p.stock_minimo)[:12]
     valor_inv = sum(p.valor_inventario for p in prods)
@@ -2179,7 +2243,7 @@ def caja():
     ultimo = Turno.query.filter_by(estado="cerrado").order_by(Turno.id.desc()).first()
     medios = MedioPago.query.filter_by(activo=True).order_by(MedioPago.orden).all()
     proveedores = Proveedor.query.filter_by(activo=True).order_by(Proveedor.nombre).all()
-    compras_pend = [c for c in Compra.query.filter(Compra.anulada.is_(False)).order_by(Compra.fecha).all() if c.saldo > 0.5]
+    compras_pend = [c for c in Compra.query.options(db.selectinload(Compra.proveedor)).filter(Compra.anulada.is_(False)).order_by(Compra.fecha).all() if c.saldo > 0.5]
     traslado = services.sugerido_traslado(t, config().caja_base_meta) if t else []
     from models import MOTIVOS_AJUSTE_CAJA
     import json as _json
@@ -2277,7 +2341,7 @@ def caja_mayor():
     filas += [{"medio": d["medio"], **d} for mid, d in saldos.items() if all(m.id != mid for m in medios)]
     movs = MovCajaMayor.query.order_by(MovCajaMayor.fecha.desc(), MovCajaMayor.id.desc()).limit(300).all()
     from models import MOTIVOS_AJUSTE_CAJA, CATEGORIAS_GASTO
-    compras_pend = [c for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
+    compras_pend = [c for c in Compra.query.options(db.selectinload(Compra.proveedor)).filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
                     .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
     t_ab = turno_abierto()
     por_pasar = [x for x in services.sugerido_traslado(t_ab, config().caja_base_meta or 0) if x["sugerido"] > 0] if t_ab else []
@@ -4117,12 +4181,12 @@ def compras_verificar():
         digitos = re.sub(r"\D", "", q)
         if digitos:
             filtro.append(Compra.numero == int(digitos))
-        res = (Compra.query.outerjoin(Proveedor).filter(Compra.anulada.is_(False))
+        res = (Compra.query.options(*carga_compras()).outerjoin(Proveedor).filter(Compra.anulada.is_(False))
                .filter(db.or_(*filtro, Proveedor.nombre.ilike(f"%{q}%")))
                .order_by(Compra.fecha.desc()).limit(30).all())
         if len(res) == 1:
             return redirect(url_for("compra_verificar", cid=res[0].id))
-    recientes = [] if q else Compra.query.filter(Compra.anulada.is_(False)).order_by(Compra.fecha.desc()).limit(15).all()
+    recientes = [] if q else Compra.query.options(*carga_compras()).filter(Compra.anulada.is_(False)).order_by(Compra.fecha.desc()).limit(15).all()
     return render_template("compras_verificar.html", q=q, res=res, recientes=recientes)
 
 
@@ -6614,7 +6678,9 @@ def motivos_caja_facil():
 def medio_bold():
     """El medio que en la caja fácil se llama BOLD / transferencia bancaria (todas las transferencias y QR)."""
     ef = services.efectivo()
-    activos = [m for m in MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all()
+    if "ref_medios" not in g:
+        g.ref_medios = MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all()
+    activos = [m for m in g.ref_medios
                if m.activo and not m.wompi and m.id != ef.id]
     return next((m for m in activos if "bold" in (m.nombre or "").lower()), None) \
         or next((m for m in activos if m.tipo in ("tarjeta", "transferencia")), None) or (activos[0] if activos else None)
@@ -6650,7 +6716,7 @@ def caja_facil_mayor():
     ef, bold = services.efectivo(), medio_bold()
     medios = [m for m in (ef, bold) if m is not None]
     caja = [{"medio": m, "saldo": saldos.get(m.id, {}).get("saldo", 0.0)} for m in medios]
-    compras_pend = [c for c in Compra.query.filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
+    compras_pend = [c for c in Compra.query.options(db.selectinload(Compra.proveedor)).filter(Compra.anulada.is_(False), Compra.pagado < Compra.total)
                     .order_by(Compra.vence.is_(None), Compra.vence, Compra.fecha).all() if (c.saldo or 0) > 0.5]
     hoy0 = datetime.combine(ahora().date(), datetime.min.time())
     pagos = (MovCajaMayor.query.filter(MovCajaMayor.tipo == "salida", MovCajaMayor.origen.in_(("pago_compra", "gasto")),
