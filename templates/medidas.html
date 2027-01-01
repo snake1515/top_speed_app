@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Medidas por moto{% endblock %}
+{% block content %}
+<style>
+.fm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin:16px 0}
+.fm{display:block;background:var(--panel);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:12px;padding:14px;color:var(--ink);text-decoration:none}
+.fm:hover{border-color:var(--accent-dark)}
+.fm h3{margin:2px 0 8px;font-size:1.3rem}
+.fm dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0 0 10px;font-size:.9rem}
+.fm dt{color:var(--muted)}.fm dd{margin:0;font-weight:700}
+</style>
+<div class="page-head"><div><h1>¿Qué le sirve a mi moto?</h1><p>Medidas de cada moto y los repuestos que tenemos para ella.</p></div></div>
+<form class="card" method="get" style="display:flex;gap:8px;flex-wrap:wrap">
+  <input class="input" name="q" value="{{ q }}" placeholder="La moto (GN 125) o una medida (14/42, 2.75-18, 12N5L)" aria-label="Buscar moto o medida" style="flex:1;min-width:210px;font-size:1.05rem" autofocus>
+  <button class="btn">Buscar</button>{% if q %}<a class="btn ghost" href="{{ url_for('medidas_motos') }}">Ver todas</a>{% endif %}
+</form>
+{% if res %}
+<div class="fm-grid">{% for f, hallados in res %}
+  <a class="fm" href="{{ url_for('medidas_moto', fid=f.id) }}"><small class="muted">{{ f.marca }}</small><h3>{{ f.modelo }}</h3>
+    <dl>{% if hallados %}{% for d in hallados %}<dt>{{ nombres[d.campo] }}</dt><dd>{{ d.valor }}</dd>{% endfor %}
+      {% else %}{% for c, n in (('dientes', 'Arrastre'), ('llanta_del', 'Delantera'), ('llanta_tras', 'Trasera')) %}<dt>{{ n }}</dt><dd>{{ f.dato(c).valor if f.dato(c) else '—' }}</dd>{% endfor %}{% endif %}</dl>
+    {% if f.datos and f.confirmados == f.datos|length %}<span class="badge ok">✓ Todo verificado</span>{% else %}<span class="badge warn">{{ f.confirmados }} de {{ f.datos|length }} verificados</span>{% endif %}</a>
+{% endfor %}</div>
+{% else %}<div class="card"><p class="empty">No hay una moto ni una medida con «{{ q }}». Si es una moto, agrégala abajo.</p></div>{% endif %}
+<details class="card"><summary style="cursor:pointer"><b>＋ Agregar una moto</b></summary>
+  <form method="post" action="{{ url_for('medidas_nueva') }}" style="margin-top:12px"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row"><div class="field"><label>Marca</label><input class="input" name="marca" maxlength="60" placeholder="Yamaha"></div>
+      <div class="field"><label>Modelo *</label><input class="input" name="modelo" maxlength="80" required placeholder="XTZ 125"></div></div>
+    <button class="btn">Agregar</button></form></details>
+{% endblock %}

@@ -29,7 +29,7 @@ import nomina as nom
 import reportes as rpt
 from models import (CATEGORIAS_CAJA_MENOR, PagoCompra, separar_equivalencias, asignar_codigo_interno, leido_por, marcar_leido, mensajes_de, mensajes_sin_leer, normalizar, DIAS, RESULTADOS_VISITA, Ruta, Visita, CargaMasiva, migrar, CATEGORIAS_GASTO, LISTAS_PRECIO, MOTIVOS_AJUSTE, ROLES, TIPOS_MEDIO, TIPOS_MOV,
                     TIPOS_PAGO_EMP, UNIDADES, Ajuste, Categoria, Cliente, Compra, Cotizacion,
-                    AporteSocio, CATEGORIAS_INVERSION, nombre_conjunto, GastoFijo, Inversion, InversionPago, InversionSoporte, Socio, TIPOS_INVERSION,
+                    AporteSocio, CATEGORIAS_INVERSION, FichaDato, FichaMoto, nombre_conjunto, GastoFijo, Inversion, InversionPago, InversionSoporte, Socio, TIPOS_INVERSION,
                     Empleado, Gasto, MedioPago, Mensaje, MovCaja, Movimiento, PagoNomina, Pedido, Producto,
                     Proveedor, Turno, Usuario, Venta, ahora, config, db, semilla)
 import services
@@ -673,6 +673,12 @@ with app.app_context():
         db.create_all()
         migrar()
         semilla()
+        try:
+            import medidas
+            medidas.sembrar()
+        except Exception as e:   # las fichas de medidas no deben tumbar la app
+            db.session.rollback()
+            print(f"AVISO medidas por moto: {e}", flush=True)
         try:
             import fotos_catalogo
             fotos_catalogo.aplicar()
@@ -7949,6 +7955,78 @@ def manifest():
 @app.route("/robots.txt")
 def robots():
     return Response("User-agent: *\nDisallow: /panel\nDisallow: /pos\nDisallow: /r/\nAllow: /\n", mimetype="text/plain")
+
+
+# ================================================= medidas por moto («¿Qué le sirve a mi moto?»)
+@app.route("/medidas")
+@requiere("cajero", "bodega")
+def medidas_motos():
+    import medidas
+    q = (request.args.get("q") or "").strip()[:60]
+    res = medidas.buscar_fichas(q)
+    if q and len(res) == 1 and not res[0][1]:
+        return redirect(url_for("medidas_moto", fid=res[0][0].id))
+    return render_template("medidas.html", res=res, q=q, nombres=medidas.NOMBRE_CAMPO)
+
+
+@app.route("/medidas/<int:fid>")
+@requiere("cajero", "bodega")
+def medidas_moto(fid):
+    import medidas
+    ficha = get_or_404(FichaMoto, fid)
+    return render_template("medidas_moto.html", ficha=ficha, campos=medidas.CAMPOS, grupos=medidas.repuestos(ficha),
+                           reservado=reservado_por_producto())
+
+
+@app.route("/medidas/nueva", methods=["POST"])
+@requiere("cajero", "bodega")
+def medidas_nueva():
+    import medidas
+    marca = (request.form.get("marca") or "").strip()[:60]
+    modelo = (request.form.get("modelo") or "").strip()[:80]
+    if not modelo or not medidas.patron_de(modelo):
+        flash("Escribe el modelo de la moto.", "err")
+        return redirect(url_for("medidas_motos"))
+    igual = next((x for x in FichaMoto.query.all() if medidas.junto(x.modelo) == medidas.junto(modelo)), None)
+    if igual:
+        flash("Esa moto ya tiene ficha.", "err")
+        return redirect(url_for("medidas_moto", fid=igual.id))
+    ficha = FichaMoto(marca=marca, modelo=modelo, patron=medidas.patron_de(modelo)[:200])
+    db.session.add(ficha)
+    db.session.commit()
+    flash("Moto agregada. Llena las medidas que conozcas.", "ok")
+    return redirect(url_for("medidas_moto", fid=ficha.id))
+
+
+@app.route("/medidas/<int:fid>/editar", methods=["POST"])
+@requiere("cajero", "bodega")
+def medidas_editar(fid):
+    """Guarda un dato de la ficha o la nota. «verificado» = alguien lo comprobó con la pieza, la moto o el manual."""
+    import medidas
+    ficha = get_or_404(FichaMoto, fid)
+    f = request.form
+    campo = f.get("campo") or ""
+    if campo == "nota":
+        ficha.nota = (f.get("medida") or "").strip()[:300] or None
+    elif campo in medidas.NOMBRE_CAMPO:
+        valor = (f.get("medida") or "").strip()[:120]
+        d = ficha.dato(campo)
+        if not valor:
+            if d:
+                db.session.delete(d)
+        else:
+            if not d:
+                d = FichaDato(campo=campo, valor=valor)
+                ficha.datos.append(d)
+            if d.valor != valor or not d.fuente:
+                d.fuente = "Escrito en el local"
+            d.valor, d.verificado = valor, bool(f.get("verificado"))
+            d.quien, d.fecha = current_user.nombre[:120], ahora()
+    else:
+        abort(400)
+    db.session.commit()
+    flash("Guardado.", "ok")
+    return redirect(url_for("medidas_moto", fid=ficha.id) + "#fichas")
 
 
 # ================================================= clientes y promos: recordatorios, prospectos de redes, promociones

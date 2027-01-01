@@ -25,6 +25,7 @@ App de gestión de un almacén de repuestos de moto: POS, caja, inventario, comp
 | `importador.py` | Carga masiva de repuestos (CSV, Excel) |
 | `cotizacion_pdf.py` | Cruce de facturas PDF de proveedores |
 | `inversion.py` / `socios.py` | Inversión, aportes y gastos fijos / reporte para socios |
+| `medidas.py` | «Medidas por moto» (`/medidas`): fichas con fuente y «por confirmar», y repuestos que le sirven a cada moto. Las fichas iniciales solo se cargan una vez; después se corrigen en la pantalla |
 | `nomina.py`, `crm.py`, `wompi.py`, `facturacion.py` | Nómina, recordatorios y promos, pagos en línea, control DIAN |
 
 Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):

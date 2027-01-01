@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ ficha.modelo }} · Medidas{% endblock %}
+{% block content %}
+<style>
+.fd{border-top:1px solid var(--line)}
+.fd summary{display:flex;gap:10px;align-items:center;padding:10px 0;cursor:pointer;list-style:none}
+.fd summary::-webkit-details-marker{display:none}
+.fd .n{flex:0 0 42%;color:var(--muted)}.fd .v{flex:1;font-weight:700;overflow-wrap:anywhere}
+.fd form{padding:4px 0 14px}
+.fm-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px;align-items:start;margin-top:16px}
+.fm-dos>.card{margin-top:0}
+.fm-g{margin:14px 0 2px;font-size:1.05rem}
+.no-hay td{opacity:.6}
+</style>
+<div class="page-head"><div><h1>{{ ficha.marca }} {{ ficha.modelo }}</h1>
+  <p>{{ ficha.confirmados }} de {{ ficha.datos|length }} medidas verificadas en el local</p></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('medidas_motos') }}">← Todas las motos</a></div></div>
+{% if ficha.nota %}<div class="card" style="background:var(--accent-soft)">⚠️ {{ ficha.nota }}</div>{% endif %}
+<div class="fm-dos">
+<div class="card" id="fichas"><h2>Medidas</h2>
+  <p class="muted">Lo que dice «Por confirmar» compáralo con la pieza antes de vender. Toca una medida para corregirla o verificarla.</p>
+  {% for grupo, lista in campos %}<h3 class="fm-g">{{ grupo }}</h3>
+  {% for c, n in lista %}{% set d = ficha.dato(c) %}
+  <details class="fd"><summary><span class="n">{{ n }}</span><span class="v">{{ d.valor if d else '—' }}</span>
+    {% if d and d.verificado %}<span class="badge ok">✓ Verificado</span>{% elif d %}<span class="badge warn">Por confirmar</span>{% else %}<span class="badge">Falta</span>{% endif %}</summary>
+    <form method="post" action="{{ url_for('medidas_editar', fid=ficha.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="campo" value="{{ c }}">
+      {% if d %}<p class="muted" style="margin:0 0 8px"><small>Fuente: {{ d.fuente or '—' }}{% if d.quien %} · {{ 'Verificó' if d.verificado else 'Cambió' }} {{ d.quien }}, {{ d.fecha|f }}{% endif %}</small></p>{% endif %}
+      <input class="input" name="medida" value="{{ d.valor if d else '' }}" maxlength="120" aria-label="{{ n }}">
+      <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" name="verificado" value="1" {{ 'checked' if d and d.verificado }}> Ya lo comprobé con la pieza, la moto o el manual</label>
+      <button class="btn sm">Guardar</button></form></details>
+  {% endfor %}{% endfor %}
+  <h3 class="fm-g">Nota</h3>
+  <form method="post" action="{{ url_for('medidas_editar', fid=ficha.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="campo" value="nota">
+    <textarea class="input" name="medida" rows="2" maxlength="300" aria-label="Nota de la moto">{{ ficha.nota or '' }}</textarea><button class="btn sec sm" style="margin-top:8px">Guardar nota</button></form>
+</div>
+<div class="card"><h2>Repuestos para esta moto</h2>
+  <p class="muted">Salen por las motos anotadas en cada repuesto; las llantas y cadenas, por su medida. Lo que hay en el local va primero.</p>
+  {% for g, lista in grupos.items() %}
+  <details {{ 'open' if loop.first or g in ('Llantas', 'Cadenas') or 'rrastre' in g|lower }} style="border-top:1px solid var(--line);padding:8px 0"><summary style="cursor:pointer"><b>{{ g }}</b> <span class="badge">{{ lista|length }}</span></summary>
+  <div class="table-wrap"><table><tbody>{% for p, motivo in lista %}{% set hay = p.disponible(reservado) %}
+    <tr class="{{ 'no-hay' if not p.virtual and hay <= 0 }}"><td><a href="{{ url_for('producto_detalle', pid=p.id) }}">{{ p.nombre }}</a><br><small class="muted">{{ p.codigo_interno or p.codigo }}{% if motivo != 'Por la moto' %} · {{ motivo }}{% endif %}</small></td>
+      <td>{% if p.virtual %}<span class="badge virtual">Por encargo</span>{% elif hay > 0 %}<span class="badge ok">Hay {{ hay|cant }}</span>{% else %}<span class="badge">Agotado</span>{% endif %}</td>
+      <td class="num"><b>{{ p.precio_detal|pesos }}</b></td></tr>{% endfor %}</tbody></table></div></details>
+  {% else %}<p class="empty">Ningún repuesto tiene anotada esta moto.</p>{% endfor %}
+</div></div>
+{% endblock %}

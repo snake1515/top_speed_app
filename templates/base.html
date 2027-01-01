@@ -43,6 +43,7 @@
       <div class="fb-menu">
         <a href="{{ url_for('ventas') }}" class="{{ 'on' if ep.startswith('venta') }}">🧾 Ventas</a>
         <a href="{{ url_for('compras') }}" class="{{ 'on' if ep.startswith('compra') }}">📦 Compras</a>
+        <a href="{{ url_for('medidas_motos') }}" class="{{ 'on' if ep.startswith('medidas') }}">🏍️ Medidas por moto <small style="font-weight:500;color:#777">— qué le sirve</small></a>
         <a href="{{ url_for('caja_egresos') }}" class="{{ 'on' if ep == 'caja_egresos' }}">💸 Registro de gastos</a>
         <a href="{{ url_for('cartera') }}" class="{{ 'on' if ep.startswith('cartera') }}">📒 Cartera <small style="font-weight:500;color:#777">— clientes que deben (abonos)</small></a>
         <a href="{{ url_for('caja_facil_mayor') }}" class="{{ 'on' if ep.startswith('caja_facil_mayor') }}">🏦 Caja mayor <small style="font-weight:500;color:#777">— pagos a proveedores y gastos</small></a>
@@ -116,6 +117,7 @@
       {% if current_user.puede('cajero', 'bodega') %}
       <div class="nav-sep">Inventario</div>
       <a href="{{ url_for('productos') }}" class="{{ 'on' if ep.startswith('producto') }}"><svg class="ico"><use href="#i-cog"/></svg>Repuestos</a>
+      <a href="{{ url_for('medidas_motos') }}" class="{{ 'on' if ep.startswith('medidas') }}"><svg class="ico"><use href="#i-gauge"/></svg>Medidas por moto</a>
       <a href="{{ url_for('por_surtir') }}" class="{{ 'on' if ep == 'por_surtir' }}"><svg class="ico"><use href="#i-package-open"/></svg>Por surtir (virtual)</a>
       {% endif %}
       {% if current_user.puede('bodega') %}

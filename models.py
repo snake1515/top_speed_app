@@ -1976,6 +1976,39 @@ class Prospecto(db.Model):
         return ESTADOS_PROSPECTO.get(self.estado, self.estado)
 
 
+class FichaMoto(db.Model):
+    """Medidas por moto: una ficha por modelo (ver medidas.py)."""
+    __tablename__ = "ts_fichas_moto"
+    id = db.Column(db.Integer, primary_key=True)
+    clave = db.Column(db.String(40), unique=True)      # solo las fichas iniciales
+    marca = db.Column(db.String(60), nullable=False, default="")
+    modelo = db.Column(db.String(80), nullable=False)
+    patron = db.Column(db.String(200))                 # cómo se reconoce la moto en el inventario
+    nota = db.Column(db.String(300))
+    orden = db.Column(db.Integer, nullable=False, default=999)
+    datos = db.relationship("FichaDato", backref="ficha", cascade="all, delete-orphan", order_by="FichaDato.id")
+
+    def dato(self, campo):
+        return next((d for d in self.datos if d.campo == campo), None)
+
+    @property
+    def confirmados(self):
+        return sum(1 for d in self.datos if d.verificado)
+
+
+class FichaDato(db.Model):
+    """Un dato de la ficha (dientes, llanta…), con su fuente. Por confirmar hasta que alguien del local lo verifica."""
+    __tablename__ = "ts_fichas_dato"
+    id = db.Column(db.Integer, primary_key=True)
+    ficha_id = db.Column(db.Integer, db.ForeignKey("ts_fichas_moto.id"), nullable=False, index=True)
+    campo = db.Column(db.String(20), nullable=False)
+    valor = db.Column(db.String(120), nullable=False)
+    fuente = db.Column(db.String(160))
+    verificado = db.Column(db.Boolean, nullable=False, default=False)
+    quien = db.Column(db.String(120))                  # quién lo verificó o lo cambió de último
+    fecha = db.Column(db.DateTime)
+
+
 class Recordatorio(db.Model):
     """Aviso para escribirle a un cliente N días después de una compra (ej. cambio de aceite)."""
     __tablename__ = "ts_recordatorios"
