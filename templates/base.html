@@ -18,7 +18,7 @@
   <script>if (window.self !== window.top) document.documentElement.classList.add('embed');</script>
   {% block head %}{% endblock %}
 </head>
-<body{% if FACIL %} class="facil"{% endif %}{% if request.endpoint in ('venta_editar', 'compra_nueva', 'compra_editar') %} data-trabajo{% endif %}>
+<body{% if FACIL %} class="facil"{% endif %}{% if request.endpoint in ('venta_editar', 'compra_nueva', 'compra_editar') %} data-trabajo{% endif %}{% if request.endpoint in ('pos', 'pos_offline', 'caja_facil', 'toma_detalle') %} data-conservar{% endif %}>
 {% include "_iconos.html" %}
 {% set ep = request.endpoint or '' %}
 <input type="checkbox" id="menu-toggle">
@@ -219,7 +219,8 @@
 {% elif CAJON_AUTO %}<script>window.addEventListener('load', () => abrirCajon());</script>{% endif %}
 <script src="{{ url_for('static', filename='formato.js', v=STATIC_V) }}"></script>
 <script src="{{ url_for('static', filename='buscar.js', v=STATIC_V) }}"></script>
-{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='ventanas.js', v=STATIC_V) }}"></script>{% endif %}
+{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='despertar.js', v=STATIC_V) }}"></script>
+<script src="{{ url_for('static', filename='ventanas.js', v=STATIC_V) }}"></script>{% endif %}
 {% if current_user.is_authenticated %}
 <div id="cola-banda" class="cola-banda no-print" style="display:none"></div>
 <script>

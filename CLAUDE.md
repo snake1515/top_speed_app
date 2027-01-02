@@ -77,6 +77,7 @@ Pantallas en `templates/` (las que empiezan por `_` son fragmentos compartidos):
 ## Diseño
 - «Mi caja» la usa una persona sin experiencia: una sola pantalla, pocas opciones y palabras sencillas. Medios: efectivo, BOLD, crédito y contraentrega.
 - Consultar sin perder lo que se hace: `static/ventanas.js` abre otra pantalla en ventana aparte (botón ⧉ del menú, `<a data-ventana>`); en pantallas con `data-trabajo` o un formulario empezado, el menú abre aparte solo.
+- App dormida: `static/despertar.js` avisa a los 15 minutos sin contacto con el servidor; «Recargar» despierta por `/salud` y recarga, salvo con algo a medias (`data-conservar`, `data-trabajo` o algo escrito), que solo la despierta.
 - Todo debe verse bien en celular. Usar las variables de color de `style.css` (negro, amarillo, rojo).
 
 ## Al hacer cambios
