@@ -1199,6 +1199,7 @@ class TomaFisica(db.Model):
     invitados = db.Column(db.String(300))     # ids de usuarios que quien la inició habilitó para contar: «3,7»
     ajuste_sobra_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))
     ajuste_falta_id = db.Column(db.Integer, db.ForeignKey("ts_ajustes.id"))
+    ciega = db.Column(db.Boolean, default=False)   # conteo ciego: mientras está abierta, quien cuenta no ve el sistema
     items = db.relationship("TomaItem", backref="toma", cascade="all, delete-orphan")
 
     @property

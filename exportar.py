@@ -1483,8 +1483,9 @@ def pagos_prov_pdf(grupos, desde, hasta, cfg, logo_path, titulo, usuario=""):
     return buf
 
 
-def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
-    """PDF carta para la toma física. filas: (producto, sistema, físico, diferencia[, motivo]); sin contar = casilla en blanco."""
+def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False, ciega=False):
+    """PDF carta para la toma física. filas: (producto, sistema, físico, diferencia[, motivo]); sin contar = casilla en blanco.
+    Con «ciega» es la planilla para contar sin ver el sistema: casillas «Conteo 1» y «Conteo 2» (reconteo)."""
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
@@ -1513,8 +1514,12 @@ def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
     enc = Table([[logo, Paragraph(f"<b><font size='14'>{escape(titulo)}</font></b><br/>{escape(sub)}",
                                   ParagraphStyle("e", parent=base, fontSize=8.5, leading=15, alignment=2))]], colWidths=[4.4 * cm, None])
     enc.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, -1), 3, AMA)]))
-    cab = ["Código", "Repuesto", "Ubicación", "Sistema", "Físico", "Diferencia"] + (["Valor costo"] if valores else [])
-    anchos = [3.1 * cm, None, 2 * cm, 1.6 * cm, 1.9 * cm, 1.9 * cm] + ([2.3 * cm] if valores else [])
+    if ciega:
+        valores = False
+        cab, anchos = ["Código", "Repuesto", "Ubicación", "Conteo 1", "Conteo 2"], [3.1 * cm, None, 2 * cm, 2.2 * cm, 2.2 * cm]
+    else:
+        cab = ["Código", "Repuesto", "Ubicación", "Sistema", "Físico", "Diferencia"] + (["Valor costo"] if valores else [])
+        anchos = [3.1 * cm, None, 2 * cm, 1.6 * cm, 1.9 * cm, 1.9 * cm] + ([2.3 * cm] if valores else [])
     anchos[1] = doc.width - sum(a for a in anchos if a)
     datos, est, grupo, total = [cab], [], None, 0
     for p, sis, fis, dif, *mot in filas:
@@ -1528,6 +1533,10 @@ def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
         cods = "<b>" + escape(p.codigo_interno or p.codigo) + "</b>"
         if p.codigo_interno and p.codigo != p.codigo_interno:
             cods += f"<br/><font size='6.5' color='#6E6A60'>{escape(p.codigo)}</font>"
+        if ciega:
+            datos.append([Paragraph(cods, base), Paragraph(nom, base), Paragraph(escape(p.ubicacion or ""), base),
+                          "" if fis is None else num(fis), ""])
+            continue
         fila = [Paragraph(cods, base), Paragraph(nom, base), Paragraph(escape(p.ubicacion or ""), base), num(sis),
                 "" if fis is None else num(fis), "" if dif is None else ("+" if dif > 0 else "") + num(dif)]
         if valores:
@@ -1543,7 +1552,8 @@ def toma_fisica_pdf(titulo, sub, filas, cfg, logo_path, valores=False):
     tb = Table(datos, colWidths=anchos, repeatRows=1)
     tb.setStyle(TableStyle([("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5), ("BACKGROUND", (0, 0), (-1, 0), NEGRO), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                             ("FONT", (3, 1), (-1, -1), "Helvetica", 9), ("ALIGN", (3, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                            ("GRID", (0, 1), (-1, -1), .35, LINEA), ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)] + est))
+                            ("GRID", (0, 1), (-1, -1), .35, LINEA), ("TOPPADDING", (0, 0), (-1, -1), 6 if ciega else 3),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 6 if ciega else 3)] + est))
 
     def pie(c, d):
         c.saveState()

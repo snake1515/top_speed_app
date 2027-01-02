@@ -4914,8 +4914,8 @@ def _items_toma(t):
     return sorted(items, key=lambda i: ((i.producto.categoria.nombre if i.producto.categoria else "zz").lower(), i.producto.nombre.lower()))
 
 
-def _pdf_toma(titulo, sub, filas, nombre, valores=False):
-    buf = exportar.toma_fisica_pdf(titulo, sub, filas, config(), os.path.join(app.static_folder, "logo.webp"), valores)
+def _pdf_toma(titulo, sub, filas, nombre, valores=False, ciega=False):
+    buf = exportar.toma_fisica_pdf(titulo, sub, filas, config(), os.path.join(app.static_folder, "logo.webp"), valores, ciega)
     return send_file(buf, mimetype="application/pdf", download_name=nombre)
 
 
@@ -4927,7 +4927,7 @@ def tomas():
         try:
             cid = request.form.get("categoria") or ""
             t = services.crear_toma(current_user, db.session.get(Categoria, int(cid)) if cid.isdigit() else None,
-                                    bool(request.form.get("agotados")))
+                                    bool(request.form.get("agotados")), bool(request.form.get("ciega")))
             db.session.commit()
             return redirect(url_for("toma_detalle", tid=t.id))
         except ErrorNegocio as e:
@@ -4967,9 +4967,19 @@ def existencias_pdf():
           .filter(Producto.activo.is_(True), Producto.virtual.is_(False), Producto.stock > 0,
                   or_(Producto.servicio.is_(None), Producto.servicio.is_(False)),
                   or_(Producto.origen.is_(None), Producto.origen != "sin_control")).all())
+    cid = request.args.get("categoria") or ""
+    if cid.isdigit():
+        ps = [p for p in ps if p.categoria_id == int(cid)]
     ps.sort(key=lambda p: ((p.categoria.nombre if p.categoria else "zz").lower(), p.nombre.lower()))
-    return _pdf_toma("LISTADO DE EXISTENCIAS", f"{ahora():%d/%m/%Y %I:%M %p} · {len(ps)} repuestos · {current_user.nombre}",
-                     [(p, p.stock, None, None) for p in ps], f"existencias_{ahora():%Y%m%d}.pdf")
+    ciega = request.args.get("ciega") == "1"
+    return _pdf_toma("PLANILLA DE CONTEO CIEGO" if ciega else "LISTADO DE EXISTENCIAS",
+                     f"{ahora():%d/%m/%Y %I:%M %p} · {len(ps)} repuestos · {current_user.nombre}",
+                     [(p, p.stock, None, None) for p in ps], f"{'conteo_ciego' if ciega else 'existencias'}_{ahora():%Y%m%d}.pdf", ciega=ciega)
+
+
+def _ve_sistema(t):
+    """En una toma ciega abierta nadie ve el sistema, salvo el administrador que lo pide (para revisar y ajustar)."""
+    return not t.ciega or t.estado != "abierta" or (current_user.puede("admin") and request.args.get("ver") == "1")
 
 
 @app.route("/toma-fisica/<int:tid>")
@@ -4981,7 +4991,7 @@ def toma_detalle(tid):
     ids = {i.ajuste_id for i in items if i.ajuste_id} | {x for x in (t.ajuste_sobra_id, t.ajuste_falta_id) if x}
     docs = Ajuste.query.filter(Ajuste.id.in_(ids)).order_by(Ajuste.id).all() if ids else []
     equipo = _usuarios_toma(t)
-    return render_template("toma_detalle.html", equipo=equipo, invitados=[u for u in equipo if u.id in t.invitados_ids], t=t, items=items, docs=docs, puede=t.puede_contar(current_user), normalizar=normalizar)
+    return render_template("toma_detalle.html", ver=_ve_sistema(t), equipo=equipo, invitados=[u for u in equipo if u.id in t.invitados_ids], t=t, items=items, docs=docs, puede=t.puede_contar(current_user), normalizar=normalizar)
 
 
 @app.route("/toma-fisica/<int:tid>/pdf")
@@ -4989,12 +4999,17 @@ def toma_detalle(tid):
 def toma_pdf(tid):
     from models import TomaFisica
     t = get_or_404(TomaFisica, tid)
-    solo = request.args.get("solo") == "diferencias"
-    items = [i for i in _items_toma(t) if not solo or i.diferencia]
+    ciega = not _ve_sistema(t)
+    solo = request.args.get("solo") == "diferencias" and not ciega
+    recontar = request.args.get("solo") == "recontar" and ciega
+    items = [i for i in _items_toma(t) if (not solo or i.diferencia) and (not recontar or i.diferencia and not i.ajustado)]
     filas = [(i.producto, i.sistema if i.fisico is not None else i.producto.stock, i.fisico, i.diferencia, i.motivo) for i in items]
-    return _pdf_toma(f"{'DIFERENCIAS DE LA ' if solo else ''}TOMA FÍSICA {t.folio}",
+    if ciega:       # planilla para contar: sin sistema ni diferencias; el reconteo sale con el primer conteo en blanco
+        filas = [(p, None, None if recontar else fis, None) for p, _, fis, *_ in filas]
+    titulo = "RECONTEO DE LA" if recontar else "DIFERENCIAS DE LA" if solo else "CONTEO CIEGO ·" if ciega else ""
+    return _pdf_toma(f"{titulo} TOMA FÍSICA {t.folio}".strip(),
                      f"{t.fecha:%d/%m/%Y %I:%M %p} · {t.alcance} · {t.estado} · {len(items)} repuestos", filas,
-                     f"{t.folio}{'_diferencias' if solo else ''}.pdf", solo and current_user.ve_costos)
+                     f"{t.folio}{'_diferencias' if solo else '_reconteo' if recontar else ''}.pdf", solo and current_user.ve_costos, ciega)
 
 
 def _usuarios_toma(t):
@@ -5029,6 +5044,8 @@ def toma_contar(tid):
         it = services.contar_toma(current_user, tid, int(d.get("item") or 0), d.get("fisico"))
         sis = it.sistema if it.fisico is not None else (it.producto.stock or 0)
         db.session.commit()
+        if it.toma.ciega and not (d.get("ver") and current_user.puede("admin")):     # conteo ciego: solo se dice si hay que volver a contarlo
+            return jsonify(ok=True, fisico=it.fisico, recontar=bool(it.diferencia))
         return jsonify(ok=True, sistema=sis, fisico=it.fisico, dif=it.diferencia)
     except ErrorNegocio as e:
         db.session.rollback()
@@ -5100,7 +5117,7 @@ def toma_cerrar(tid):
             avisar_cambio("Toma física", f"Ajuste A-{a.numero:05d}", msg, url_for("ajuste_detalle", aid=a.id))
             db.session.commit()
             flash(msg, "ok")
-            return redirect(url_for("toma_detalle", tid=tid))
+            return redirect(url_for("toma_detalle", tid=tid, ver=1))
         if request.form.get("accion") == "descartar":
             t = services.descartar_toma(current_user, tid)
             msg = f"Toma física {t.folio} descartada: el inventario no cambió."
@@ -5113,7 +5130,7 @@ def toma_cerrar(tid):
     except ErrorNegocio as e:
         db.session.rollback()
         errores_flash(e)
-    return redirect(url_for("toma_detalle", tid=tid))
+    return redirect(url_for("toma_detalle", tid=tid, ver=1))
 
 
 # ============================================================ empleados

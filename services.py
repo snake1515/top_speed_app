@@ -2561,8 +2561,9 @@ def productos_contables():
                                  or_(Producto.origen.is_(None), Producto.origen != "sin_control"))
 
 
-def crear_toma(usuario, categoria=None, agotados=False):
-    """Abre una toma física con los repuestos reales (sin bodega virtual ni servicios). No mueve inventario."""
+def crear_toma(usuario, categoria=None, agotados=False, ciega=False):
+    """Abre una toma física con los repuestos reales (sin bodega virtual ni servicios). No mueve inventario.
+    Con «ciega» quien cuenta no ve lo que dice el sistema: solo sabe qué repuestos debe volver a contar."""
     from models import TomaFisica, TomaItem
     q = productos_contables()
     if categoria is not None:
@@ -2572,7 +2573,7 @@ def crear_toma(usuario, categoria=None, agotados=False):
     ids = [i for (i,) in q.with_entities(Producto.id).all()]
     if not ids:
         raise ErrorNegocio("No hay repuestos con existencias para contar en esa selección.")
-    t = TomaFisica(numero=siguiente("sig_toma"), usuario_id=usuario.id,
+    t = TomaFisica(numero=siguiente("sig_toma"), usuario_id=usuario.id, ciega=bool(ciega),
                    alcance=((categoria.nombre if categoria else "Todo el inventario")
                             + (" · incluye agotados" if agotados else " · con existencias"))[:160])
     db.session.add(t)

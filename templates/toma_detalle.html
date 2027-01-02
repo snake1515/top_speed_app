@@ -31,8 +31,13 @@
 {% set abierta = t.estado == 'abierta' %}
 <div class="page-head"><div><h1>Toma física {{ t.folio }}</h1><p>{{ t.fecha|fh }} · {{ t.alcance }}{% if t.usuario %} · la inició {{ t.usuario.nombre }}{% endif %}{% if invitados %} · también cuentan: {{ invitados|map(attribute='nombre')|join(', ') }}{% endif %}</p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sec" href="{{ url_for('tomas') }}">← Tomas</a>
-  <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id) }}" target="_blank">📄 PDF completo</a>
-  <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, solo='diferencias') }}" target="_blank">📄 PDF diferencias</a></div></div>
+  {% if ver %}<a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, ver=1 if t.ciega else None) }}" target="_blank">📄 PDF completo</a>
+  <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, solo='diferencias', ver=1 if t.ciega else None) }}" target="_blank">📄 PDF diferencias</a>
+  {% if t.ciega and abierta %}<a class="btn sec" href="{{ url_for('toma_detalle', tid=t.id) }}">🙈 Volver al conteo ciego</a>{% endif %}
+  {% else %}<a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id) }}" target="_blank">📄 Planilla de conteo</a>
+  <a class="btn sec" href="{{ url_for('toma_pdf', tid=t.id, solo='recontar') }}" target="_blank">📄 Planilla de reconteo</a>
+  {% if current_user.puede('admin') %}<a class="btn sec" href="{{ url_for('toma_detalle', tid=t.id, ver=1) }}">👁 Ver sistema y diferencias</a>{% endif %}{% endif %}</div></div>
+{% if not ver %}<div class="flash ok">🙈 Conteo ciego: cuenta lo que hay sin mirar el sistema. Si un repuesto sale con «🔁 Volver a contar», cuéntalo otra vez, mejor otra persona.</div>{% endif %}
 {% if not abierta %}<div class="flash ok">Toma {{ t.estado }} el {{ t.cerrada_fecha|fh }}{% if t.cerrada_por %} por {{ t.cerrada_por.nombre }}{% endif %}.</div>{% endif %}
 {% if abierta and not puede %}<div class="flash warn">🔒 Esta toma la inició {{ t.usuario.nombre if t.usuario else 'otro usuario' }}. La puedes ver, pero para contar esa persona te debe habilitar.</div>{% endif %}
 {% if abierta and t.usuario_id == current_user.id and equipo %}<details class="card" style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:700">👥 Quién más puede contar ({{ invitados|length }})</summary>
@@ -44,18 +49,18 @@
   <a href="{{ url_for('ajuste_detalle', aid=a.id) }}" style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);margin-top:6px"><span><b>A-{{ '%05d'|format(a.numero) }}</b> · {{ a.motivo_nombre }}{{ ' · ANULADO' if a.anulado }}</span><b style="white-space:nowrap">{{ a.items|length }} rep. · {{ a.valor|pesos }}</b></a>{% endfor %}</div>{% endif %}
 <div class="tf-barra">
   <input class="input" id="tf-q" type="search" placeholder="🔎 Código, nombre o código de barras" autocomplete="off">
-  <div class="tf-chips"><button type="button" class="on" data-f="todos">Todos <span></span></button><button type="button" data-f="pend">Por contar <span></span></button><button type="button" data-f="ok">Cuadran <span></span></button><button type="button" data-f="dif">Con diferencia <span></span></button></div>
+  <div class="tf-chips"><button type="button" class="on" data-f="todos">Todos <span></span></button><button type="button" data-f="pend">Por contar <span></span></button><button type="button" data-f="ok">{{ 'Cuadran' if ver else 'Contados' }} <span></span></button><button type="button" data-f="dif">{{ 'Con diferencia' if ver else 'Por recontar' }} <span></span></button></div>
   <small class="muted" id="tf-est" style="display:block;margin-top:6px"></small>
 </div>
 <div id="tf-lista">
 {% set ns = namespace(cat=None) %}
 {% for i in items %}{% set p = i.producto %}{% set cat = p.categoria.nombre if p.categoria else 'Sin categoría' %}
 {% if cat != ns.cat %}{% set ns.cat = cat %}<button type="button" class="tf-cat"><span>{{ cat }}</span><b class="badge"></b><i>▾</i></button>{% endif %}
-<div class="tf-it" id="it-{{ i.id }}" data-id="{{ i.id }}" data-sis="{{ (i.sistema if i.fisico is not none else p.stock) or 0 }}" {% if i.ajustado %}data-aj="1" {% endif %}data-fis="{{ i.fisico if i.fisico is not none else '' }}" data-t="{{ normalizar((p.codigo_interno or '') ~ ' ' ~ p.codigo ~ ' ' ~ (p.codigo_barras or '') ~ ' ' ~ p.nombre ~ ' ' ~ (p.marca or '') ~ ' ' ~ (p.referencia or '') ~ ' ' ~ (p.ubicacion or '')) }}">
+<div class="tf-it" id="it-{{ i.id }}" data-id="{{ i.id }}" {% if ver %}data-sis="{{ (i.sistema if i.fisico is not none else p.stock) or 0 }}" {% elif i.diferencia and not i.ajustado %}data-r="1" {% endif %}{% if i.ajustado %}data-aj="1" {% endif %}data-fis="{{ i.fisico if i.fisico is not none else '' }}" data-t="{{ normalizar((p.codigo_interno or '') ~ ' ' ~ p.codigo ~ ' ' ~ (p.codigo_barras or '') ~ ' ' ~ p.nombre ~ ' ' ~ (p.marca or '') ~ ' ' ~ (p.referencia or '') ~ ' ' ~ (p.ubicacion or '')) }}">
   <div><div class="tf-n"><span>{{ p.nombre }}</span>{% if puede %} <button type="button" class="tf-ed" data-m="{{ p.marca or '' }}" title="Corregir el nombre" aria-label="Corregir el nombre">✏️</button>{% endif %}</div><small class="muted"><b>{{ p.codigo_interno or p.codigo }}</b>{% if p.codigo_interno and p.codigo != p.codigo_interno %} · {{ p.codigo }}{% endif %}{% if p.marca %} · {{ p.marca }}{% endif %}{% if p.ubicacion %} · 📍 {{ p.ubicacion }}{% endif %}</small> <span class="badge"></span></div>
-  <div class="tf-nums"><div>Sistema<b class="tf-s"></b></div>
+  <div class="tf-nums">{% if ver %}<div>Sistema<b class="tf-s"></b></div>{% endif %}
     <label>Físico<input class="input" inputmode="decimal" autocomplete="off" {{ 'disabled' if not puede or i.ajustado }}></label>
-    {% if puede and not i.ajustado %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema">✓ Igual</button>{% endif %}</div>
+    {% if puede and not i.ajustado %}<button type="button" class="btn sec tf-ig" title="Hay lo mismo que dice el sistema"{{ ' hidden' if not ver }}>✓ Igual</button>{% endif %}</div>
   <label class="tf-mot" hidden>Motivo de la novedad<textarea class="input" rows="1" maxlength="255" placeholder="Ej. se dañó, se vendió sin registrar, llegó de más…" {{ 'disabled' if not puede }}>{{ i.motivo or '' }}</textarea></label>
 </div>{% endfor %}
 </div>
@@ -76,7 +81,8 @@
 </dialog>
 {% endif %}
 {% if abierta %}
-{% if current_user.puede('admin') %}
+{% if current_user.puede('admin') and not ver %}<div class="card"><p class="hint" style="margin:0">Para ver las diferencias, hacer el ajuste o terminar la toma, toca <a href="{{ url_for('toma_detalle', tid=t.id, ver=1) }}">👁 Ver sistema y diferencias</a>.</p></div>
+{% elif current_user.puede('admin') %}
 <div class="card"><h2 style="margin-bottom:4px">Ajuste de inventario por toma física</h2>
   <p class="hint" style="margin-top:0">Cada uno queda en su propio documento. Lo que no contaste no cambia. Revisa antes el PDF de diferencias.</p>
   <form method="post" action="{{ url_for('toma_cerrar', tid=t.id) }}" id="tf-fin">
@@ -91,7 +97,7 @@
 {% block scripts %}<script>
 (function () {
   const $ = s => document.querySelector(s), its = [...document.querySelectorAll('.tf-it')], est = $('#tf-est');
-  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ puede|tojson }}, CERRADA = {{ (t.estado != 'abierta')|tojson }};
+  const CSRF = document.querySelector('meta[name=csrf]').content, K = 'ms_toma_{{ t.id }}', ABIERTA = {{ puede|tojson }}, CERRADA = {{ (t.estado != 'abierta')|tojson }}, CIEGA = {{ (not ver)|tojson }}, VER = {{ (ver and t.ciega)|tojson }};
   const num = v => Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 });
   const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const leer = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } };
@@ -100,22 +106,22 @@
   const cats = [...document.querySelectorAll('.tf-cat')].map(h => { const l = []; let s = h.nextElementSibling; while (s && s.classList.contains('tf-it')) { l.push(s); s = s.nextElementSibling; } return { h, l, cerrada: false, completa: false, modificar: false }; });
   const catDe = new Map(); cats.forEach(c => c.l.forEach(el => catDe.set(el, c)));
   let cola = ABIERTA ? leer() : {}, filtro = 'todos', enviando = false, listo = false;
-  const clase = el => el.dataset.aj ? 'ok' : el.dataset.fis === '' ? 'pend' : Math.abs(el.dataset.fis - el.dataset.sis) < 0.0005 ? 'ok' : 'dif';
+  const clase = el => el.dataset.aj ? 'ok' : el.dataset.fis === '' ? 'pend' : CIEGA ? (el.dataset.r ? 'dif' : 'ok') : Math.abs(el.dataset.fis - el.dataset.sis) < 0.0005 ? 'ok' : 'dif';
   const YA = '✏️ Modificar', IGUAL = '✓ Igual';
   function pintar(el) {
     if (ABIERTA && !el.dataset.aj) {       // lo ya contado queda bloqueado hasta confirmar que se quiere modificar
       const bl = el.dataset.fis !== '' && !el.dataset.edit && !catDe.get(el).modificar, ig = el.querySelector('.tf-ig');
-      el.querySelector('input').readOnly = bl; ig.textContent = bl ? YA : IGUAL; }
+      el.querySelector('input').readOnly = bl; ig.textContent = bl ? YA : IGUAL; if (CIEGA) ig.hidden = !bl; }
     el.querySelector('.tf-mot').hidden = !(novedad(el) && (ABIERTA || mot(el).value));
     const c = clase(el), d = el.dataset.fis - el.dataset.sis, b = el.querySelector('.badge');
-    el.classList.remove('pend', 'ok', 'dif'); el.classList.add(c); el.querySelector('.tf-s').textContent = num(el.dataset.sis);
+    el.classList.remove('pend', 'ok', 'dif'); el.classList.add(c); if (!CIEGA) el.querySelector('.tf-s').textContent = num(el.dataset.sis);
     b.className = 'badge ' + ({ ok: 'ok', dif: 'err' }[c] || ''); b.hidden = c === 'pend';
-    b.textContent = el.dataset.aj ? '✓ Ajustado (' + (d > 0 ? '+' : '−') + num(Math.abs(d)) + ')' : c === 'ok' ? '✓ Cuadra' : c === 'dif' ? (d > 0 ? 'Sobran ' : 'Faltan ') + num(Math.abs(d)) : '';
+    b.textContent = CIEGA ? ({ ok: el.dataset.aj ? '✓ Ajustado' : '✓ Contado', dif: '🔁 Volver a contar' }[c] || '') : el.dataset.aj ? '✓ Ajustado (' + (d > 0 ? '+' : '−') + num(Math.abs(d)) + ')' : c === 'ok' ? '✓ Cuadra' : c === 'dif' ? (d > 0 ? 'Sobran ' : 'Faltan ') + num(Math.abs(d)) : '';
   }
   // novedad = lo contado no cuadra; ahí se puede escribir el motivo (lo ya ajustado lo conserva)
   const mot = el => el.querySelector('.tf-mot textarea');
-  const novedad = el => el.dataset.fis !== '' && Math.abs(el.dataset.fis - el.dataset.sis) >= 0.0005;
-  const sinMotivo = el => clase(el) === 'dif' && !mot(el).value.trim();
+  const novedad = el => !CIEGA && el.dataset.fis !== '' && Math.abs(el.dataset.fis - el.dataset.sis) >= 0.0005;
+  const sinMotivo = el => !CIEGA && clase(el) === 'dif' && !mot(el).value.trim();
   const cuantos = g => its.filter(e => clase(e) === 'dif' && (e.dataset.fis - e.dataset.sis) * g > 0).length;
   function filtrar() {
     const pal = norm($('#tf-q').value).split(/\s+/).filter(Boolean), n = { todos: its.length, pend: 0, ok: 0, dif: 0 }; let vis = 0;
@@ -141,12 +147,12 @@
     for (const id of Object.keys(cola)) {
       const esMot = id[0] === 'm', num_ = Number(id.replace('m', '')), v = cola[id], el = document.getElementById('it-' + num_);
       try {
-        const r = await fetch(esMot ? '{{ url_for('toma_motivo', tid=t.id) }}' : '{{ url_for('toma_contar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(esMot ? { item: num_, motivo: v } : { item: num_, fisico: v }) });
+        const r = await fetch(esMot ? '{{ url_for('toma_motivo', tid=t.id) }}' : '{{ url_for('toma_contar', tid=t.id) }}', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(esMot ? { item: num_, motivo: v } : { item: num_, fisico: v, ver: VER }) });
         const j = await r.json();
         if (cola[id] !== v) continue;           // lo cambiaron mientras se guardaba: va en la siguiente vuelta
         delete cola[id]; guardar(cola);
         if (!j.ok) { alert((j.errores || ['No se pudo guardar.']).join(' ')); if (el && !esMot) { el.dataset.fis = ''; pintar(el); } continue; }
-        if (el && !esMot) { el.dataset.sis = j.sistema; el.dataset.fis = j.fisico ?? ''; pintar(el); }
+        if (el && !esMot) { if (CIEGA) el.dataset.r = j.recontar ? '1' : ''; else el.dataset.sis = j.sistema; el.dataset.fis = j.fisico ?? ''; pintar(el); }
       } catch (e) { break; }                    // sin conexión: queda en el celular y se reintenta
     }
     enviando = false; estado(); filtrar();
@@ -155,7 +161,7 @@
   function poner(el, txt) {
     txt = txt.trim().replace(',', '.');
     if (txt && !/^\d{1,6}(\.\d{0,3})?$/.test(txt)) { est.textContent = 'Escribe solo números (ej. 5).'; est.style.color = 'var(--err)'; return; }
-    txt = txt.replace(/\.$/, ''); el.dataset.fis = txt; cola[el.dataset.id] = txt; guardar(cola); pintar(el); estado(); programar(600);
+    txt = txt.replace(/\.$/, ''); if (CIEGA) el.dataset.r = ''; el.dataset.fis = txt; cola[el.dataset.id] = txt; guardar(cola); pintar(el); estado(); programar(600);
   }
   its.forEach(el => { const inp = el.querySelector('input'), ig = el.querySelector('.tf-ig');
     const mo = mot(el), km = 'm' + el.dataset.id; if (km in cola) mo.value = cola[km];
