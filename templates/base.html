@@ -18,7 +18,7 @@
   <script>if (window.self !== window.top) document.documentElement.classList.add('embed');</script>
   {% block head %}{% endblock %}
 </head>
-<body{% if FACIL %} class="facil"{% endif %}>
+<body{% if FACIL %} class="facil"{% endif %}{% if request.endpoint in ('venta_editar', 'compra_nueva', 'compra_editar') %} data-trabajo{% endif %}>
 {% include "_iconos.html" %}
 {% set ep = request.endpoint or '' %}
 <input type="checkbox" id="menu-toggle">
@@ -219,6 +219,7 @@
 {% elif CAJON_AUTO %}<script>window.addEventListener('load', () => abrirCajon());</script>{% endif %}
 <script src="{{ url_for('static', filename='formato.js', v=STATIC_V) }}"></script>
 <script src="{{ url_for('static', filename='buscar.js', v=STATIC_V) }}"></script>
+{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='ventanas.js', v=STATIC_V) }}"></script>{% endif %}
 {% if current_user.is_authenticated %}
 <div id="cola-banda" class="cola-banda no-print" style="display:none"></div>
 <script>
@@ -343,7 +344,7 @@
   })();
 </script>{% endif %}
 <div class="vmodal" id="vmodal" aria-hidden="true"><div class="vmodal-caja">
-  <div class="vmodal-bar"><b id="vmodal-tit"></b><a class="btn sm ghost" id="vmodal-abrir" href="#" title="Abrir en la página completa">↗ Abrir</a><button type="button" class="btn sm sec" id="vmodal-x">✕ Cerrar</button></div>
+  <div class="vmodal-bar"><b id="vmodal-tit"></b><a class="btn sm ghost" id="vmodal-abrir" href="#" title="Abrir en la página completa">↗ Abrir</a><a class="btn sm ghost" id="vmodal-aparte" href="#" target="_blank" data-ventana title="Abrir en otra ventana, para seguir trabajando aquí">⧉ Ventana</a><button type="button" class="btn sm sec" id="vmodal-x">✕ Cerrar</button></div>
   <iframe id="vmodal-fr" title="Detalle"></iframe></div></div>
 <script>
   // <a href="…" data-modal="Título">: abre la página en una ventana encima, sin salir de la lista
@@ -362,7 +363,7 @@
       const a = e.target.closest('a[data-modal]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
       e.preventDefault(); cargas = 0;
       document.getElementById('vmodal-tit').textContent = a.dataset.modal || '';
-      document.getElementById('vmodal-abrir').href = a.href;
+      document.getElementById('vmodal-abrir').href = document.getElementById('vmodal-aparte').href = a.href;
       fr.src = a.href; m.classList.add('on'); document.body.style.overflow = 'hidden';
     });
     document.getElementById('vmodal-x').onclick = cerrar;

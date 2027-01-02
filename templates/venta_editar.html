@@ -25,7 +25,7 @@
 {% block content %}
 <div class="ve">
 <div class="page-head"><div><h1>✎ Editar venta {{ v.folio }}{% if sin_control %} <span style="color:var(--err);font-size:.7em">· SIN CONTROL</span>{% endif %}</h1><p>{{ v.fecha|fh }} · total actual {{ v.total|pesos }}{% if v.saldo %} · saldo {{ v.saldo|pesos }}{% endif %}</p></div>
-  <a class="btn sec" href="{{ url_for('venta_detalle', vid=v.id) }}">Cancelar</a></div>
+  <div class="actions"><a class="btn sec" href="{{ url_for('productos') }}" target="_blank" data-ventana title="Se abre en otra ventana: aquí no pierdes nada">⧉ Consultar repuestos</a><a class="btn sec" href="{{ url_for('venta_detalle', vid=v.id) }}">Cancelar</a></div></div>
 
 <div class="card">
   <h2>👤 Cliente</h2>
