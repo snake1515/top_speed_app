@@ -1796,7 +1796,8 @@ def venta_editar(vid):
             cambios = services.editar_venta(v, current_user, cli, d.get("cliente_nombre", ""), d.get("cliente_doc", ""),
                                             d.get("cliente_tel", ""), d.get("moto", ""), d.get("nota", ""),
                                             d.get("items"), d.get("pagos"),
-                                            None if d.get("descuento") is None else n(d.get("descuento")))
+                                            None if d.get("descuento") is None else n(d.get("descuento")),
+                                            anular_compras=d.get("anular_compras") is True)
             for p in temporales:
                 p.activo = False
             if cambios:
@@ -1812,16 +1813,19 @@ def venta_editar(vid):
         flash("La venta está anulada: no se puede editar.", "err")
         return redirect(url_for("venta_detalle", vid=vid))
     medios = MedioPago.query.order_by(MedioPago.orden, MedioPago.id).all()
-    items = [{"p": producto_json(it.producto), "cantidad": it.cantidad, "precio": round(it.precio)} for it in v.items if it.producto]
+    items = [{"p": producto_json(it.producto), "cantidad": it.cantidad, "precio": round(it.precio), "arrastre": bool(it.arrastre)}
+             for it in v.items if it.producto]
+    compras = [{"folio": f"C-{c.numero:05d}", "total": round(c.total), "pids": [it.producto_id for it in c.items]}
+               for c in services.compras_de_venta(v)] if any(x["arrastre"] for x in items) else []
     pagos = [{"id": pg.id, "medio_id": pg.medio_id, "valor": round(pg.valor), "referencia": pg.referencia or "", "tipo": pg.tipo,
               "fecha": pg.fecha.strftime("%d/%m %I:%M %p")} for pg in v.pagos if not pg.anulado]
     bloqueo = ("tiene devoluciones del cliente" if v.devuelto else "ya tiene factura electrónica" if v.fe_cufe
                else "tiene un descuento dado después de la venta" if v.desc_extra
-               else "tiene repuestos de arrastre, por surtir o servicios"
-               if any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio and it.producto.origen != "sin_control")
+               else "tiene repuestos por surtir o servicios"
+               if any(it.por_surtir or (it.producto and it.producto.servicio and it.producto.origen != "sin_control")
                       for it in v.items)
                else "")
-    return render_template("venta_editar.html", v=v, medios=medios, items=items, pagos=pagos, bloqueo="" if sc else bloqueo, sin_control=sc,
+    return render_template("venta_editar.html", v=v, medios=medios, items=items, pagos=pagos, bloqueo="" if sc else bloqueo, sin_control=sc, compras=compras,
                            cliente=cliente_json(v.cliente) if v.cliente else None, turno=turno_abierto())
 
 

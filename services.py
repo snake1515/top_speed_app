@@ -956,12 +956,21 @@ def fijar_mano_obra(v, usuario, valor, medio):
     return valor
 
 
+def compras_de_venta(v):
+    """Compras vigentes que se registraron afuera para una venta de arrastre."""
+    base = f"Venta de arrastre {v.folio}"
+    return (Compra.query.filter(Compra.anulada.is_(False), or_(Compra.nota == base, Compra.nota.like(base + " · %")))
+            .order_by(Compra.id).all())
+
+
 def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cliente_tel="", moto="", nota="",
-                 items=None, pagos=None, descuento=None):
+                 items=None, pagos=None, descuento=None, anular_compras=False):
     """Edita una venta ya registrada (administrador y cajero). Cambia cliente, nota, repuestos (cantidades y
     precios: el inventario se ajusta solo con la diferencia y queda «Edición de venta» en el kardex) y los pagos
     (medio y valor: lo que cambia se reversa y se registra de nuevo en la caja abierta). Si lo pagado no alcanza,
-    el saldo queda a crédito del cliente. Devuelve la lista de cambios para el aviso al administrador."""
+    el saldo queda a crédito del cliente. Devuelve la lista de cambios para el aviso al administrador.
+    Repuestos de arrastre: se pueden quitar o cambiar por otro. La compra se conserva (el repuesto queda en el
+    inventario), salvo que pidan anularla con «anular_compras» porque en realidad no se compró."""
     from models import ManoObra
     if v.anulada:
         raise ErrorNegocio("La venta está anulada: no se puede editar.")
@@ -989,9 +998,9 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
             bloqueo = "ya tiene factura electrónica"
         elif v.desc_extra:
             bloqueo = "tiene un descuento dado después de la venta"
-        elif any(it.arrastre or it.por_surtir or (it.producto and it.producto.servicio and it.producto.origen != "sin_control")
+        elif any(it.por_surtir or (it.producto and it.producto.servicio and it.producto.origen != "sin_control")
                  for it in v.items):
-            bloqueo = "tiene repuestos de arrastre, por surtir o servicios"
+            bloqueo = "tiene repuestos por surtir o servicios"
         nuevos, errores = {}, []
         for it in items:
             try:
@@ -1027,6 +1036,16 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
             for (pid, pr), q in nuevos.items():
                 q_new[pid] = q_new.get(pid, 0) + q
             prods = bloquear(list(set(q_old) | set(q_new)))
+            arrastre = {it.producto_id for it in v.items if it.arrastre}
+            fiados = {it.producto_id for it in v.items if it.credito}
+            for pid in arrastre:
+                if pid in q_new and abs(q_new[pid] - q_old[pid]) > TOL:
+                    raise ErrorNegocio(f"«{prods[pid].nombre}» es de arrastre: la cantidad es la que se compró para esta venta. "
+                                       "Puedes cambiarle el precio, o quitarlo y poner otro repuesto.")
+            sueltos = arrastre - set(q_new)   # arrastres que salen de la venta
+            # solo vuelve lo que de verdad salió en el kardex (ventas viejas de arrastre no pasaban por el inventario)
+            salio = {pid: -sum(m.cantidad for m in Movimiento.query.filter_by(producto_id=pid, doc_tipo="venta", doc_id=v.id))
+                     for pid in sueltos}
             bruto = sum(q * pr for (pid, pr), q in nuevos.items())
             descuento = min(desc_nuevo, bruto)
             if descuento != desc_antes:
@@ -1055,6 +1074,8 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
                     cu = salida(p, d, "edita_venta", doc, "venta", v.id, usuario.id, nota="Edición de venta (sale más)",
                                 permitir_negativo=cfg.permitir_sin_stock)
                     costo_u[pid] = (qo * cu_old + d * cu) / qn
+                elif d < -TOL and pid in sueltos and salio[pid] <= TOL:
+                    costo_u[pid] = cu_old
                 elif d < -TOL:
                     entrada(p, -d, cu_old, "edita_venta", doc, "venta", v.id, usuario.id, nota="Edición de venta (vuelve al inventario)")
                     costo_u[pid] = cu_old
@@ -1062,6 +1083,8 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
                     costo_u[pid] = cu_old
                 if abs(d) > TOL:
                     cambios.append(f"{p.nombre}: {cant(qo)} → {cant(qn)}")
+            if sueltos and anular_compras:
+                _anular_compras_sueltas(v, usuario, sueltos, prods, cambios)
             for (pid, pr), q in nuevos.items():
                 if pid in q_old and (pid, pr) not in viejos:
                     cambios.append(f"{prods[pid].nombre}: precio → {pesos(pr)}")
@@ -1081,7 +1104,9 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
                 iva_total += neto - neto / (1 + (iva_pct or 0) / 100)
                 costo_total += costo_u[pid] * q
                 v.items.append(VentaItem(producto=p, codigo=p.codigo, nombre=p.nombre, cantidad=q, precio=pr, total=lt,
-                                         neto=neto, iva_pct=iva_pct or 0, costo_unitario=costo_u[pid]))
+                                         neto=neto, iva_pct=iva_pct or 0, costo_unitario=costo_u[pid],
+                                         arrastre=pid in arrastre, credito=pid in fiados))
+            v.arrastre = any(it.arrastre for it in v.items)
             if round(v.total) != round(bruto - descuento):
                 cambios.append(f"Total: {pesos(v.total)} → {pesos(bruto - descuento)}")
             v.bruto, v.descuento, v.total = bruto, descuento, round(bruto - descuento)
@@ -1146,6 +1171,26 @@ def editar_venta(v, usuario, cliente=None, cliente_nombre="", cliente_doc="", cl
     else:
         v.estado = "pagada"
     return cambios
+
+
+def _anular_compras_sueltas(v, usuario, sueltos, prods, cambios):
+    """Anula las compras de los arrastres que salieron de la venta: la plata vuelve y el repuesto queda como estaba,
+    en la bodega virtual. Una compra que también trae repuestos que siguen vendidos no se toca."""
+    for c in compras_de_venta(v):
+        pids = {it.producto_id for it in c.items}
+        if not pids & sueltos:
+            continue
+        folio = f"C-{c.numero:05d}"
+        if not pids <= sueltos:
+            raise ErrorNegocio(f"La compra {folio} también trae repuestos que siguen en esta venta: no se puede anular completa. "
+                               "Consérvala y corrígela desde Compras.")
+        anular_compra(c, usuario)
+        for pid in pids:
+            p = prods[pid]
+            if p.volver_virtual and not p.virtual and abs(p.stock or 0) <= TOL:
+                p.virtual, p.stock = True, 0
+        v.nota = (v.nota or "").replace(f"Compra {folio}", f"Compra {folio} (anulada)")[:300] or None
+        cambios.append(f"Compra {folio} anulada: {pesos(c.total)}")
 
 
 def _cobro_wompi_para_venta(cobro_id, valor, pedido, usados):

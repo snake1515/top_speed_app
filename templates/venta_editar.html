@@ -56,6 +56,11 @@
   <div style="margin-top:10px"><input class="input" id="p-q" placeholder="＋ Agregar repuesto: busca por nombre, código o moto" autocomplete="off">
     <div class="ve-res" id="p-res" style="display:none"></div></div>
   {% endif %}
+  {% if compras %}<div id="arr-compra" class="flash warn" style="display:none;margin-top:10px">
+    <b id="arr-tit"></b>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="radio" name="arr-que" value="conservar" checked><span><b>Conservar la compra.</b> Sí se compró: el repuesto queda en el inventario y la compra se puede editar.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px"><input type="radio" name="arr-que" value="anular"><span><b>Anular la compra.</b> No se compró o quedó por error: la plata vuelve a la caja.</span></label>
+  </div>{% endif %}
   <div class="field" style="max-width:220px;margin-top:10px"><label>Descuento de la venta</label>
     <input class="input ve-num" id="v-desc" inputmode="numeric" value="{{ '{:,}'.format((v.descuento or 0)|round|int).replace(',', '.') }}" {{ 'disabled' if bloqueo }}></div>
 </div>
@@ -140,13 +145,23 @@
 
   $('v-desc').addEventListener('input', e => { DESC = num(e.target.value); totales(); ajustarPago(); });
 
+  // arrastres que se quitan: qué hacer con la compra que se registró para esta venta (por defecto se conserva)
+  const COMPRAS = {{ compras|tojson }};
+  const comprasSueltas = () => COMPRAS.filter(c => c.pids.some(id => !items.some(it => it.p.id === id)));
+  const anularCompras = () => comprasSueltas().length > 0 && document.querySelector('[name=arr-que]:checked')?.value === 'anular';
+  function pintarCompra() {
+    const caja = $('arr-compra'); if (!caja) return;
+    const l = comprasSueltas(); caja.style.display = l.length ? 'block' : 'none';
+    $('arr-tit').textContent = `¿Qué hacemos con la compra ${l.map(c => `${c.folio} de ${COP(c.total)}`).join(' y ')}?`;
+  }
+
   function pintarItems() {
-    $('items').innerHTML = items.map((it, i) => `<div class="ve-it">${SC ? `<div class="nm"><input class="input" data-nombre="${i}" value="${esc(it.p.nombre)}" placeholder="Nombre del repuesto"></div>` : `<div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.p.stock !== undefined ? ' · stock ' + it.p.stock : ''}</small></div>`}
-      <div class="ve-qty"><button type="button" data-menos="${i}" ${BLOQ ? 'disabled' : ''}>−</button><input class="input" data-cant="${i}" value="${it.cantidad}" ${BLOQ ? 'disabled' : ''}><button type="button" data-mas="${i}" ${BLOQ ? 'disabled' : ''}>+</button></div>
+    $('items').innerHTML = items.map((it, i) => `<div class="ve-it">${SC ? `<div class="nm"><input class="input" data-nombre="${i}" value="${esc(it.p.nombre)}" placeholder="Nombre del repuesto"></div>` : `<div class="nm"><b>${esc(it.p.nombre)}</b><small>cód. ${esc(it.p.interno || it.p.codigo)}${it.arrastre ? ' · arrastre' : it.p.stock !== undefined ? ' · stock ' + it.p.stock : ''}</small></div>`}
+      <div class="ve-qty"><button type="button" data-menos="${i}" ${BLOQ || it.arrastre ? 'disabled' : ''}>−</button><input class="input" data-cant="${i}" value="${it.cantidad}" ${BLOQ || it.arrastre ? 'disabled' : ''}><button type="button" data-mas="${i}" ${BLOQ || it.arrastre ? 'disabled' : ''}>+</button></div>
       <input class="input ve-num" data-precio="${i}" value="${Math.round(it.precio).toLocaleString('es-CO')}" ${BLOQ ? 'disabled' : ''}>
       <span class="ve-sub">${COP(it.cantidad * it.precio)}</span>
       ${BLOQ ? '<span></span>' : `<button type="button" class="ve-x" data-quitar="${i}" title="Quitar">✕</button>`}</div>`).join('') || '<p class="muted">Sin repuestos.</p>';
-    totales(); if (typeof ajustarPago === 'function') ajustarPago();
+    pintarCompra(); totales(); if (typeof ajustarPago === 'function') ajustarPago();
   }
   function pintarPagos() {
     $('pagos').innerHTML = pagos.map((p, i) => `<div class="ve-pg">
@@ -168,7 +183,7 @@
     const d = e.target.dataset;
     if (d.mas !== undefined) items[d.mas].cantidad++;
     else if (d.menos !== undefined) { if (items[d.menos].cantidad > 1) items[d.menos].cantidad--; }
-    else if (d.quitar !== undefined) { if (items.length === 1) { alert('La venta debe tener al menos un repuesto. Si no sirve, anúlala.'); return; } if (!confirm(`¿Quitar «${items[d.quitar].p.nombre}» de la venta?`)) return; items.splice(d.quitar, 1); }
+    else if (d.quitar !== undefined) { if (items.length === 1) { alert('Para cambiarlo, primero agrega el otro repuesto y después quita este. Si la venta no sirve, anúlala.'); return; } if (!confirm(`¿Quitar «${items[d.quitar].p.nombre}» de la venta?`)) return; items.splice(d.quitar, 1); }
     else return;
     pintarItems();
   });
@@ -210,7 +225,7 @@
       lista.filter(p => !p.servicio && !p.virtual).slice(0, 12).forEach(p => {
         const b = document.createElement('button'); b.type = 'button';
         b.innerHTML = `<span><b>${esc(p.nombre)}</b><br><small class="muted">cód. ${esc(p.interno || p.codigo)} · stock ${p.stock}</small></span><b>${COP(p.detal || 0)}</b>`;
-        b.addEventListener('click', () => { const ya = items.find(x => x.p.id === p.id); if (!confirm(ya ? `«${p.nombre}» ya está en la venta. ¿Agregar otra vez?` : `¿Desea agregar «${p.nombre}» a la venta?`)) return; if (ya) ya.cantidad++; else items.push({ p, cantidad: 1, precio: Math.round(p.detal || 0) }); $('p-q').value = ''; res.style.display = 'none'; pintarItems(); });
+        b.addEventListener('click', () => { const ya = items.find(x => x.p.id === p.id); if (!confirm(ya ? `«${p.nombre}» ya está en la venta. ¿Agregar otra vez?` : `¿Desea agregar «${p.nombre}» a la venta?`)) return; if (ya && ya.arrastre) { alert('Ese repuesto es de arrastre: la cantidad no se cambia.'); return; } if (ya) ya.cantidad++; else items.push({ p, cantidad: 1, precio: Math.round(p.detal || 0) }); $('p-q').value = ''; res.style.display = 'none'; pintarItems(); });
         res.appendChild(b);
       });
       if (!lista.length) res.innerHTML = '<div class="muted" style="padding:10px">No se encontró. Si es nuevo, créalo primero (Compré un repuesto o Repuestos).</div>';
@@ -258,6 +273,7 @@
       else if (!y) l.push(`➖ Quita <b>${esc(x.n)}</b> · vuelve al inventario`);
       else if (x.q !== y.q || Math.round(x.v) !== Math.round(y.v)) l.push(`${esc(x.n)}: ${x.q} → <b>${y.q}</b> und · ${COP(x.v)} → <b>${COP(y.v)}</b>`);
     });
+    comprasSueltas().forEach(c => l.push(anularCompras() ? `❌ Anula la compra <b>${c.folio}</b> (${COP(c.total)} vuelven a la caja)` : `La compra <b>${c.folio}</b> se conserva y el repuesto queda en el inventario`));
     const t0 = Math.max(ORIG.items.reduce((s, it) => s + it.cantidad * it.precio, 0) - DESC, 0);
     if (Math.round(t0) !== Math.round(total())) l.push(`Total: ${COP(t0)} → <b>${COP(total())}</b>`);
     const pkey = p => `${p.medio_id}|${Math.round(p.valor)}`;
@@ -292,7 +308,7 @@
     }
     const d = { cliente_id: cliente ? cliente.id : null, cliente_nombre: cliente ? '' : $('c-nombre').value.trim(), cliente_doc: cliente ? '' : $('c-doc').value.trim(),
                 cliente_tel: cliente ? '' : $('c-tel').value.trim(), moto: $('c-moto').value.trim(), nota: $('c-nota').value.trim(),
-                descuento: BLOQ ? null : DESC,
+                descuento: BLOQ ? null : DESC, anular_compras: anularCompras(),
                 items: BLOQ ? null : items.map(it => SC ? { nombre: it.p.nombre, cantidad: it.cantidad, precio: it.precio } : { producto_id: it.p.id, cantidad: it.cantidad, precio: it.precio }),
                 pagos: HAY_CAJA ? pagos.map(p => ({ id: p.id, medio_id: p.medio_id, valor: p.valor, referencia: p.referencia || '' })) : null };
     let j; try { const r = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF }, body: JSON.stringify(d) }); j = await r.json(); }
